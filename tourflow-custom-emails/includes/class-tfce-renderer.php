@@ -11,6 +11,17 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Renderer {
 
+	/**
+	 * "Vacío" para un {{#if}}: ni texto real ni "0" — un contador en cero
+	 * (ej. {{#if pending_count}} con 'pending_count' => '0', siempre
+	 * presente como string) nunca debe mostrar el bloque. Encontrado
+	 * probando de verdad la plantilla base nueva del voucher: con 0 ítems
+	 * pendientes seguía mostrando "0 ítem(s) todavía en confirmación."
+	 */
+	private static function if_has_value( array $vars, string $key ): bool {
+		return ! in_array( trim( (string) ( $vars[ $key ] ?? '' ) ), [ '', '0' ], true );
+	}
+
 	/** @param array<string,string> $vars */
 	public static function render( string $template, array $vars ): string {
 		$search  = [];
@@ -25,7 +36,7 @@ final class Renderer {
 		// Las de URL/HTML van sin esc_html() — ya llegan por esc_url() desde
 		// Vars::build(), y se usan dentro de href="..."/src="..." en el HTML
 		// que pega el operador; escaparlas como texto las rompería.
-		foreach ( Vars::URL_KEYS as $key ) {
+		foreach ( array_merge( Vars::URL_KEYS, Vars::HTML_KEYS ) as $key ) {
 			$search[]  = '{{' . $key . '}}';
 			$replace[] = $vars[ $key ] ?? '';
 		}
@@ -41,10 +52,39 @@ final class Renderer {
 		// propósito — sigue siendo reemplazo simple, no un lenguaje de plantillas.
 		$template = preg_replace_callback(
 			'/\{\{#if\s+([a-z_]+)\s*\}\}(.*?)\{\{\/if\}\}/s',
-			static fn( array $m ): string => trim( (string) ( $vars[ $m[1] ] ?? '' ) ) !== '' ? $m[2] : '',
+			static fn( array $m ): string => self::if_has_value( $vars, $m[1] ) ? $m[2] : '',
 			$template
 		) ?? $template;
 
+		return str_replace( $search, $replace, $template );
+	}
+
+	/**
+	 * Variante para el voucher PDF (Voucher::maybe_render()): a diferencia de
+	 * render(), no filtra contra las listas fijas de Vars — reemplaza
+	 * CUALQUIER clave del array recibido, porque el set de variables de un
+	 * voucher (items_html, qr_img, logo_img…) es distinto al de un email y
+	 * ya viene pre-escapado desde el núcleo (VoucherGenerator/
+	 * CartVoucherGenerator aplican esc_html()/esc_url() antes de pasarlo acá
+	 * — nunca re-escapar u se duplicaría, ej. &amp;amp;).
+	 *
+	 * @param array<string,string> $vars
+	 */
+	public static function render_generic( string $template, array $vars ): string {
+		$template = preg_replace( '/<!--(?!\[if|<!).*?-->/s', '', $template ) ?? $template;
+
+		$template = preg_replace_callback(
+			'/\{\{#if\s+([a-z_]+)\s*\}\}(.*?)\{\{\/if\}\}/s',
+			static fn( array $m ): string => self::if_has_value( $vars, $m[1] ) ? $m[2] : '',
+			$template
+		) ?? $template;
+
+		$search  = [];
+		$replace = [];
+		foreach ( $vars as $key => $value ) {
+			$search[]  = '{{' . $key . '}}';
+			$replace[] = (string) $value;
+		}
 		return str_replace( $search, $replace, $template );
 	}
 }

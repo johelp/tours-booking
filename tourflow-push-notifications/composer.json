@@ -1,0 +1,15 @@
+{
+    "name": "tourflow/push-notifications",
+    "description": "Dependencias del satélite de notificaciones push (Web Push/VAPID) para TourFlow.",
+    "require": {
+        "php": ">=8.1",
+        "minishlink/web-push": "^9.0",
+        "web-token/jwt-library": "^3.3",
+        "symfony/console": "^6.4",
+        "symfony/http-client": "^6.4",
+        "symfony/string": "^6.4"
+    },
+    "config": {
+        "optimize-autoloader": true
+    }
+}

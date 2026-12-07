@@ -1,6 +1,12 @@
 # Dependencias — se instalan en el build/despliegue con `composer install`
 /vendor/
 
+# Mismo criterio para el vendor/ propio de cualquier plugin satélite (ej.
+# tourflow-push-notifications/vendor — minishlink/web-push) — se regenera
+# con `composer install --no-dev` desde su propio composer.json/.lock al
+# empaquetar, nunca se versiona.
+*/vendor/
+
 # node_modules en cualquier profundidad (raíz y react-src/) — se instalan con
 # `npm install`, nunca se versionan
 node_modules/

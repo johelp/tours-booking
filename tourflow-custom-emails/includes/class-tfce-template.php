@@ -23,12 +23,28 @@ final class Template {
 	 * @param object $email   Instancia de la clase de email en curso (BaseEmail).
 	 */
 	public static function maybe_render( string $html, object $booking, string $type, object $email ): string {
-		$template = Settings::template_for( $type, (string) ( $booking->lang ?? '' ) );
+		$template = self::template_for( $type, (string) ( $booking->lang ?? '' ) );
 		if ( $template === '' ) {
 			return $html;
 		}
 
 		$vars = Vars::build( $booking, $email );
 		return Renderer::render( $template, $vars );
+	}
+
+	/**
+	 * Plantilla efectiva de un tipo. Carrito de varios ítems sin plantilla
+	 * propia: usa la de "Confirmación" (con las variables de la compra
+	 * completa) en vez de caer al diseño por defecto — el operador pidió que
+	 * una reserva combinada también llegue personalizada sin cargar una segunda
+	 * plantilla. Compartido con el envío de prueba para que probar y enviar
+	 * de verdad usen exactamente la misma regla.
+	 */
+	public static function template_for( string $type, string $lang ): string {
+		$template = Settings::template_for( $type, $lang );
+		if ( $template === '' && $type === 'cart_confirmation' ) {
+			$template = Settings::template_for( 'confirmation', $lang );
+		}
+		return $template;
 	}
 }

@@ -51,7 +51,11 @@ export default function PayBooking({ bookingRef, token, lang: initLang }) {
       .then( data => {
         setBookingId( data.booking_id );
         setTotalMxn( data.total_mxn ?? 0 );
-        if ( data.gateway === 'mercadopago' ) {
+        if ( data.gateway === 'mercadopago' || data.gateway === 'mercadopago_split' ) {
+          // Mismo fix que BookingWidget.jsx — 'mercadopago_split' (satélite
+          // mercadopago-split-tourflow) usa la misma respuesta
+          // preference_id/init_point que MP normal, antes caía al bloque
+          // de Stripe sin client_secret.
           setGateway( 'mercadopago' );
           setMpData({ preference_id: data.preference_id, init_point: data.init_point, sandbox_init_point: data.sandbox_init_point });
         } else if ( data.gateway === 'redsys' ) {

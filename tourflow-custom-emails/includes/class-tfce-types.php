@@ -15,9 +15,8 @@ defined( 'ABSPATH' ) || exit;
  *    aprobar/rechazar, y un diseño propio que los pierda deja a un proveedor
  *    sin forma de responder.
  *  - Los avisos internos al operador ("[Nueva reserva] …"): no son del cliente.
- *  - El email de carrito de VARIOS ítems (CartConfirmationEmail devuelve ''
- *    como type_key cuando hay más de un ítem): lista N productos y el estado
- *    de cada uno, algo que una plantilla de "una reserva" no puede expresar.
+ *  (El carrito de VARIOS ítems sí tiene tipo propio, `cart_confirmation`,
+ *  con la variable {{items_html}} que trae la lista de ítems ya armada.)
  */
 final class Types {
 
@@ -31,6 +30,11 @@ final class Types {
 				'label' => [ 'es' => 'Confirmación de reserva', 'en' => 'Booking confirmation' ],
 				'when'  => [ 'es' => 'Cuando se confirma el pago de una reserva (también la compra de un solo ítem desde el carrito).', 'en' => 'When a booking payment is confirmed (including a single-item cart purchase).' ],
 				'extra' => [ 'custom_note' ],
+			],
+			'cart_confirmation' => [
+				'label' => [ 'es' => 'Confirmación de compra combinada', 'en' => 'Combined purchase confirmation' ],
+				'when'  => [ 'es' => 'Cuando se confirma una compra de VARIOS ítems (ej. habitación + experiencia) o con algo pendiente de un proveedor. Si no cargás una plantilla acá, se usa la de "Confirmación".', 'en' => 'When a purchase of SEVERAL items (e.g. room + experience) or with something pending from a provider is confirmed. If you leave this empty, the "Booking confirmation" template is used.' ],
+				'extra' => [ 'items_html', 'items_count', 'tour_date_end', 'addons_html', 'pending_count' ],
 			],
 			'reminder' => [
 				'label' => [ 'es' => 'Recordatorio del tour', 'en' => 'Tour reminder' ],
@@ -122,6 +126,15 @@ final class Types {
 						? 'Hola <strong>{{customer_name}}</strong>, ¡gracias por reservar! Te esperamos el <strong>{{tour_date}}</strong> para <strong>{{tour_name}}</strong> ({{people_count}} personas).'
 						: 'Hi <strong>{{customer_name}}</strong>, thank you for booking! We look forward to welcoming you on <strong>{{tour_date}}</strong> for <strong>{{tour_name}}</strong> ({{people_count}} guests).',
 					'buttons' => [ [ $b['verify'], 'verify_url', '' ], [ $es ? 'Descargar voucher' : 'Download voucher', 'pdf_url', '' ], [ $es ? 'Agregar al calendario' : 'Add to calendar', 'calendar_url', '' ] ],
+					'note'    => '',
+				];
+			case 'cart_confirmation':
+				return [
+					'title'   => $es ? '¡Tu reserva está confirmada!' : 'Your booking is confirmed!',
+					'body'    => $es
+						? 'Hola <strong>{{customer_name}}</strong>, ¡gracias por reservar! Este es el detalle de tu compra ({{tour_date}}):</p>{{items_html}}{{addons_html}}<p style="margin:16px 0 0;"><strong>Total: {{total}}</strong>'
+						: 'Hi <strong>{{customer_name}}</strong>, thank you for booking! Here is the detail of your purchase ({{tour_date}}):</p>{{items_html}}{{addons_html}}<p style="margin:16px 0 0;"><strong>Total: {{total}}</strong>',
+					'buttons' => [ [ $es ? 'Descargar voucher general' : 'Download general voucher', 'pdf_url', '' ], [ $b['verify'], 'verify_url', '' ] ],
 					'note'    => '',
 				];
 			case 'reminder':

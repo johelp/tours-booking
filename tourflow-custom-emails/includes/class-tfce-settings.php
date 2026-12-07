@@ -114,35 +114,56 @@ final class Settings {
 					? self::tt( '✅ Listo: este email vuelve al diseño por defecto de TourFlow.', '✅ Done: this email is back to TourFlow\'s default design.' )
 					: self::tt( '✅ Plantilla guardada.', '✅ Template saved.' );
 			} elseif ( $action === 'send_test' ) {
-				$sent   = self::send_test( $type, $lang );
-				$notice = $sent
+				$error  = self::send_test( $type, $lang );
+				$notice = $error === ''
 					? self::tt( '✅ Email de prueba enviado a tu correo de administrador.', '✅ Test email sent to your admin email.' )
-					: self::tt( '⚠ No se pudo enviar — guardá primero una plantilla para este email y revisá la configuración de SMTP del sitio.', '⚠ Could not send — save a template for this email first and check the site\'s SMTP configuration.' );
+					: '⚠ ' . $error;
 			}
 		}
 
 		self::render_html( $type, $lang, $notice );
 	}
 
-	private static function send_test( string $type, string $lang ): bool {
-		$template = self::template_for( $type, $lang );
+	/** Envía el email de prueba. Devuelve '' si salió bien, o el motivo del fallo (nunca un mensaje genérico). */
+	private static function send_test( string $type, string $lang ): string {
+		$template = Template::template_for( $type, $lang );
 		if ( $template === '' ) {
-			return false;
+			return self::tt(
+				'No hay una plantilla guardada para este email (ni para este idioma ni la general). Pegá una plantilla, guardala y volvé a probar.',
+				'There is no saved template for this email (neither for this language nor the general one). Paste a template, save it and try again.'
+			);
+		}
+
+		$to = wp_get_current_user()->user_email;
+		if ( ! is_email( $to ) ) {
+			return self::tt( 'Tu usuario no tiene un email válido: el envío de prueba va al email de tu perfil.', 'Your user has no valid email: the test goes to your profile email.' );
 		}
 
 		$sample_lang = $lang !== '' ? $lang : 'es';
 		$booking     = Vars::sample_booking( $sample_lang );
 		$vars        = Vars::build( $booking, null );
-		$html        = Renderer::render( $template, $vars );
+		if ( $type === 'cart_confirmation' ) {
+			$vars = array_merge( $vars, Vars::sample_cart_vars( $sample_lang ) );
+		}
+		$html = Renderer::render( $template, $vars );
 
+		$wp_error = '';
+		$capture  = static function ( $err ) use ( &$wp_error ): void {
+			$wp_error = $err instanceof \WP_Error ? $err->get_error_message() : '';
+		};
 		$set_html = static fn() => 'text/html';
 		add_filter( 'wp_mail_content_type', $set_html );
-		$to      = wp_get_current_user()->user_email;
+		add_action( 'wp_mail_failed', $capture );
 		$subject = self::tt( '[Prueba] ', '[Test] ' ) . Types::label( $type, false );
 		$sent    = wp_mail( $to, $subject, $html );
+		remove_action( 'wp_mail_failed', $capture );
 		remove_filter( 'wp_mail_content_type', $set_html );
 
-		return $sent;
+		if ( $sent ) {
+			return '';
+		}
+		return self::tt( 'WordPress no pudo enviar el correo a ', 'WordPress could not send the email to ' ) . $to
+			. ( $wp_error !== '' ? ' — ' . $wp_error : self::tt( ' (revisá la configuración de SMTP del sitio y el registro de tu plugin de correo).', ' (check the site\'s SMTP settings and your mail plugin log).' ) );
 	}
 
 	private static function tt( string $es, string $en ): string {
@@ -259,7 +280,7 @@ final class Settings {
 			<?php
 			$descs  = self::variable_descriptions( $en );
 			$extra  = $all_types[ $type ]['extra'];
-			$common = array_diff_key( $descs, array_flip( [ 'pay_url', 'browse_url', 'review_google_url', 'review_tripadvisor_url', 'balance_amount', 'payment_deadline', 'refund_amount', 'cancellation_reason', 'custom_note', 'total_booking' ] ) );
+			$common = array_diff_key( $descs, array_flip( [ 'pay_url', 'browse_url', 'review_google_url', 'review_tripadvisor_url', 'balance_amount', 'payment_deadline', 'refund_amount', 'cancellation_reason', 'custom_note', 'total_booking', 'items_html', 'items_count', 'tour_date_end', 'addons_html', 'pending_count' ] ) );
 			$own    = array_intersect_key( $descs, array_flip( $extra ) );
 			$others = array_diff_key( $descs, $common, $own );
 			?>
@@ -321,7 +342,7 @@ final class Settings {
 			'customer_phone'   => 'Customer\'s phone',
 			'booking_ref'      => 'Booking reference (e.g. TF-2026-00042)',
 			'tour_name'        => 'Tour name, in the booking\'s own language',
-			'tour_date'        => 'Tour date, formatted',
+			'tour_date'        => 'Tour date, formatted. In "Combined purchase confirmation" (or the plain "Booking confirmation" template, used when no dedicated one is saved) with 2+ dated items, this never combines them into a range — it lists each item\'s own name and date instead (e.g. "Room (Jun 1 → Jun 3), Tour (Jun 1)"), since the items may have nothing to do with each other',
 			'tour_time'        => 'Departure time (empty if the tour has no schedule — wrap text in {{#if tour_time}}…{{/if}} to show it only when set)',
 			'meeting_point'    => 'Meeting point',
 			'total'            => 'Amount actually charged, formatted with currency',
@@ -345,13 +366,18 @@ final class Settings {
 			'cancellation_reason' => 'Reason written by a provider when rejecting (empty otherwise)',
 			'custom_note'      => 'Free message the operator wrote when sending the email (empty if none)',
 			'total_booking'    => 'Full booking total (not just what was charged now)',
+			'items_html'       => '[HTML] Ready-made list of every item in a multi-item purchase (rooms, experiences, pending marks). Only in "Combined purchase confirmation"',
+			'items_count'      => 'Number of items in the purchase',
+			'tour_date_end'    => 'Checkout date, only when the purchase has a SINGLE dated item and it\'s a room. Empty for a single-day tour, and also empty with 2+ dated items — see {{tour_date}}',
+			'addons_html'      => '[HTML] Extra services and download links (empty if none)',
+			'pending_count'    => 'Items still pending provider confirmation',
 		] : [
 			'customer_name'    => 'Nombre completo del cliente',
 			'customer_email'   => 'Email del cliente',
 			'customer_phone'   => 'Teléfono del cliente',
 			'booking_ref'      => 'Referencia de la reserva (ej. TF-2026-00042)',
 			'tour_name'        => 'Nombre del tour, en el idioma de la reserva',
-			'tour_date'        => 'Fecha del tour, formateada',
+			'tour_date'        => 'Fecha del tour, formateada. En "Confirmación de compra combinada" (o en la plantilla simple de "Confirmación de reserva", que se usa si no guardaste una propia) con 2+ ítems con fecha, nunca los combina en un rango — lista el nombre y la fecha de cada ítem por separado (ej. "Habitación (1 jun → 3 jun), Tour (1 jun)"), porque esos ítems pueden no tener nada que ver entre sí',
 			'tour_time'        => 'Hora de salida (vacía si el tour no tiene horario — envolvé el texto en {{#if tour_time}}…{{/if}} para mostrarlo solo si existe)',
 			'meeting_point'    => 'Punto de encuentro',
 			'total'            => 'Monto realmente cobrado, formateado con moneda',
@@ -375,6 +401,11 @@ final class Settings {
 			'cancellation_reason' => 'Motivo escrito por un proveedor al rechazar (vacío en el resto)',
 			'custom_note'      => 'Mensaje libre que escribió el operador al enviar el email (vacío si no hay)',
 			'total_booking'    => 'Total completo de la reserva (no solo lo cobrado ahora)',
+			'items_html'       => '[HTML] Lista armada de todos los ítems de una compra de varios ítems (habitaciones, experiencias, marca de pendiente). Solo en "Confirmación de compra combinada"',
+			'items_count'      => 'Cantidad de ítems de la compra',
+			'tour_date_end'    => 'Fecha de check-out, solo cuando la compra tiene un ÚNICO ítem con fecha y es una habitación. Vacía para un tour de un solo día, y también vacía con 2+ ítems con fecha — ver {{tour_date}}',
+			'addons_html'      => '[HTML] Servicios extra y links de descarga (vacío si no hay)',
+			'pending_count'    => 'Ítems todavía pendientes de confirmar por un proveedor',
 		];
 	}
 }
