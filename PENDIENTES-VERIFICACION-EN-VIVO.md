@@ -10,9 +10,9 @@ Marcá cada ítem cuando lo pruebes y anotá la fecha y el sitio.
 
 ## A. Versiones recientes (núcleo v5.13.x) — prioridad
 
-### v5.13.60 (pro_max, 2026-12-06) — SIN ZIP generado todavía, código verificado en scratch — ver CONTRIBUTING.md § 16.150
+### v5.13.60 (pro_max, 2026-12-07) — ZIP generado (`dist-zips/tourflow-v5.13.60-pro_max.zip`), sin instalar todavía — ver CONTRIBUTING.md § 16.150
 
-- [ ] **Generar el ZIP** — pendiente de decisión del cliente, código listo sobre el baseline `tourflow-v5.13.58.2-pro_max.zip`.
+- [x] **Generar el ZIP** — armado sobre el baseline `tourflow-v5.13.58.2-pro_max.zip` ya verificado en scratch (212 tests, 175 en verde, 37 esperados por ausencia de Pro Max 2); edición/versión/DB confirmadas dentro del ZIP (`pro_max` / `5.13.60` / `1.47.0`), `php -l` limpio en los 6 archivos tocados.
 - [ ] **"Próxima reserva" en Coming up** (Panel rápido → Dashboard) — confirmar que aparece la reserva más próxima real sin importar cuánto falte, con el link "+N más de esta compra" apuntando bien a Reservas.
 - [ ] **Cupo por variante de `fixed_options`** — cargar un número en "Cantidad disponible" de una opción (ej. una de las habitaciones de Sicilia Mia) y confirmar: (1) con cupo disponible, reserva normal; (2) agotado, el widget muestra el error de disponibilidad al cotizar; (3) opciones SIN este campo cargado (todas las existentes hoy) siguen funcionando exactamente igual que antes — probar esto último primero, es lo que más importa no romper.
 - [ ] **Migración de DB** — confirmar que `amir_prices.option_stock` se crea sola al actualizar (1.46.0 → 1.47.0), sin perder datos.
