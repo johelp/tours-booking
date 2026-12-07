@@ -108,6 +108,74 @@ final class PricingEngineTest extends TestCase {
         $this->assertFalse( $quote->is_valid() );
     }
 
+    // ── Opciones con nombre (price_model='fixed_options', pedido 2026-11-18) ──
+
+    public function test_fixed_options_model_charges_exactly_the_chosen_option_regardless_of_pax(): void {
+        $GLOBALS['wpdb']->tour_row   = (object) [ 'id' => 3, 'price_model' => 'fixed_options' ];
+        $GLOBALS['wpdb']->price_rows = [
+            (object) [ 'id' => 101, 'person_type' => 'option', 'group_min' => null, 'group_max' => null, 'price_mxn' => 560.00, 'option_name_es' => 'Ulivo', 'option_name_en' => 'Ulivo' ],
+            (object) [ 'id' => 102, 'person_type' => 'option', 'group_min' => null, 'group_max' => null, 'price_mxn' => 980.00, 'option_name_es' => 'Girasole', 'option_name_en' => 'Girasole' ],
+        ];
+
+        $engine = new PricingEngine();
+        // 3 personas eligiendo "Ulivo" ($560) — el total NUNCA se multiplica
+        // por cantidad de gente, a diferencia de percapita/group.
+        $quote = $engine->quote(
+            tour_id: 3, schedule_id: 0, date: '2026-08-01', adults: 3, children: 0, babies: 0,
+            coupon_code: '', addons: [], lang: 'es', option_id: 101
+        );
+
+        $this->assertTrue( $quote->is_valid() );
+        $this->assertSame( 'fixed_options', $quote->model );
+        $this->assertEqualsWithDelta( 560.0, $quote->total_mxn, 0.001 );
+        $this->assertSame( 'option', $quote->breakdown[0]['type'] );
+        $this->assertSame( 101, $quote->breakdown[0]['option_id'] );
+        $this->assertSame( 'Ulivo', $quote->breakdown[0]['label_es'] );
+    }
+
+    public function test_fixed_options_model_fails_without_an_option_id(): void {
+        $GLOBALS['wpdb']->tour_row   = (object) [ 'id' => 3, 'price_model' => 'fixed_options' ];
+        $GLOBALS['wpdb']->price_rows = [
+            (object) [ 'id' => 101, 'person_type' => 'option', 'group_min' => null, 'group_max' => null, 'price_mxn' => 560.00, 'option_name_es' => 'Ulivo', 'option_name_en' => 'Ulivo' ],
+        ];
+
+        $engine = new PricingEngine();
+        $quote  = $engine->quote( tour_id: 3, schedule_id: 0, date: '2026-08-01', adults: 2 ); // sin option_id
+
+        $this->assertFalse( $quote->is_valid() );
+    }
+
+    public function test_fixed_options_model_fails_when_option_id_does_not_match_any_row(): void {
+        $GLOBALS['wpdb']->tour_row   = (object) [ 'id' => 3, 'price_model' => 'fixed_options' ];
+        $GLOBALS['wpdb']->price_rows = [
+            (object) [ 'id' => 101, 'person_type' => 'option', 'group_min' => null, 'group_max' => null, 'price_mxn' => 560.00, 'option_name_es' => 'Ulivo', 'option_name_en' => 'Ulivo' ],
+        ];
+
+        $engine = new PricingEngine();
+        $quote  = $engine->quote(
+            tour_id: 3, schedule_id: 0, date: '2026-08-01', adults: 2,
+            coupon_code: '', addons: [], lang: 'es', option_id: 999 // no existe
+        );
+
+        $this->assertFalse( $quote->is_valid() );
+    }
+
+    public function test_get_price_options_returns_all_option_rows_for_the_tour(): void {
+        $GLOBALS['wpdb']->price_rows = [
+            (object) [ 'id' => 101, 'person_type' => 'option', 'group_min' => null, 'group_max' => null, 'price_mxn' => 560.00, 'option_name_es' => 'Ulivo', 'option_name_en' => 'Ulivo', 'option_desc_es' => 'Habitación doble', 'option_desc_en' => 'Double room' ],
+            (object) [ 'id' => 102, 'person_type' => 'option', 'group_min' => null, 'group_max' => null, 'price_mxn' => 980.00, 'option_name_es' => 'Girasole', 'option_name_en' => 'Girasole', 'option_desc_es' => '', 'option_desc_en' => '' ],
+        ];
+
+        $engine  = new PricingEngine();
+        $options = $engine->get_price_options( 3, 0, '2026-08-01' );
+
+        $this->assertCount( 2, $options );
+        $this->assertSame( 101, $options[0]['id'] );
+        $this->assertSame( 'Ulivo', $options[0]['name_es'] );
+        $this->assertSame( 'Habitación doble', $options[0]['desc_es'] );
+        $this->assertEqualsWithDelta( 980.0, $options[1]['price_mxn'], 0.001 );
+    }
+
     // ── Add-ons ──────────────────────────────────────────────────────────
 
     public function test_per_unit_addon_is_capped_to_people_in_the_booking(): void {

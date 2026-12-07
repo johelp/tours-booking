@@ -67,19 +67,7 @@ class AvailabilityPage {
 
         <?php if ($message) echo '<div class="notice notice-success is-dismissible"><p>'.$message.'</p></div>'; ?>
 
-        <!-- Selector de tour -->
-        <div style="display:flex;gap:12px;align-items:center;margin-bottom:24px;flex-wrap:wrap;">
-          <label style="font-weight:600;font-size:13px;">Tour:</label>
-          <?php foreach ($tours as $t) : ?>
-            <a href="<?php echo $this->base_url().'&tour_id='.$t->id; ?>"
-               style="padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;text-decoration:none;
-                      background:<?php echo $selected_tour===$t->id?'var(--ab-teal, #1D9E75)':'var(--ab-teal-light, #f0faf6)'; ?>;
-                      color:<?php echo $selected_tour===$t->id?'#fff':'var(--ab-teal, #1D9E75)'; ?>;
-                      border:1.5px solid <?php echo $selected_tour===$t->id?'var(--ab-teal, #1D9E75)':'#c3d9d0'; ?>;">
-              <?php echo esc_html( $this->lang() === 'en' ? ( $t->name_en ?: $t->name_es ) : $t->name_es ); ?>
-            </a>
-          <?php endforeach; ?>
-        </div>
+        <?php $this->render_tour_selector( $tours, $selected_tour ); ?>
 
         <?php if (!$selected_tour) : ?>
           <p style="color:#5a7068;"><?php echo esc_html( $this->tt( 'Selecciona un tour para gestionar su disponibilidad.', 'Select a tour to manage its availability.' ) ); ?></p>
@@ -275,6 +263,56 @@ class AvailabilityPage {
 
         </div>
         <?php
+    }
+
+    private function render_tour_selector( array $tours, int $selected_tour ): void {
+        ?>
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:24px;flex-wrap:wrap;">
+          <label style="font-weight:600;font-size:13px;">Tour:</label>
+          <?php foreach ($tours as $t) : ?>
+            <a href="<?php echo $this->base_url().'&tour_id='.$t->id; ?>"
+               style="padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;text-decoration:none;
+                      background:<?php echo $selected_tour===$t->id?'var(--ab-teal, #1D9E75)':'var(--ab-teal-light, #f0faf6)'; ?>;
+                      color:<?php echo $selected_tour===$t->id?'#fff':'var(--ab-teal, #1D9E75)'; ?>;
+                      border:1.5px solid <?php echo $selected_tour===$t->id?'var(--ab-teal, #1D9E75)':'#c3d9d0'; ?>;">
+              <?php echo esc_html( $this->lang() === 'en' ? ( $t->name_en ?: $t->name_es ) : $t->name_es ); ?>
+            </a>
+          <?php endforeach; ?>
+        </div>
+        <?php
+    }
+
+    /**
+     * Vista de solo lectura (selector de tour + calendario de disponibilidad
+     * real) para un caller que YA validó su propio acceso — sin el
+     * `current_user_can()` de `render()` (que exige `manage_amir_booking`,
+     * capability que el Panel rápido no tiene) y sin tabla de reglas ni
+     * formulario de alta. Pedido del cliente (2026-11-24): "visualizar en
+     * alguna parte del panel la disponibilidad actual de cada producto,
+     * para darnos cuenta si hay error en alguna temporada o jornada" —
+     * reusa `build_preview()`/`render_preview_calendar()` tal cual, mismo
+     * motor que la pantalla completa, nunca una reimplementación aparte.
+     */
+    public function render_readonly( string $base_url, string $lang = '' ): void {
+        if ( $lang !== '' ) {
+            $this->set_lang( $lang );
+        }
+        $this->base_url = $base_url;
+
+        $tours         = $this->get_tours();
+        $selected_tour = (int) ( $_GET['tour_id'] ?? ( $tours[0]->id ?? 0 ) );
+
+        $preview_month = max( 1, min( 12, (int) ( $_GET['avail_month'] ?? date( 'n' ) ) ) );
+        $preview_year  = max( (int) date( 'Y' ), (int) ( $_GET['avail_year'] ?? date( 'Y' ) ) );
+        $preview_days  = $selected_tour ? $this->build_preview( $selected_tour, $preview_year, $preview_month ) : [];
+
+        if ( empty( $tours ) ) {
+            echo '<p style="color:#5a7068;">' . esc_html( $this->tt( 'No hay tours activos todavía.', 'No active tours yet.' ) ) . '</p>';
+            return;
+        }
+
+        $this->render_tour_selector( $tours, $selected_tour );
+        $this->render_preview_calendar( $selected_tour, $preview_year, $preview_month, $preview_days );
     }
 
     // ── Procesar acciones ─────────────────────────────────────────────────

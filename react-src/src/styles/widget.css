@@ -366,6 +366,41 @@
 .ab-schedule-slots.low { background: #fff8e7; color: var(--ab-amber); }
 .ab-schedule-slots.full { background: #fef2f2; color: var(--ab-red); }
 
+/* ── Opciones con nombre, precio fijo (price_model='fixed_options', pedido
+   2026-11-18) — mismas reglas que .ab-schedule-btn a propósito: es el mismo
+   patrón visual de "elegir una entre varias", solo con más contenido por
+   tarjeta (nombre + descripción + precio en vez de hora + cupo). */
+.ab-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ab-option-card {
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--ab-radius-sm);
+  border: 1.5px solid var(--ab-border);
+  background: var(--ab-bg);
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.ab-option-card:hover { border-color: var(--ab-teal); background: var(--ab-teal-light); }
+.ab-option-card.selected { border-color: var(--ab-teal); background: var(--ab-teal-light); }
+
+.ab-option-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ab-option-card-name { font-size: calc(15px * var(--ab-font-scale)); font-weight: 700; color: var(--ab-text); }
+.ab-option-card-price { font-size: calc(15px * var(--ab-font-scale)); font-weight: 700; color: var(--ab-teal-dark); white-space: nowrap; }
+.ab-option-card-desc { font-size: calc(12.5px * var(--ab-font-scale)); color: var(--ab-muted); margin-top: 4px; line-height: 1.4; }
+
 /* ── Counter de personas ─────────────────────────────────────────────────── */
 .ab-people-list {
   display: flex;

@@ -52,6 +52,30 @@ class StripeGateway implements PaymentGatewayInterface {
             ) );
         }
 
+        // Quién paga y qué: en el panel de Stripe la columna "Descripción" y los
+        // metadatos del pago muestran el nombre del cliente, no solo la referencia.
+        $who         = $this->payer_context( $booking );
+        $description = $company . ' — ' . $booking->booking_ref;
+        if ( $who['name'] !== '' ) {
+            $description .= ' — ' . $who['name'];
+        }
+        if ( $who['items'] !== '' ) {
+            $description .= ' — ' . $who['items'];
+        }
+        $metadata = [
+            'booking_ref' => $booking->booking_ref,
+            'booking_id'  => $booking->booking_id,
+        ];
+        if ( $who['name'] !== '' ) {
+            $metadata['customer_name'] = $who['name'];
+        }
+        if ( $who['email'] !== '' ) {
+            $metadata['customer_email'] = $who['email'];
+        }
+        if ( $who['items'] !== '' ) {
+            $metadata['items'] = $who['items'];
+        }
+
         $response = wp_remote_post( 'https://api.stripe.com/v1/payment_intents', [
             'headers' => [
                 'Authorization'  => 'Bearer ' . $sk,
@@ -61,11 +85,9 @@ class StripeGateway implements PaymentGatewayInterface {
             'body' => [
                 'amount'      => $amount_cents,
                 'currency'    => $currency,
-                'description' => $company . ' — ' . $booking->booking_ref,
-                'metadata'    => [
-                    'booking_ref' => $booking->booking_ref,
-                    'booking_id'  => $booking->booking_id,
-                ],
+                // Stripe admite hasta 1000 caracteres en la descripción y 500 por valor de metadato.
+                'description' => mb_substr( $description, 0, 900 ),
+                'metadata'    => $metadata,
                 'automatic_payment_methods' => [ 'enabled' => 'true' ],
             ],
             'timeout' => 30,
@@ -84,6 +106,51 @@ class StripeGateway implements PaymentGatewayInterface {
         return PaymentCreationResult::success( $body['id'], [
             'client_secret' => $body['client_secret'],
         ] );
+    }
+
+    /**
+     * Nombre y correo de quien paga, y qué está pagando (nombres de las experiencias/habitaciones).
+     * Para un carrito el BookingResult es sintético (referencia CART-…), pero su booking_id es el de una
+     * reserva real: de ahí se toma el cliente y todas las reservas del mismo carrito. Nunca falla el cobro
+     * por esto — si no se encuentra nada, el pago sale igual que antes, con solo la referencia.
+     *
+     * @return array{name:string,email:string,items:string}
+     */
+    private function payer_context( \AmirBooking\Core\BookingResult $booking ): array {
+        $empty = [ 'name' => '', 'email' => '', 'items' => '' ];
+        global $wpdb;
+        if ( ! $wpdb || empty( $booking->booking_id ) ) {
+            return $empty;
+        }
+        try {
+            $b = $wpdb->prefix . 'amir_bookings';
+            $row = $wpdb->get_row( $wpdb->prepare(
+                "SELECT customer_name, customer_email, cart_group_id FROM {$b} WHERE id = %d",
+                (int) $booking->booking_id
+            ) );
+            if ( ! $row ) {
+                return $empty;
+            }
+            $where = ! empty( $row->cart_group_id ) ? 'b.cart_group_id = %s' : 'b.id = %d';
+            $arg   = ! empty( $row->cart_group_id ) ? $row->cart_group_id : (int) $booking->booking_id;
+            $names = $wpdb->get_col( $wpdb->prepare(
+                "SELECT COALESCE(NULLIF(t.name_en,''), t.name_es, NULLIF(r.name_en,''), r.name_es)
+                   FROM {$b} b
+              LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+              LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
+                  WHERE {$where}
+               ORDER BY b.id ASC",
+                $arg
+            ) );
+            $names = array_values( array_unique( array_filter( array_map( 'trim', (array) $names ) ) ) );
+            return [
+                'name'  => trim( (string) $row->customer_name ),
+                'email' => trim( (string) $row->customer_email ),
+                'items' => mb_substr( implode( ' + ', $names ), 0, 450 ),
+            ];
+        } catch ( \Throwable $e ) {
+            return $empty;
+        }
     }
 
     // ── Webhook ───────────────────────────────────────────────────────────

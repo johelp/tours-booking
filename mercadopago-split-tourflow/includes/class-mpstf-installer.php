@@ -26,8 +26,10 @@ defined( 'ABSPATH' ) || exit;
 class Installer {
 
 	private const DB_VERSION_OPTION = 'mpstf_db_version';
-	private const DB_VERSION        = '1.0.0';
+	private const DB_VERSION        = '1.0.1';
 
+	// 1.0.1: la referencia de un cobro adicional (reserva + "-C{id}") puede
+	// pasar de 20 caracteres.
 	public static function maybe_install(): void {
 		if ( get_option( self::DB_VERSION_OPTION ) === self::DB_VERSION ) {
 			return;
@@ -61,7 +63,7 @@ class Installer {
 		dbDelta( "CREATE TABLE {$wpdb->prefix}mpstf_split_payments (
 			id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
 			booking_id     INT UNSIGNED NOT NULL,
-			booking_ref    VARCHAR(20) NOT NULL,
+			booking_ref    VARCHAR(40) NOT NULL,
 			provider_id    INT UNSIGNED NOT NULL,
 			preference_id  VARCHAR(64) NOT NULL DEFAULT '',
 			payment_id     VARCHAR(64) DEFAULT NULL,

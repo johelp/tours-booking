@@ -162,7 +162,7 @@ class TourImporter {
 		$arr_json = fn( $k ) => wp_json_encode( array_map( 'sanitize_text_field', (array) ( $t[ $k ] ?? [] ) ), JSON_UNESCAPED_UNICODE );
 
 		update_post_meta( $post_id, '_amir_name_en', $str( 'name_en' ) );
-		update_post_meta( $post_id, '_amir_price_model', in_array( $t['price_model'] ?? '', [ 'percapita', 'group' ], true ) ? $t['price_model'] : 'percapita' );
+		update_post_meta( $post_id, '_amir_price_model', in_array( $t['price_model'] ?? '', [ 'percapita', 'group', 'fixed_options' ], true ) ? $t['price_model'] : 'percapita' );
 		update_post_meta( $post_id, '_amir_description_en', wp_kses_post( $t['description_en'] ?? '' ) );
 		update_post_meta( $post_id, '_amir_what_to_expect_es', wp_kses_post( $t['what_to_expect_es'] ?? '' ) );
 		update_post_meta( $post_id, '_amir_what_to_expect_en', wp_kses_post( $t['what_to_expect_en'] ?? '' ) );
@@ -320,9 +320,28 @@ class TourImporter {
 		// Misma validación que set_meta() usa para _amir_price_model — no lee
 		// la meta ya guardada para no depender del orden de llamadas, alcanza
 		// con re-derivarlo del mismo JSON.
-		$price_model = in_array( $t['price_model'] ?? '', [ 'percapita', 'group' ], true ) ? $t['price_model'] : 'percapita';
+		$price_model = in_array( $t['price_model'] ?? '', [ 'percapita', 'group', 'fixed_options' ], true ) ? $t['price_model'] : 'percapita';
 
-		if ( $price_model === 'group' && ! empty( $t['prices_group'] ) && is_array( $t['prices_group'] ) ) {
+		// price_model='fixed_options' (pedido del cliente 2026-11-18) — cada
+		// elemento de prices_options: { name_es, name_en, desc_es, desc_en, price }.
+		if ( $price_model === 'fixed_options' && ! empty( $t['prices_options'] ) && is_array( $t['prices_options'] ) ) {
+			foreach ( $t['prices_options'] as $opt ) {
+				$name_es = sanitize_text_field( $opt['name_es'] ?? '' );
+				$name_en = sanitize_text_field( $opt['name_en'] ?? '' );
+				if ( $name_es === '' && $name_en === '' ) {
+					continue;
+				}
+				$wpdb->insert( "{$wpdb->prefix}amir_prices", [
+					'tour_id'        => $tour_db_id,
+					'person_type'    => 'option',
+					'price_mxn'      => max( 0, (float) ( $opt['price'] ?? 0 ) ),
+					'option_name_es' => $name_es,
+					'option_name_en' => $name_en,
+					'option_desc_es' => sanitize_textarea_field( $opt['desc_es'] ?? '' ),
+					'option_desc_en' => sanitize_textarea_field( $opt['desc_en'] ?? '' ),
+				] );
+			}
+		} elseif ( $price_model === 'group' && ! empty( $t['prices_group'] ) && is_array( $t['prices_group'] ) ) {
 			$max_capacity = absint( $t['max_capacity'] ?? 10 ) ?: 10;
 			$bands  = \AmirBooking\CPT\TourPostType::group_price_ranges( $max_capacity );
 			$values = array_values( $t['prices_group'] );

@@ -187,9 +187,35 @@ class PartnerTracker {
     }
 
     /**
-     * Construye la URL de tracking del partner.
+     * Dominio público del frontend — solo si de verdad hay uno propio
+     * configurado (Configuración → 🌐 Frontend externo). `FrontendUrl::base()`
+     * cae a `get_site_url()` cuando no hay nada cargado, así que comparar
+     * contra eso es la forma de distinguir "sitio headless real" de
+     * "instalación clásica, WordPress es también el frontend".
+     */
+    private static function public_base(): ?string {
+        $base = \AmirBooking\Core\FrontendUrl::base();
+        return $base !== rtrim( get_site_url(), '/' ) ? $base : null;
+    }
+
+    /**
+     * Bug real reportado 2026-12-03 (book.caliafarm.com): los links de
+     * Partners siempre apuntaban a este WordPress (get_permalink()/
+     * get_post_type_archive_link(), que en una instalación headless no es
+     * donde el cliente final debe aterrizar) — mismo motivo por el que
+     * existe FrontendUrl (v5.10.5), nunca aplicado acá. Primer intento
+     * (rutas configurables por Configuración → 🌐 Frontend externo) dio
+     * error en el sitio real — decisión del cliente, el mismo día: con un
+     * frontend propio configurado, TODO link de partner (catálogo general
+     * y por tour) va directo al home de ese frontend, sin ruta extra
+     * armada por el núcleo. Sin frontend propio, sigue exactamente igual
+     * que siempre (cero cambio para instalaciones clásicas).
      */
     private static function get_partner_tracking_url( int $partner_id, string $token, int $tour_id = 0 ): string {
+        $public = self::public_base();
+        if ( $public !== null ) {
+            return add_query_arg( 'ref', $token, $public );
+        }
         if ( $tour_id > 0 ) {
             $post = get_posts( [
                 'post_type'      => \AmirBooking\CPT\TourPostType::POST_TYPE,
@@ -217,8 +243,8 @@ class PartnerTracker {
             return [];
         }
 
-        $archive_url = get_post_type_archive_link( \AmirBooking\CPT\TourPostType::POST_TYPE )
-            ?: get_site_url() . '/nuestros-tours/';
+        $public      = self::public_base();
+        $archive_url = $public ?? ( get_post_type_archive_link( \AmirBooking\CPT\TourPostType::POST_TYPE ) ?: get_site_url() . '/nuestros-tours/' );
 
         $urls = [
             'url_all_tours' => add_query_arg( 'ref', $token, $archive_url ),
@@ -234,7 +260,8 @@ class PartnerTracker {
                 'posts_per_page' => 1,
             ] );
             if ( $post ) {
-                $tour_url = add_query_arg( 'ref', $token, get_permalink( $post[0]->ID ) );
+                $tour_link = $public ?? get_permalink( $post[0]->ID );
+                $tour_url  = add_query_arg( 'ref', $token, $tour_link );
                 $urls['tours'][] = [
                     'tour_id' => $tour_db_id,
                     'name'    => get_the_title( $post[0]->ID ),

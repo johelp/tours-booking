@@ -55,9 +55,21 @@ final class RoomConfirmationEmail extends \AmirBooking\Emails\BaseEmail {
 			( new self( $booking ) )->send();
 		}
 
-		$admin_email = get_option( 'amir_admin_email', get_option( 'admin_email' ) );
-		if ( $admin_email ) {
-			self::notify_admin( $booking, $admin_email );
+		// Mismo guard que el email al cliente de arriba (v5.13.25): si la
+		// habitación viene de un carrito, el admin ya recibe el aviso
+		// consolidado del carrito completo (EmailDispatcher::
+		// notify_admin_cart_confirmed(), que lista también las habitaciones)
+		// — avisar acá TAMBIÉN duplicaba el aviso por cada habitación
+		// reservada. Reportado por el cliente el mismo día: "además del mail
+		// del carrito completo al admin le siguen llegando los de las rooms
+		// seleccionadas". Mismo bug exacto que EmailDispatcher::
+		// send_confirmation() tenía para tours, pero en esta clase separada,
+		// sin cobertura de ese fix.
+		if ( empty( $booking->cart_group_id ) || ! empty( $booking->provider_responded_at ) ) {
+			$admin_email = get_option( 'amir_admin_email', get_option( 'admin_email' ) );
+			if ( $admin_email ) {
+				self::notify_admin( $booking, $admin_email );
+			}
 		}
 	}
 

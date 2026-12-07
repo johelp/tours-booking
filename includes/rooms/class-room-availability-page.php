@@ -16,8 +16,19 @@ class RoomAvailabilityPage {
 	/** Mismo patrón que AmirBooking\Admin\AvailabilityPage — ver esa clase para el porqué (panel de gestión sin wp-admin). */
 	private string $base_url = '';
 
+	/** Solo usado por render_readonly() — el resto de esta pantalla (render() completo) sigue en español fijo, como siempre. */
+	private string $lang_override = '';
+
 	private function base_url(): string {
 		return $this->base_url !== '' ? $this->base_url : admin_url( 'admin.php?page=flow-room-availability' );
+	}
+
+	private function lang(): string {
+		return $this->lang_override !== '' ? $this->lang_override : 'es';
+	}
+
+	private function tt( string $es, string $en ): string {
+		return $this->lang() === 'en' ? $en : $es;
 	}
 
 	public function render( string $base_url = '' ): void {
@@ -216,6 +227,142 @@ class RoomAvailabilityPage {
 
 		wp_redirect( $this->base_url().'&room_id='.$room_id );
 		exit;
+	}
+
+	/**
+	 * Vista de solo lectura (selector de habitación + calendario de
+	 * disponibilidad real) para un caller que YA validó su propio acceso —
+	 * mismo criterio y mismo pedido del cliente que
+	 * `AvailabilityPage::render_readonly()` (ver esa clase), adaptado acá
+	 * porque esta pantalla nunca tuvo vista previa de calendario (solo
+	 * tabla de reglas en abstracto) — hueco real que esto corrige de paso
+	 * para el panel completo también, no solo para el Panel rápido.
+	 */
+	public function render_readonly( string $base_url, string $lang = '' ): void {
+		$this->lang_override = $lang;
+		$this->base_url       = $base_url;
+
+		$rooms         = $this->get_rooms();
+		$selected_room = (int) ( $_GET['room_id'] ?? ( $rooms[0]->id ?? 0 ) );
+
+		if ( empty( $rooms ) ) {
+			echo '<p style="color:#5a7068;">' . esc_html( $this->tt( 'No hay habitaciones activas todavía.', 'No active rooms yet.' ) ) . '</p>';
+			return;
+		}
+
+		$preview_month = max( 1, min( 12, (int) ( $_GET['avail_month'] ?? date( 'n' ) ) ) );
+		$preview_year  = max( (int) date( 'Y' ), (int) ( $_GET['avail_year'] ?? date( 'Y' ) ) );
+		$preview_days  = self::build_preview( $selected_room, $preview_year, $preview_month );
+
+		$this->render_room_selector( $rooms, $selected_room );
+		$this->render_preview_calendar( $selected_room, $preview_year, $preview_month, $preview_days );
+	}
+
+	private function render_room_selector( array $rooms, int $selected_room ): void {
+		?>
+		<div style="display:flex;gap:12px;align-items:center;margin-bottom:24px;flex-wrap:wrap;">
+		  <label style="font-weight:600;font-size:13px;"><?php echo esc_html( $this->tt( 'Habitación:', 'Room:' ) ); ?></label>
+		  <?php foreach ( $rooms as $r ) : ?>
+		    <a href="<?php echo $this->base_url().'&room_id='.$r->id; ?>"
+		       style="padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;text-decoration:none;
+		              background:<?php echo $selected_room === (int) $r->id ? 'var(--ab-teal, #1D9E75)' : 'var(--ab-teal-light, #f0faf6)'; ?>;
+		              color:<?php echo $selected_room === (int) $r->id ? '#fff' : 'var(--ab-teal, #1D9E75)'; ?>;
+		              border:1.5px solid <?php echo $selected_room === (int) $r->id ? 'var(--ab-teal, #1D9E75)' : '#c3d9d0'; ?>;">
+		      <?php echo esc_html( $r->name_es ); ?>
+		    </a>
+		  <?php endforeach; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Corre RoomAvailability::season_allows() noche por noche para un mes —
+	 * mismo criterio que AvailabilityPage::build_preview() para tours
+	 * (reusa el motor real, no reimplementa). `season_allows($room_id,
+	 * $date, $date+1 noche)` evalúa esa única noche.
+	 */
+	private static function build_preview( int $room_id, int $year, int $month ): array {
+		$today         = current_time( 'Y-m-d' );
+		$days_in_month = (int) date( 't', mktime( 0, 0, 0, $month, 1, $year ) );
+		$result        = [];
+		for ( $d = 1; $d <= $days_in_month; $d++ ) {
+			$date = sprintf( '%04d-%02d-%02d', $year, $month, $d );
+			if ( $date < $today ) {
+				$result[ $date ] = 'past';
+				continue;
+			}
+			$next_night      = date( 'Y-m-d', strtotime( $date . ' +1 day' ) );
+			$result[ $date ] = RoomAvailability::season_allows( $room_id, $date, $next_night ) ? 'available' : 'blocked';
+		}
+		return $result;
+	}
+
+	private function render_preview_calendar( int $room_id, int $year, int $month, array $days ): void {
+		$month_names_es = [ 1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre' ];
+		$month_names_en = [ 1 => 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December' ];
+		$month_label    = $this->lang() === 'en' ? $month_names_en[ $month ] : $month_names_es[ $month ];
+
+		$prev_m = $month === 1 ? 12 : $month - 1;
+		$prev_y = $month === 1 ? $year - 1 : $year;
+		$next_m = $month === 12 ? 1 : $month + 1;
+		$next_y = $month === 12 ? $year + 1 : $year;
+		$prev_disabled = ( $prev_y < (int) date( 'Y' ) ) || ( $prev_y === (int) date( 'Y' ) && $prev_m < (int) date( 'n' ) );
+
+		$base_url  = $this->base_url() . '&room_id=' . $room_id;
+		$first_dow = (int) date( 'w', mktime( 0, 0, 0, $month, 1, $year ) );
+		$weekday_labels = $this->lang() === 'en' ? [ 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa' ] : [ 'Do', 'Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá' ];
+
+		$blocked_count = count( array_filter( $days, fn( $s ) => $s === 'blocked' ) );
+		?>
+		<div style="background:#fff;border:1px solid #e1f5ee;border-radius:10px;padding:18px 20px;margin-bottom:24px;">
+		  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:8px;">
+		    <div style="font-size:15px;font-weight:700;color:#1a2e24;">
+		      👁 <?php echo esc_html( $this->tt( 'Vista previa: así se ve la disponibilidad de esta habitación', "Preview: this room's availability, as customers see it" ) ); ?>
+		    </div>
+		    <div style="display:flex;align-items:center;gap:10px;font-size:13px;">
+		      <?php if ( $prev_disabled ) : ?>
+		        <span style="color:#c3d9d0;">‹</span>
+		      <?php else : ?>
+		        <a href="<?php echo esc_url( $base_url . "&avail_year={$prev_y}&avail_month={$prev_m}" ); ?>" style="text-decoration:none;color:var(--ab-teal, #1D9E75);font-weight:700;">‹</a>
+		      <?php endif; ?>
+		      <strong style="min-width:120px;text-align:center;display:inline-block;"><?php echo esc_html( "$month_label $year" ); ?></strong>
+		      <a href="<?php echo esc_url( $base_url . "&avail_year={$next_y}&avail_month={$next_m}" ); ?>" style="text-decoration:none;color:var(--ab-teal, #1D9E75);font-weight:700;">›</a>
+		    </div>
+		  </div>
+		  <p style="font-size:12px;color:#5a7068;margin:0 0 12px;">
+		    <?php echo esc_html( sprintf(
+		        $this->tt( 'Resultado real de las reglas de temporada — %d noche(s) bloqueada(s) este mes. No incluye reservas ya cargadas, solo qué fechas habilita la temporada.', "Real result of the season rules — %d night(s) blocked this month. Doesn't include bookings already on the books, just which dates the season allows." ),
+		        $blocked_count
+		    ) ); ?>
+		  </p>
+		  <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:420px;">
+		    <?php foreach ( $weekday_labels as $wl ) : ?>
+		      <div style="text-align:center;font-size:10px;font-weight:700;color:#5a7068;text-transform:uppercase;padding:2px 0;"><?php echo esc_html( $wl ); ?></div>
+		    <?php endforeach; ?>
+		    <?php for ( $i = 0; $i < $first_dow; $i++ ) : ?>
+		      <div></div>
+		    <?php endfor; ?>
+		    <?php foreach ( $days as $date => $status ) :
+		        $day_num = (int) substr( $date, -2 );
+		        $bg = [ 'available' => '#e8f5e9', 'blocked' => '#fef2f2', 'past' => '#f8fdfb' ][ $status ];
+		        $fg = [ 'available' => 'var(--ab-teal-dark, #0F6E56)', 'blocked' => '#e24b4a', 'past' => '#c3d9d0' ][ $status ];
+		        $title = [
+		            'available' => $this->tt( 'Disponible', 'Available' ),
+		            'blocked'   => $this->tt( 'Bloqueada por la temporada', 'Blocked by the season' ),
+		            'past'      => $this->tt( 'Fecha pasada', 'Past date' ),
+		        ][ $status ];
+		    ?>
+		      <div title="<?php echo esc_attr( $title ); ?>" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:12px;font-weight:600;background:<?php echo $bg; ?>;color:<?php echo $fg; ?>;">
+		        <?php echo $day_num; ?>
+		      </div>
+		    <?php endforeach; ?>
+		  </div>
+		  <div style="display:flex;gap:16px;margin-top:10px;font-size:11px;color:#5a7068;">
+		    <span>🟩 <?php echo esc_html( $this->tt( 'Disponible', 'Available' ) ); ?></span>
+		    <span>🟥 <?php echo esc_html( $this->tt( 'Bloqueada', 'Blocked' ) ); ?></span>
+		  </div>
+		</div>
+		<?php
 	}
 
 	private function get_rooms(): array {

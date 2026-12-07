@@ -97,12 +97,15 @@ export function getDaySchedules( tourId, date ) {
 
 // ── Precios ───────────────────────────────────────────────────────────────────
 
-export function getQuote( { tourId, scheduleId, date, adults, children, babies, couponCode, addons, lang } ) {
+export function getQuote( { tourId, scheduleId, date, adults, children, babies, couponCode, addons, lang, optionId } ) {
   return request( 'bookings/quote', {
     method: 'POST',
     body: JSON.stringify( {
       tour_id: tourId, schedule_id: scheduleId, date, adults, children, babies,
       coupon_code: couponCode ?? '', addons: addons ?? [], lang: lang ?? 'es',
+      // price_model='fixed_options' (pedido 2026-11-18) — id de la opción
+      // elegida; ignorado por el backend para cualquier otro modelo.
+      option_id: optionId ?? 0,
     } ),
   } );
 }

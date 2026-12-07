@@ -31,6 +31,7 @@ if ( ! function_exists( 'wp_list_pluck' ) ) {
 }
 
 require_once __DIR__ . '/../../includes/core/class-frontend-url.php';
+require_once __DIR__ . '/../../includes/core/class-date-format.php';
 require_once __DIR__ . '/../../includes/emails/class-email-dispatcher.php';
 require_once __DIR__ . '/../../includes/cart/class-cart-confirmation-email.php';
 
@@ -108,7 +109,7 @@ final class CartConfirmationEmailTest extends TestCase {
 
 		$this->assertStringContainsString( 'Snorkel en la bahía', $body );
 		$this->assertStringContainsString( 'Suite vista al mar', $body, 'el ítem pendiente tiene que aparecer con su nombre' );
-		$this->assertStringContainsString( '2027-06-01 → 2027-06-03', $body, 'y con sus fechas de estadía' );
+		$this->assertStringContainsString( '1 de junio de 2027 → 3 de junio de 2027', $body, 'y con sus fechas de estadía' );
 		$this->assertSame( 1, substr_count( $body, 'background:#fff4d6' ), 'una sola marca de pendiente (la del ítem del proveedor)' );
 		$this->assertStringContainsString( '¡Recibimos tu reserva!', $body );
 		$this->assertStringNotContainsString( '¡Tu reserva está confirmada!', $body );
@@ -171,5 +172,87 @@ final class CartConfirmationEmailTest extends TestCase {
 		$this->assertStringContainsString( 'Guía PDF', $body );
 		$this->assertStringContainsString( 'Mapa PDF', $body, 'el extra se lista aunque su dueño siga pendiente' );
 		$this->assertSame( 1, substr_count( $body, 'Descargar archivo' ), 'pero solo el del ítem confirmado trae link de descarga' );
+	}
+
+	public function test_multi_item_cart_has_its_own_template_type_and_vars(): void {
+		$tour   = $this->item();
+		$room   = $this->item( [ 'id' => 3, 'item_type' => 'room', 'booking_ref' => 'AB-2027-0003', 'tour_date' => '2027-06-02',
+			'check_out_date' => '2027-06-04', 'total_mxn' => 2000, 'tour_name_es' => null, 'room_name_es' => 'Ulivo Suite', 'room_name_en' => 'Ulivo Suite' ] );
+		$tour->tour_name = 'Snorkel en la bahía';
+		$room->tour_name = 'Ulivo Suite';
+		$tour->adults = 3; $tour->children = 0; $tour->babies = 0;
+		$room->adults = 3; $room->children = 0; $room->babies = 0;
+		$mailer = $this->mailer( [ $tour, $room ] );
+
+		$m = new ReflectionMethod( $mailer, 'type_key' );
+		$m->setAccessible( true );
+		$this->assertSame( 'cart_confirmation', $m->invoke( $mailer ), 'habitación + experiencia ya no cae al diseño sin plantilla' );
+
+		$vars = $mailer->cart_template_vars();
+		$this->assertSame( 'Snorkel en la bahía + Ulivo Suite', $vars['tour_name'] );
+		$this->assertSame( '2', $vars['items_count'] );
+		// Bug real reportado por el cliente (2026-12-01, book.caliafarm.com):
+		// con 2+ ítems con fecha propia (acá un tour el 01/06 y una habitación
+		// el 02→04/06, sin relación real entre sí) NUNCA se combina un rango
+		// — antes esto daba tour_date_raw='2027-06-01'/tour_date_end='2027-06-02'
+		// (la fecha de check-in de la habitación, ni siquiera su check-out),
+		// mostrando "1 junio → 2 junio" como si fuera una sola estadía.
+		$this->assertSame( '', $vars['tour_date_raw'], 'con 2+ ítems con fecha, nunca se arma un rango combinado' );
+		$this->assertSame( '', $vars['tour_date_end'] );
+		$this->assertSame( '2', $vars['dated_items_count'] );
+		// Bug de seguimiento real, mismo día: el fallback de {{tour_date}}
+		// ("ver el detalle más abajo") no servía si la plantilla en uso no
+		// tenía {{items_html}} — ahora el propio valor trae el detalle.
+		$this->assertSame(
+			'Snorkel en la bahía (1 de junio de 2027), Ulivo Suite (2 de junio de 2027 → 4 de junio de 2027)',
+			$vars['dated_items_summary']
+		);
+		$this->assertStringContainsString( 'Ulivo Suite', $vars['items_html'] );
+		$this->assertStringContainsString( Currency::format( 3500.0 ), $vars['total'] );
+		$this->assertSame( '3', $vars['people_count'], 'las mismas 3 personas en experiencia y alojamiento no se suman a 6' );
+	}
+
+	/**
+	 * Mismo bug de § arriba, caso real exacto reportado por el cliente: UN
+	 * tour en abril + UNA habitación en agosto (meses distintos, sin
+	 * relación). Antes daba "16 abril → 11 agosto" (el check-in de la
+	 * habitación, nunca su check-out) como si fuera una sola estadía continua.
+	 */
+	public function test_unrelated_dates_in_cart_never_combine_into_a_fake_range(): void {
+		$tour = $this->item( [ 'tour_date' => '2027-04-16' ] );
+		$room = $this->item( [
+			'id' => 3, 'item_type' => 'room', 'booking_ref' => 'AB-2027-0003',
+			'tour_date' => '2027-08-11', 'check_out_date' => '2027-08-13',
+			'tour_name_es' => null, 'room_name_es' => 'Habitación vista al jardín', 'room_name_en' => 'Garden view room',
+		] );
+		$tour->tour_name = 'Catamarán';
+		$room->tour_name = 'Habitación vista al jardín';
+
+		$vars = $this->mailer( [ $tour, $room ] )->cart_template_vars();
+
+		$this->assertSame( '', $vars['tour_date_raw'] );
+		$this->assertSame( '', $vars['tour_date_end'] );
+		$this->assertSame(
+			'Catamarán (16 de abril de 2027), Habitación vista al jardín (11 de agosto de 2027 → 13 de agosto de 2027)',
+			$vars['dated_items_summary']
+		);
+	}
+
+	/** Con un ÚNICO ítem con fecha, el rango sigue combinándose normalmente (caso real, no afectado por el fix de arriba). */
+	public function test_single_room_item_still_gets_its_own_checkin_checkout_range(): void {
+		$room = $this->providerRoom();
+		$room->tour_name = 'Suite vista al mar';
+		$vars = $this->mailer( [ $room ] )->cart_template_vars();
+
+		$this->assertSame( '2027-06-01', $vars['tour_date_raw'] );
+		$this->assertSame( '2027-06-03', $vars['tour_date_end'], 'el check-out real de la habitación, no otro ítem' );
+		$this->assertSame( '1', $vars['dated_items_count'] );
+	}
+
+	public function test_single_confirmed_item_still_uses_the_confirmation_template(): void {
+		$mailer = $this->mailer( [ $this->item() ] );
+		$m = new ReflectionMethod( $mailer, 'type_key' );
+		$m->setAccessible( true );
+		$this->assertSame( 'confirmation', $m->invoke( $mailer ) );
 	}
 }

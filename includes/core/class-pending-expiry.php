@@ -98,36 +98,91 @@ final class PendingExpiry {
 				continue;
 			}
 
-			// UPDATE condicionado al status — si un webhook/confirm-payment
-			// confirmó esta reserva justo ahora, no se le pisa el estado.
-			$claimed = $wpdb->query( $wpdb->prepare(
-				"UPDATE {$wpdb->prefix}amir_bookings
-				 SET status = 'payment_expired',
-				     internal_notes = CONCAT( COALESCE( internal_notes, '' ), %s )
-				 WHERE id = %d AND status = 'pending'",
-				"\n[" . current_time( 'mysql' ) . '] Pago no completado a tiempo — reserva vencida.',
-				(int) $row->id
-			) );
-
-			if ( ! $claimed ) {
-				continue;
+			if ( self::expire_row( $row, 'Pago no completado a tiempo — reserva vencida.' ) ) {
+				$released++;
 			}
-			$released++;
-
-			// Devolver el uso del cupón consumido al crear la reserva.
-			$code = strtoupper( trim( (string) ( $row->coupon_code ?? '' ) ) );
-			if ( $code !== '' ) {
-				$wpdb->query( $wpdb->prepare(
-					"UPDATE {$wpdb->prefix}amir_coupons
-					 SET times_used = GREATEST( times_used - 1, 0 )
-					 WHERE code = %s",
-					$code
-				) );
-			}
-
-			do_action( 'amir_booking_payment_expired', (int) $row->id );
 		}
 
 		return $released;
+	}
+
+	/**
+	 * Libera YA los intentos de pago sin completar del mismo cliente (mismo
+	 * email) cuando empieza uno nuevo.
+	 *
+	 * Caso real (2026-11): la persona llega al paso de pago, vuelve atrás (o
+	 * cierra la pestaña) y reintenta con las mismas fechas. El intento
+	 * anterior seguía 'pending' reteniendo la habitación hasta 15 minutos —
+	 * o hasta 2 horas si su tarjeta había sido rechazada — así que el
+	 * reintento chocaba con SU PROPIO intento: "La habitación ya no está
+	 * disponible". Solo se liberan reservas 'pending' (nunca una confirmada,
+	 * un pago ya acreditado la habría confirmado) y el UPDATE es condicional
+	 * al status, igual que el vencimiento normal: si un webhook confirma una
+	 * justo ahora, no se le pisa el estado.
+	 *
+	 * @return int Cantidad de reservas liberadas.
+	 */
+	public static function release_for_customer( string $email ): int {
+		global $wpdb;
+
+		$email = strtolower( trim( $email ) );
+		if ( $email === '' || ! is_email( $email ) ) {
+			return 0;
+		}
+
+		// Ventana corta: intentos de las últimas 6 horas. Más viejo que eso ya lo vence el cron.
+		$since = date( 'Y-m-d H:i:s', (int) current_time( 'timestamp' ) - 6 * HOUR_IN_SECONDS );
+
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			"SELECT id, coupon_code, created_at, payment_failed_at, tour_date FROM {$wpdb->prefix}amir_bookings
+			 WHERE status = 'pending' AND LOWER(customer_email) = %s AND created_at > %s
+			 LIMIT 100",
+			$email,
+			$since
+		) );
+
+		$released = 0;
+		foreach ( (array) $rows as $row ) {
+			if ( self::expire_row( $row, 'Reemplazada por un nuevo intento de reserva del mismo cliente.' ) ) {
+				$released++;
+			}
+		}
+
+		return $released;
+	}
+
+	/** Pasa UNA reserva 'pending' a 'payment_expired', devuelve el cupón y avisa; false si ya no estaba pending. */
+	private static function expire_row( object $row, string $note ): bool {
+		global $wpdb;
+
+		// UPDATE condicionado al status — si un webhook/confirm-payment
+		// confirmó esta reserva justo ahora, no se le pisa el estado.
+		$claimed = $wpdb->query( $wpdb->prepare(
+			"UPDATE {$wpdb->prefix}amir_bookings
+			 SET status = 'payment_expired',
+			     internal_notes = CONCAT( COALESCE( internal_notes, '' ), %s )
+			 WHERE id = %d AND status = 'pending'",
+			"\n[" . current_time( 'mysql' ) . '] ' . $note,
+			(int) $row->id
+		) );
+
+		if ( ! $claimed ) {
+			return false;
+		}
+
+		// Devolver el uso del cupón consumido al crear la reserva.
+		$code = strtoupper( trim( (string) ( $row->coupon_code ?? '' ) ) );
+		if ( $code !== '' ) {
+			$wpdb->query( $wpdb->prepare(
+				"UPDATE {$wpdb->prefix}amir_coupons
+				 SET times_used = GREATEST( times_used - 1, 0 )
+				 WHERE code = %s",
+				$code
+			) );
+		}
+
+		do_action( 'amir_booking_payment_expired', (int) $row->id );
+
+		return true;
 	}
 }
