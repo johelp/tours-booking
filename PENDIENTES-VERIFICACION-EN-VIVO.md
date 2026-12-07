@@ -10,6 +10,26 @@ Marcá cada ítem cuando lo pruebes y anotá la fecha y el sitio.
 
 ## A. Versiones recientes (núcleo v5.13.x) — prioridad
 
+### v5.13.60 (pro_max, 2026-12-06) — SIN ZIP generado todavía, código verificado en scratch — ver CONTRIBUTING.md § 16.150
+
+- [ ] **Generar el ZIP** — pendiente de decisión del cliente, código listo sobre el baseline `tourflow-v5.13.58.2-pro_max.zip`.
+- [ ] **"Próxima reserva" en Coming up** (Panel rápido → Dashboard) — confirmar que aparece la reserva más próxima real sin importar cuánto falte, con el link "+N más de esta compra" apuntando bien a Reservas.
+- [ ] **Cupo por variante de `fixed_options`** — cargar un número en "Cantidad disponible" de una opción (ej. una de las habitaciones de Sicilia Mia) y confirmar: (1) con cupo disponible, reserva normal; (2) agotado, el widget muestra el error de disponibilidad al cotizar; (3) opciones SIN este campo cargado (todas las existentes hoy) siguen funcionando exactamente igual que antes — probar esto último primero, es lo que más importa no romper.
+- [ ] **Migración de DB** — confirmar que `amir_prices.option_stock` se crea sola al actualizar (1.46.0 → 1.47.0), sin perder datos.
+- [ ] **lite/pro** — todavía NO tienen este rebase (decisión del cliente: esperar a que esas 2 ediciones reciban primero el fix de layout que hoy solo tiene pro_max).
+
+### v5.13.50 — cancelaciones, salidas y cobros adicionales *(local: OK con pasarela simulada)*
+
+- [ ] **Backup y actualización** — confirmar que la base pasa a 1.50.0 y que los tours quedan con política estándar.
+- [ ] **Zona horaria** de Ajustes → Generales = la del destino (los tramos en horas dependen de ella).
+- [ ] **Stripe en modo test** — cobro adicional: pagar desde el link (tarjeta normal y una con 3-D Secure) y confirmar que queda "Pagado" también cerrando la pestaña (webhook).
+- [ ] **Stripe en modo test** — cancelación con 50 % de una reserva con un adicional pagado: dos reembolsos parciales en el panel de Stripe.
+- [ ] **Saldo de depósito** (Pro Max) pagado online: queda registrado.
+- [ ] **Mercado Pago**, si el sitio lo usa: cobro adicional y su webhook (no se probó).
+- [ ] **Salidas** — cancelar una salida de prueba con varias reservas; revisar emails y columna "Reembolso".
+- [ ] **Aviso de mínimo** — cron real en el hosting y email recibido.
+- [ ] **Widget** Discovery/Explore con un tour de política propia (solo se probó el clásico).
+
 - [ ] **Empaquetado v5.13.9** — instalar `tourflow-v5.13.9-*.zip` en un sitio real y confirmar que actualiza sin duplicar carpeta. *(local: los 3 ZIPs armados y verificados por versión/edición/archivos; plugin activo en el sandbox local sin fatales — falta un sitio real)*
 - [ ] **MySQL 8 — instalación nueva** — confirmar en un hosting con MySQL 8 que TourFlow crea todas las tablas. *(local: OK)*
 - [ ] **Regla base de días activos** — tour con los 7 días activos muestra disponibilidad; tour con días bloqueados los respeta. *(local: OK)*
@@ -23,6 +43,23 @@ Marcá cada ítem cuando lo pruebes y anotá la fecha y el sitio.
 - [ ] **Cupón de un solo uso con 100%** — no permite reservas gratis repetidas.
 - [ ] **Cancelar reserva** — exige `access_token`; el email solo sirve para lectura.
 - [ ] **Asunto de emails de contacto** (`/amir/v1/contact`, `/groups-inquiry`) — usa el nombre de la empresa, no `[Caliafarm]`.
+- [ ] **`price_model='fixed_options'`** (v5.13.22, 2026-11-18) — cargar un tour real con 2+ opciones con nombre (ej. recrear Sicilia Mia: "Ulivo $56"/"Girasole $98") en el editor y confirmar que el repeater guarda bien; reservar en el widget clásico con cada opción y confirmar que el total cobrado es el fijo de la opción sin importar la cantidad de personas; confirmar que el email/voucher/detalle admin muestran la opción elegida.
+- [ ] **Voucher PDF personalizable** (v5.13.25, 2026-11-19) — cargar una plantilla HTML real en `tourflow-custom-emails` → "🎫 Voucher PDF" (pestaña "Voucher de carrito", la que de verdad se usa en Pro Max) y confirmar contra una reserva real que el PDF descargado respeta el HTML cargado, no solo la vista previa del navegador (TCPDF soporta mucho menos CSS). Probar también la pestaña "Voucher individual" si el sitio usa el widget clásico sin carrito.
+- [ ] **Aviso al admin consolidado por carrito** (v5.13.25 → v5.13.26, 2026-11-19) — reservar un carrito de 2+ ítems (ej. habitación + experiencia) en `book.caliafarm.com` y confirmar en el correo/log del admin que llega UN SOLO email "[Nueva reserva] CARRITO …" con todos los ítems listados, no uno por ítem ni el de "[Nueva reserva de habitación]" aparte (bug real de v5.13.25 corregido en v5.13.26, sin confirmar en vivo todavía).
+- [ ] **Login al panel `/gestor/` sin terminar en "en construcción"** (v5.13.27 → v5.13.28, 2026-11-19) — loguearse como Tour Manager/Panel rápido en `book.caliafarm.com` y confirmar que aterriza en el panel, no en `caliafarm.com`. El 404 de `/gestor` (pretty URL) sigue sin confirmar — si persiste, probar guardar Configuración → Enlaces permanentes de nuevo.
+- [x] **"Diseño roto" del Panel rápido — causa real: faltaba `wp-core-ui` en el `<body>` del panel (v5.13.33).** Confirmado en vivo el 2026-11-24 — los botones ya se ven con la forma nativa de WordPress.
+- [x] **Bug real de fondo encontrado y corregido: `QuickSection` nunca mostró una sola reserva desde que existe (v5.13.0), por un JOIN faltante a `amir_tour_schedules` (v5.13.42, 2026-11-24)** — confirmado en vivo el mismo día, el cliente ya ve reservas reales.
+- [x] **Agrupamiento por carrito "+N más de esta compra" en el Panel rápido (v5.13.43)** — confirmado en vivo 2026-11-25, el badge apareció correctamente con una compra real de room+experiencia.
+- [ ] **Disponibilidad de solo lectura en el Panel rápido (v5.13.35, 2026-11-24)** — nuevo ítem de menú "Disponibilidad" con pestañas Tours/Habitaciones (Pro Max). Confirmar que el calendario de cada tour/habitación coincide con lo que ve el Tour Manager en `/gestor/disponibilidad` (mismo motor, debería ser idéntico) y que no aparecen botones de editar/agregar reglas para este rol.
+- [ ] **PWA + notificaciones push + mensaje al cliente** (v5.13.30 + satélite `tourflow-push-notifications` 0.1.0, 2026-11-21) — instalar el satélite, generar las claves VAPID (TourFlow → 🔔 Notificaciones push), y: (1) confirmar que Chrome/Android ofrece "Agregar a inicio" en `/gestor/`; (2) activar notificaciones desde el botón flotante y confirmar que llega un push real al crear/cancelar una reserva o al quedar algo pendiente de aprobar; (3) en iOS, instalar primero como PWA (Safari ≥16.4) antes de probar el push, ahí no funciona sin instalar; (4) probar "Enviarle un mensaje" desde una tarjeta del Panel rápido y confirmar que el cliente recibe el email. Nada de esto pasó por un navegador real todavía — solo un smoke test aislado de la librería `minishlink/web-push`.
+- [ ] **Repaso de usabilidad del editor de tours** (v5.13.44, 2026-11-26) — abrir TourFlow → Tours → editar un tour en wp-admin y confirmar: (1) aparece la guía colapsable "¿Qué tipo de tour necesito?" arriba del formulario (antes solo existía en el Panel de gestión); (2) el encabezado "👇 Estos bloques responden..." aparece antes de las secciones de Fecha fija/Solo a pedido/Armá tu tour/Venta separada; (3) cambiar "Modelo de precio" muestra el aviso nuevo junto al selector; (4) cargar un mínimo de personas mayor a la capacidad máxima y guardar — debe ajustarse solo y mostrar el aviso amarillo "se ajustó automáticamente"; (5) clic en cualquier label de texto (ej. "Orden de listado", "Punto de encuentro") enfoca el input correspondiente (asociación `for`/`id`, ~80 campos); (6) los hints nuevos de "Orden de listado"/"ID de TripAdvisor"/"ID de GetYourGuide" aparecen correctos. En el Panel de gestión (`/gestor/tours`), confirmar que el botón sticky de arriba ahora dice "Guardar tour" (antes "Guardar" genérico). Nada de esto pasó por un WordPress real todavía.
+- [ ] **Toggle de voucher PDF + fix de fechas combinadas en el email del carrito** (v5.13.48 — reemplaza a v5.13.47, nunca instalado, 2026-12-01) — (1) En Configuración → General, destildar "Ofrecer el voucher PDF en el email de confirmación", reservar, y confirmar que el email llega sin el botón de descarga pero con el resto de los datos y "Ver estado de mi reserva" intacto; volver a tildarlo y confirmar que el botón vuelve. (2) Con el satélite `tourflow-custom-emails` v0.4.3 y una plantilla personalizada de "Confirmación de compra combinada" que use `{{tour_date}}`: reservar un carrito con un tour y una habitación en fechas SIN relación (ej. distintos meses) y confirmar que el email ya NO muestra un rango inventado tipo "16 abril → 11 agosto" — debe decir "Ver el detalle de cada ítem más abajo". Reservar también un carrito con una SOLA habitación y confirmar que `{{tour_date}}` sigue mostrando su propio check-in → check-out correctamente. Reproducido originalmente contra la reserva real `cart_group_id=5d884528-3eec-4a21-8bf2-cf918c668dae` en `book.caliafarm.com` — ídem confirmar ahí si sigue accesible.
+- [ ] **Motor Dompdf del voucher PDF personalizado + plantilla Clásica** (v5.13.49 / tourflow-custom-emails 0.4.4, 2026-12-01) — en TourFlow → 🎫 Voucher PDF, probar las DOS plantillas base: "📄 Cargar plantilla base (moderna)" y "📜 Cargar plantilla base (clásica)" (papel crema + título en letra script), en el voucher individual y en el de carrito, guardar, y confirmar con una reserva REAL (no "Ver vista previa", que nunca pasa por Dompdf) que el PDF descargado se ve bien: `border-radius`/`box-shadow`/fondo de color directo, y la fuente script de la plantilla clásica se ve correctamente (no un serif genérico — señal de que la fuente no cargó). Confirmar que NINGÚN emoji aparece como cuadrado vacío. Confirmar que con 0 ítems pendientes NO aparece ningún aviso de "pendiente de confirmación". Confirmar que el voucher DEFAULT (sin ninguna plantilla guardada) sigue viéndose exactamente igual que siempre (TCPDF, sin cambios).
+- [ ] **Fix del fallback de {{tour_date}} en el email de carrito** (v5.13.49, 2026-12-01) — con el mismo `cart_group_id=5d884528-3eec-4a21-8bf2-cf918c668dae` (o cualquier carrito con 2+ ítems en fechas sin relación) y una plantilla de "Confirmación" normal (NO la de "Confirmación de compra combinada"), confirmar que `{{tour_date}}` ahora muestra el nombre y la fecha de cada ítem en texto (ej. "Tour (16 abr 2027), Habitación (11 ago → 13 ago 2027)") en vez de una frase vacía de contenido.
+- [ ] **Calendario del Panel rápido + optimización de Reservas** (v5.13.45, 2026-11-29) — entrar como rol Panel rápido (staff o cobro) a `/gestor/rapido-calendario` y confirmar: (1) aparece "Calendario" como 3er ítem del menú (entre Reservas y Disponibilidad); (2) el grid mensual muestra un badge "👥 N" (personas, no cantidad de reservas) por día con actividad, y navegar ← Anterior/Siguiente → cambia de mes correctamente; (3) en un sitio Pro Max con habitaciones, un día con check-outs muestra el badge ámbar "↘ N" aparte del de personas; (4) clic en un día muestra el desglose por experiencia + check-ins/check-outs de habitaciones, sin ningún monto visible para el rol sin cobro. En Reservas ("Bookings"), confirmar que los botones de 7/14/30/60 días y el rango libre quedan colapsados detrás de "🔧 Más opciones de rango" (se abren solos si ya había un rango custom activo) y que aparece "Mostrando N reserva(s)" arriba de la lista. Nada de esto pasó por un WordPress real todavía.
+- [x] **Fix del conteo de personas duplicado en el Calendario del Panel rápido** (v5.13.50, 2026-12-03) — **Confirmado en vivo el mismo día**: el cliente instaló y confirmó con un día real que el badge "👥 N" ya no duplica a las mismas personas (experiencia + habitación, mismo carrito).
+- [ ] **Links de Partners apuntando al frontend público, no al backend** (v5.13.57, incluido en el mismo ZIP que el fix de abajo — corrige a v5.13.54/56, nunca instaladas) — confirmar que ya está cargada la "URL pública del sitio" en Configuración → 🌐 Frontend externo (`https://caliafarm.com`; las 2 rutas que v5.13.54 agregó ahí se quitaron, no hace falta cargar nada más). Después, en TourFlow → 🤝 Partners, generar/ver el link de un partner (tanto el de "todos los tours" como el de un tour puntual) y confirmar que el link y el QR apuntan directo a `caliafarm.com` (el home), nunca a `book.caliafarm.com`. Probar también abriendo ese link en una pestaña nueva y confirmando que la cookie de tracking del partner se siga capturando igual (sin cambios ahí).
+- [ ] **Nombre de integrantes + notas de habitaciones en Dashboard/Calendario/Reservas del panel** (v5.13.57, 2026-12-04) — con una reserva real de un tour con "requiere nombre de cada integrante" activado, confirmar que el Dashboard (Hoy/Mañana), el Calendario (clic en el día) y Reservas (listado y detalle) ya muestran los nombres reales (👤 Juan, María...) junto al cliente, no solo "2 adultos". Con una reserva de habitación con una solicitud especial cargada, confirmar que la tabla de Check-ins/Check-outs del Dashboard/Calendario ya tiene columna "Notas" con esa solicitud (antes solo los tours la tenían). **Pendiente sin resolver, necesita la URL exacta**: al tocar el número de referencia de una reserva en estas pantallas, si sigue sin llevar al detalle completo (se queda en el listado de "Reservas"), copiar la URL completa que queda en la barra de direcciones después de tocarlo — es la pieza que falta para terminar de diagnosticar esto (revisado a fondo en el código sin encontrar la causa; la hipótesis más probable es un caché de página del hosting, mismo patrón ya visto antes en este sitio).
 
 ## B. Bot connector (`tourflow-bot-connector` 0.1.0)
 
@@ -158,3 +195,31 @@ Marcá cada ítem cuando lo pruebes y anotá la fecha y el sitio.
 - [ ] Widget embebible para partners (idea del 2026-08-25): sin diseñar.
 - [ ] Plan de pago en 3 etapas (Sicilia Mia): cobro automático programado no existe, solo cobro manual del saldo.
 - [ ] Ocultar tours de listados del archive nativo de WordPress: no filtra `archive-amir_tour.php`.
+
+## Cobros adicionales con pasarelas satélite (v5.13.53 + satélites 0.1.3)
+
+- [ ] Redsys en entorno de pruebas del banco: pagar un cobro adicional desde su link, ver que la notificación lo marque pagado, rechazar un pago y reintentar.
+- [ ] Redsys: devolver un cobro. **Ojo**: `refund()` informa fallo aunque Redsys apruebe la devolución (pendiente de corregir); revisar el portal antes de devolver a mano.
+- [ ] MP Split con una cuenta de proveedor real: pagar y devolver un cobro adicional. Después de actualizar, abrir el wp-admin una vez para que se actualice la tabla del split.
+
+## Saldos de depósito marcados por error (corregido en v5.13.52)
+
+- [ ] En cada sitio que use depósitos, buscar reservas cuyo saldo quedó marcado como cobrado a segundos de confirmarse (cambiar `wp_` por el prefijo real; es solo lectura). Cada resultado hay que revisarlo contra la pasarela: si el saldo no se cobró, sigue pendiente de cobro.
+
+```sql
+SELECT b.booking_ref, b.customer_name, b.tour_date, b.total_mxn, b.deposit_pct, b.confirmed_at, b.balance_paid_at
+FROM wp_amir_bookings b
+WHERE b.deposit_pct > 0
+  AND b.balance_paid_at IS NOT NULL
+  AND b.confirmed_at IS NOT NULL
+  AND TIMESTAMPDIFF(SECOND, b.confirmed_at, b.balance_paid_at) BETWEEN 0 AND 300
+ORDER BY b.tour_date;
+```
+
+## Pro Max 2 (v5.13.51 / v5.13.52)
+
+- [ ] Actualizar un sitio real desde 5.13.43 Pro (en local se probó desde 5.13.15 y 5.13.46: no hay ZIP de 5.13.43).
+- [ ] Subir el ZIP desde wp-admin con «Reemplazar el actual» (en local se hizo con wp-cli `plugin install --force`).
+- [ ] Revisar Configuración y Personalización en el wp-admin del sitio (idioma del usuario, selector de logo con la biblioteca de medios).
+- [ ] Con módulos Pro Max prendidos: compra por carrito de un tour con política propia y cupo por salida.
+

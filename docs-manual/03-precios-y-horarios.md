@@ -45,6 +45,22 @@ El cliente paga el precio del tramo que le corresponde según cuántas personas 
 
 **Importante sobre el modelo de grupo**: apenas una reserva confirma un horario de un tour de grupo, ese horario completo queda bloqueado para cualquier otro cliente — no se mezclan pasajeros de reservas distintas en un mismo horario privado.
 
+### Opciones con nombre, precio fijo c/u
+
+Pensado para retiros u ofertas con **variantes nombradas** que cada una tiene su propio precio fijo — por ejemplo las habitaciones de un retiro de fecha fija: "Ulivo — $56", "Girasole — $98", cada una con una descripción corta de qué incluye. A diferencia del modelo de grupo (tramos numéricos sin nombre, 1-2/3-4 personas), acá cada opción es una fila con **identidad propia** — nombre, descripción y precio — y vos podés sumar las que necesites, no estás limitado a un rango fijo de personas.
+
+Cargás cada opción con:
+
+- **Nombre** (ES/EN) — lo que ve el cliente para elegir, ej. "Ulivo".
+- **Precio** — el total completo de esa opción. **No se multiplica por cantidad de personas** — "Ulivo $56" es $56 sea 2 o 3 personas las que vayan.
+- **Descripción** (ES/EN, opcional) — para explicar en qué consiste cada opción (qué incluye, capacidad, etc.).
+
+El cliente elige UNA opción al reservar. El paso siguiente del widget le sigue pidiendo el desglose de adultos/niños/bebés (para el manifiesto y las políticas de edad que tengas configuradas), pero esa cantidad **no afecta el precio** — el total siempre es el de la opción elegida.
+
+**Usalo cuando** vendés variantes de un mismo producto a precio fijo cada una (habitaciones de un retiro, paquetes "Básico/Premium/VIP", etc.) y antes necesitabas crear un tour aparte por cada variante — con este modelo va todo en un solo tour.
+
+**Nota de alcance**: por ahora este modelo solo funciona en el **widget clásico** (`[flow_booking]`) — típicamente combinado con **Fecha fija** (arriba), ya que el caso de uso real es "se compra el retiro completo, no una fecha a elegir". No está disponible todavía en los flujos Discovery/Explorar (Pro Max).
+
 ## Costo del proveedor y margen (si el tour tiene un proveedor asignado)
 
 Si el tour tiene un proveedor externo asignado (ver capítulo de Marketplace de proveedores), debajo de cada precio de venta aparece un campo de **costo del proveedor** — lo que vos le pagás a él, distinto del precio que le cobrás al cliente. El **margen** (venta − costo) se calcula solo y se muestra en vivo al lado de cada campo, en rojo si da negativo — no hace falta sacar la cuenta a mano.

@@ -81,6 +81,7 @@ Ver capítulo [3. Precios y horarios](03-precios-y-horarios.md) para el detalle 
 
 - **Por persona** — tarifas separadas para adulto, niño y bebé.
 - **Por grupo** — precio fijo según el tamaño total del grupo (privados).
+- **Opciones con nombre, precio fijo** *(pedido 2026-11-18)* — vos cargás N opciones con nombre y precio propio (ej. "Ulivo $56", "Girasole $98", cada una con su descripción de qué incluye) y el cliente elige UNA al reservar. El precio es el de esa opción, fijo, sin importar cuánta gente vaya — el desglose de adultos/niños/bebés se sigue pidiendo para el manifiesto, pero no cambia el total. Pensado para retiros de fecha fija vendidos "por pieza/habitación" (ej. Sicilia Mia): antes necesitabas un tour por cada variante con `[flow_booking_variants]`; ahora podés tenerlas todas en un solo tour.
 
 ## V. Cobro — elegí uno
 

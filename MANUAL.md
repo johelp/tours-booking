@@ -27,6 +27,9 @@ Este manual está escrito para vos, el operador — el dueño o el staff que usa
 17. [Preguntas frecuentes / solución de problemas](docs-manual/17-faq.md)
 18. [Tipos de tour y experiencia](docs-manual/18-tipos-de-tour.md) — los siete modos de disponibilidad combinables, con ejemplos armados
 19. [Panel de gestión](docs-manual/19-panel-de-gestion.md) — operar Tours, Reservas, Calendario y más sin entrar a WordPress
+20. [Instalar el panel como app (PWA)](docs-manual/20-instalar-panel-como-app.md) — ícono en pantalla de inicio y notificaciones push
+21. [Cancelaciones, salidas y cobros adicionales](docs-manual/21-cancelaciones-salidas-cobros.md) — política por tour, mínimo y cupo por salida, cancelar una salida, links de pago
+22. [TourFlow Pro Max 2: actualizar y volver atrás](docs-manual/22-pro-max-2-actualizar-y-volver.md) — módulos Pro Max, pasos y qué se pierde al volver a una versión anterior
 
 ---
 
