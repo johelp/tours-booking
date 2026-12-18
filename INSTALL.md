@@ -4,12 +4,14 @@
 
 | Requisito | Mínimo | Recomendado |
 |-----------|--------|-------------|
-| PHP       | 8.1    | 8.2+        |
+| PHP       | 8.2    | 8.4+        |
 | WordPress | 6.0    | 6.4+        |
 | MySQL     | 5.7    | 8.0+        |
 | Composer  | 2.x    | 2.x         |
 
-PHP 8.1 es un mínimo real, no aspiracional: `endroid/qr-code` (generación del QR del voucher) requiere `^8.1` como dependencia directa.
+Desde 5.13.22, TCPDF 7 requiere PHP 8.2 o superior. Antes de actualizar, comprueba la versión de PHP del sitio y del cron, cURL, mbstring y GD para los QR locales. Sin GD, los vouchers nuevos se generan sin QR para evitar enviar tokens a terceros. Conserva una copia del plugin y la base de datos. En PHP 8.1 mantén la versión anterior hasta migrar el servidor.
+
+Para generar las tres ediciones usa Node 22.12+ y Composer 2. Ejecuta `(cd react-src && npm ci && npm run build)` y después `bash build-editions-5.13.22.sh`. Verifica los ZIP de `dist-zips/` en preproducción, incluidos los vouchers individuales y de carrito, los QR y los manifiestos.
 
 ---
 

@@ -1,0 +1,1 @@
+Métricas generadas con tc-lib-pdf-font 4.13.0 (util/bulk_convert.php) desde tecnickcom/tc-font-mirror 2.5.0, commit e7c93bcda2e509886f91767abab502ab00d74437. Se incluyeron core y las cuatro variantes de DejaVuSans. Cada directorio contiene su licencia.

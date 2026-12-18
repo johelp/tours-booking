@@ -7,7 +7,7 @@ defined( 'ABSPATH' ) || exit;
  * Generador de voucher PDF con código QR.
  *
  * Usa TCPDF (más común en hosting compartido) con fallback a HTML estático.
- * El QR se genera con php-qrcode (bundleado en el plugin) o Google Charts API.
+ * El QR se genera con Endroid y GD en el servidor.
  *
  * Uso:
  *   $gen = new VoucherGenerator();
@@ -142,7 +142,7 @@ class VoucherGenerator {
      * Núcleo de generación de QR, separado de generate_qr() para que
      * TourFlow\Cart\CartVoucherGenerator pueda pedir un QR para una URL
      * propia (el carrito no tiene un solo booking_id/ref) sin duplicar la
-     * lógica de endroid/qrserver.com.
+     * lógica de generación local con Endroid.
      */
     protected function generate_qr_for_url( string $verify_url, string $cache_key ): string {
         $qr_path = $this->upload_dir . 'qr-' . sanitize_file_name( $cache_key ) . '.png';
@@ -168,20 +168,7 @@ class VoucherGenerator {
             }
         }
 
-        // 2. api.qrserver.com — fallback gratuito, sin dependencias
-        $api_url  = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=' . rawurlencode( $verify_url ) . '&format=png&margin=10';
-        $response = wp_remote_get( $api_url, [ 'timeout' => 15 ] );
-
-        if ( ! is_wp_error( $response ) && wp_remote_retrieve_response_code( $response ) === 200 ) {
-            $body = wp_remote_retrieve_body( $response );
-            if ( strlen( $body ) > 500 ) {
-                file_put_contents( $qr_path, $body );
-                if ( file_exists( $qr_path ) ) {
-                    return $qr_path;
-                }
-            }
-        }
-
+        // La URL contiene el token privado. Sin GD, entregar el voucher sin QR.
         return '';
     }
 
