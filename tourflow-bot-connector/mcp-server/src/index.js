@@ -2,7 +2,7 @@
 // La API key de WordPress vive solo acá (secreto); el cliente MCP se autentica con MCP_TOKEN.
 const J = (o) => ({ type: 'object', ...o });
 const TOOLS = [
-  { name: 'list_catalog', description: 'Lista tours/habitaciones/productos reservables.', method: 'GET', path: () => '/catalog', schema: J({ properties: { lang: { type: 'string' } } }) },
+  { name: 'list_catalog', description: 'Lista tours/habitaciones/productos reservables.', method: 'GET', path: () => '/catalog', query: ['lang'], schema: J({ properties: { lang: { type: 'string' } } }) },
   { name: 'get_item', description: 'Detalle de un ítem.', method: 'GET', path: (a) => `/items/${a.type}/${a.id}`, query: ['lang'], schema: J({ required: ['type', 'id'], properties: { type: { enum: ['tour', 'room', 'product'] }, id: { type: 'integer' }, lang: { type: 'string' } } }) },
   { name: 'check_availability', description: 'Disponibilidad de un tour (date) o habitación (check_in, check_out).', method: 'GET', path: () => '/availability', query: ['type', 'id', 'date', 'check_in', 'check_out'], schema: J({ required: ['type', 'id'], properties: { type: { enum: ['tour', 'room'] }, id: { type: 'integer' }, date: { type: 'string' }, check_in: { type: 'string' }, check_out: { type: 'string' } } }) },
   { name: 'quote_tour', description: 'Cotiza un tour con precio real.', method: 'POST', path: () => '/quote', schema: J({ required: ['tour_id', 'date', 'adults'], properties: { tour_id: { type: 'integer' }, schedule_id: { type: 'integer' }, date: { type: 'string' }, adults: { type: 'integer' }, children: { type: 'integer' }, babies: { type: 'integer' }, coupon_code: { type: 'string' }, lang: { type: 'string' } } }) },
@@ -15,9 +15,12 @@ const rpc = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
 
 async function callTool(env, tool, args) {
+  if (tool.name === 'create_pending_booking' && (args.terms_accepted !== true || args.policy_accepted !== true)) {
+    return { isError: true, content: [{ type: 'text', text: 'Falta aceptación explícita de condiciones y política.' }] };
+  }
   const url = new URL(env.TFBC_BASE_URL.replace(/\/$/, '') + tool.path(args));
   for (const k of tool.query || []) if (args[k] !== undefined) url.searchParams.set(k, args[k]);
-  const init = { method: tool.method, headers: { 'X-TFBC-Api-Key': env.TFBC_API_KEY } };
+  const init = { method: tool.method, redirect: "error", headers: { 'X-TFBC-Api-Key': env.TFBC_API_KEY } };
   if (tool.method === 'POST') { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(args); }
   const res = await fetch(url, init);
   return { content: [{ type: 'text', text: await res.text() }], isError: !res.ok };
@@ -26,6 +29,9 @@ async function callTool(env, tool, args) {
 export default {
   async fetch(req, env) {
     if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
+    if (typeof env.MCP_TOKEN !== 'string' || !env.MCP_TOKEN.trim() || !env.TFBC_API_KEY?.trim()) {
+      return new Response('Service unavailable', { status: 503 });
+    }
     if (req.headers.get('Authorization') !== `Bearer ${env.MCP_TOKEN}`) return new Response('Unauthorized', { status: 401 });
     const m = await req.json();
     const h = { 'Content-Type': 'application/json' };

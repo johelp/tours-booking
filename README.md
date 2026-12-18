@@ -205,3 +205,8 @@ Motor evalúa → En junio: regla 2 (prioridad 20) gana → PERMITE
 | `amir_verify_page_id` | ID de la página `/verificar-reserva/` creada en la activación |
 | `amir_brand_logo_url` / `amir_brand_color` / `amir_company_name` | Marca blanca (logo, color, nombre) usada en emails y voucher |
 | `amir_license_plan` / `amir_license_key` | Plan activo (`starter`/`pro`/`enterprise`), gestionado por `LicenseManager` |
+
+
+### Turismo activo y canales externos
+
+El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario compartido y las conexiones directas con marketplaces siguen en desarrollo. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).

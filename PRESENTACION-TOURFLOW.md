@@ -106,3 +106,8 @@ Las tres ediciones comparten el mismo núcleo — cualquier mejora al motor de r
 ## En resumen
 
 TourFlow le da a un operador turístico todo lo que hoy resuelve armando un mix de WhatsApp, planillas y marketplaces externos — pero en un solo sistema, propio, automático, y sin ceder comisión ni el control de la relación con sus clientes. Lite para arrancar con todo lo esencial, Pro para crecer y llegar a más mercados, Pro Max para vender experiencia y alojamiento juntos.
+
+
+### Turismo activo y canales externos
+
+El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario compartido y las conexiones directas con marketplaces siguen en desarrollo. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).

@@ -94,7 +94,7 @@ class Gateway implements PaymentGatewayInterface {
 
 		[ $params_b64, $signature, $params ] = $fields;
 		$order = (string) ( $params['DS_ORDER'] ?? '' );
-		if ( $order === '' ) {
+		if ( ! Settings::is_configured() || $order === '' ) {
 			return false;
 		}
 
@@ -113,24 +113,22 @@ class Gateway implements PaymentGatewayInterface {
 			return null;
 		}
 
-		// Mismo criterio que usa Redsys en todas sus integraciones oficiales:
-		// un código de respuesta < 101 es una operación aprobada; >= 101 es
-		// denegación/error (ver tabla de códigos del manual del TPV Virtual).
-		$response_code    = (int) $params['DS_RESPONSE'];
-		$transaction_type = (string) ( $params['DS_TRANSACTIONTYPE'] ?? self::TRANSACTION_AUTHORISATION );
-
-		if ( $response_code < 101 ) {
-			// Una devolución hecha desde el Portal de Administración del TPV
-			// Virtual (no a través de refund() de este plugin) también llega
-			// acá como notificación async — se distingue por el tipo de
-			// transacción, no solo por el código de respuesta.
-			if ( $transaction_type === self::TRANSACTION_REFUND ) {
-				return new PaymentEvent( PaymentEvent::REFUNDED, $order, $order, '', $params );
-			}
+		$code = $params['DS_RESPONSE'];
+		$type = $params['DS_TRANSACTIONTYPE'] ?? null;
+		if ( ! ( is_string( $code ) || is_int( $code ) ) || ! preg_match( '/^[0-9]{1,4}$/D', (string) $code ) ) {
+			return null;
+		}
+		if ( in_array( $type, [ self::TRANSACTION_REFUND, 3 ], true ) ) {
+			// Una devolución denegada no es un cobro fallido.
+			return (int) $code === 900 ? new PaymentEvent( PaymentEvent::REFUNDED, $order, $order, '', $params ) : null;
+		}
+		if ( ! in_array( $type, [ self::TRANSACTION_AUTHORISATION, 0 ], true ) ) {
+			return null;
+		}
+		if ( (int) $code < 100 ) {
 			return new PaymentEvent( PaymentEvent::SUCCEEDED, $order, $order, '', $params );
 		}
-
-		return new PaymentEvent( PaymentEvent::FAILED, $order, '', (string) $response_code, $params );
+		return new PaymentEvent( PaymentEvent::FAILED, $order, '', (string) $code, $params );
 	}
 
 	// ── Consulta de estado directa ──────────────────────────────────────────
@@ -196,16 +194,18 @@ class Gateway implements PaymentGatewayInterface {
 			return false;
 		}
 		$resp_params = array_change_key_case( $resp_params, CASE_UPPER );
-		$resp_order  = (string) ( $resp_params['DS_ORDER'] ?? $charge_reference );
+		$resp_order  = (string) ( $resp_params['DS_ORDER'] ?? '' );
 
 		// No confiar en la respuesta sin verificar su firma — mismo criterio
 		// que exige el resto del plugin para cualquier dato de una pasarela.
-		if ( ! Signature::verify( Settings::secret_key(), $resp_params_b64, $resp_order, $resp_signature ) ) {
+		if ( $resp_order !== $charge_reference || ! Signature::verify( Settings::secret_key(), $resp_params_b64, $resp_order, $resp_signature ) ) {
 			return false;
 		}
 
-		$code = isset( $resp_params['DS_RESPONSE'] ) ? (int) $resp_params['DS_RESPONSE'] : null;
-		return $code !== null && $code < 101;
+		return in_array( $resp_params['DS_RESPONSE'] ?? null, [ '0900', '900', 900 ], true )
+			&& in_array( $resp_params['DS_TRANSACTIONTYPE'] ?? null, [ self::TRANSACTION_REFUND, 3 ], true )
+			&& (string) ( $resp_params['DS_AMOUNT'] ?? '' ) === $params['DS_MERCHANT_AMOUNT']
+			&& (string) ( $resp_params['DS_CURRENCY'] ?? '' ) === $params['DS_MERCHANT_CURRENCY'];
 	}
 
 	// ── Helpers ───────────────────────────────────────────────────────────
@@ -218,7 +218,7 @@ class Gateway implements PaymentGatewayInterface {
 		$params_b64 = $fields['Ds_MerchantParameters'] ?? '';
 		$signature  = $fields['Ds_Signature'] ?? '';
 
-		if ( $version !== self::SIGNATURE_VERSION || $params_b64 === '' || $signature === '' ) {
+		if ( $version !== self::SIGNATURE_VERSION || ! is_string( $params_b64 ) || ! is_string( $signature ) || $params_b64 === '' || $signature === '' ) {
 			return null;
 		}
 

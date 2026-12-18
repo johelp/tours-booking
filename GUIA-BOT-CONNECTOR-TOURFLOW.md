@@ -196,3 +196,8 @@ Cargar `openapi.yaml` (o las 7 herramientas del § 5.2) como *tools* del modelo,
 ## 10. Límites conocidos
 
 Solo tours se reservan desde el bot; las habitaciones no tienen ficha pública propia (el link cae al archivo general); habitaciones y productos no resuelven idioma server-side igual que los tours; no hay cancelación ni reprogramación desde el bot (se hace en el sitio o por el operador).
+
+
+### Turismo activo y canales externos
+
+El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario compartido y las conexiones directas con marketplaces siguen en desarrollo. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).

@@ -42,7 +42,7 @@ class Rest {
 
 		global $wpdb;
 		$booking = $wpdb->get_row( $wpdb->prepare(
-			"SELECT * FROM {$wpdb->prefix}amir_bookings WHERE gateway_reference = %s",
+			"SELECT * FROM {$wpdb->prefix}amir_bookings WHERE payment_gateway = 'redsys' AND gateway_reference = %s",
 			$event->gateway_reference
 		) );
 
