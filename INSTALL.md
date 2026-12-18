@@ -264,6 +264,6 @@ Desde /gestor puedes consultar la agenda, elegir un día del calendario, ver las
 [Novedades y pruebas](NOVEDADES-5.13.22.md) · [Plan de desarrollo de canales, material, precios y monitores](ROADMAP.md)
 
 
-## TourFlow 5.13.23 y Connect 0.4.0
+## TourFlow 5.13.23 y Connect 0.5.0
 
-Viator figura como origen diferenciado. En el [laboratorio de canales](tourflow-connect/README.md) se prueban disponibilidad, registro de reservas, reintentos y cancelación en una instalación aislada. El núcleo añade Viator al esquema de orígenes y deja la devolución del cobro en manos del canal. Haz copia de seguridad antes de actualizar. Las plataformas externas siguen pendientes de validación.
+Viator figura como origen diferenciado. En el [laboratorio de canales](tourflow-connect/README.md) se prueban disponibilidad, bloqueo temporal, confirmación, consulta de estado, reintentos y cancelación en una instalación aislada. El núcleo añade Viator al esquema de orígenes y deja la devolución del cobro en manos del canal. Haz copia de seguridad antes de actualizar. Las plataformas externas siguen pendientes de validación.
