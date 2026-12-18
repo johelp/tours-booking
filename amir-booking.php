@@ -2,19 +2,29 @@
 /**
  * Plugin Name:  TourFlow
  * Description:  Sistema de reservas y gestión de tours para operadoras. Sin WooCommerce. Multisite ready.
- * Version:      5.13.21
+ * Version:      5.13.22
  * Author:       TourFlow
  * Text Domain:  amir-booking
  * Domain Path:  /languages
- * Requires PHP: 8.1
+ * Requires PHP: 8.2
  * Requires WP:  6.0
  * Network:      true
  */
 
 defined( 'ABSPATH' ) || exit;
 
+// Una actualización manual puede saltarse el control de versión de WordPress.
+if ( PHP_VERSION_ID < 80200 ) {
+    $notice = static function () {
+        echo '<div class="notice notice-error"><p>TourFlow requiere PHP 8.2 o superior. Las reservas están desactivadas.</p></div>';
+    };
+    add_action( 'admin_notices', $notice );
+    add_action( 'network_admin_notices', $notice );
+    return;
+}
+
 // ── Constantes ────────────────────────────────────────────────────────────────
-define( 'AMIR_VERSION',     '5.13.21' );
+define( 'AMIR_VERSION',     '5.13.22' );
 define( 'AMIR_PLUGIN_FILE', __FILE__ );
 define( 'AMIR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'AMIR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
