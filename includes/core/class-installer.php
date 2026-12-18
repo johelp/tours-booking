@@ -91,7 +91,6 @@ class Installer {
         // ALTER TABLE pendiente de verdad, no solo el CREATE TABLE inicial.
         self::maybe_update();
 
-        update_option( 'amir_db_version',   AMIR_DB_VERSION );
         update_option( 'amir_installed_at', current_time( 'mysql' ) );
 
         if ( is_multisite() ) {
@@ -387,24 +386,8 @@ class Installer {
             partner_id               INT UNSIGNED,
             tour_date                DATE NOT NULL,
             check_out_date           DATE DEFAULT NULL,
-            status                   ENUM(
-                                        'wishlist',
-                                        'date_requested',
-                                        'date_request_rejected',
-                                        'awaiting_payment',
-                                        'pending',
-                                        'pending_provider_approval',
-                                        'confirmed',
-                                        'cancellation_requested',
-                                        'cancelled_client',
-                                        'cancelled_weather',
-                                        'cancelled_min_pax',
-                                        'cancelled_provider',
-                                        'rescheduled',
-                                        'completed',
-                                        'payment_expired'
-                                     ) NOT NULL DEFAULT 'pending',
-            booking_source           ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request') NOT NULL DEFAULT 'direct',
+            status                   ENUM('wishlist','date_requested','date_request_rejected','awaiting_payment','pending','pending_provider_approval','confirmed','cancellation_requested','cancelled_client','cancelled_weather','cancelled_min_pax','cancelled_provider','rescheduled','completed','payment_expired') NOT NULL DEFAULT 'pending',
+            booking_source           ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request','viator') NOT NULL DEFAULT 'direct',
             lang                     VARCHAR(5) NOT NULL DEFAULT 'es',
             customer_name            VARCHAR(255) NOT NULL DEFAULT '',
             customer_email           VARCHAR(255) NOT NULL DEFAULT '',
@@ -978,15 +961,8 @@ class Installer {
             }
         }
 
-        $source_col = $wpdb->get_row( "SHOW COLUMNS FROM {$wpdb->prefix}amir_bookings LIKE 'booking_source'" );
-        if ( $source_col && strpos( $source_col->Type, 'date_request' ) === false ) {
-            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings MODIFY COLUMN booking_source
-                ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request')
-                NOT NULL DEFAULT 'direct'" );
-            if ( $wpdb->last_error ) {
-                $all_ok = false;
-                error_log( 'Amir Booking: no se pudo ampliar el ENUM de amir_bookings.booking_source — ' . $wpdb->last_error );
-            }
+        if ( ! self::ensure_viator_source() ) {
+            $all_ok = false;
         }
 
         if ( $all_ok ) {
@@ -1005,12 +981,19 @@ class Installer {
             return;
         }
 
+        // A 1.45 installation only needs the additive source change.
+        if ( $installed === '1.45.0' ) {
+            if ( self::ensure_viator_source() ) {
+                update_option( 'amir_db_version', '1.46.0' );
+            }
+            return;
+        }
+
         // 1.1.0: custom_email_note column + booking_source manual
         $cols = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
         if ( ! in_array( 'custom_email_note', $cols, true ) ) {
             $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN custom_email_note TEXT AFTER internal_notes" );
         }
-        $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings MODIFY COLUMN booking_source ENUM('direct','tripadvisor','getyourguide','partner','manual') NOT NULL DEFAULT 'direct'" );
 
         // 1.2.0: access_token — autoriza lectura pública de una reserva sin
         // depender solo del booking_ref (secuencial y por tanto adivinable).
@@ -1063,7 +1046,6 @@ class Installer {
             'wishlist','awaiting_payment','pending','confirmed','cancellation_requested',
             'cancelled_client','cancelled_weather','cancelled_min_pax','rescheduled','completed'
         ) NOT NULL DEFAULT 'pending'" );
-        $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings MODIFY COLUMN booking_source ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist') NOT NULL DEFAULT 'direct'" );
 
         // wishlist_date: la fecha fija del tour/retiro al que la gente
         // muestra interés (no hay calendario de disponibilidad — el motor
@@ -1395,15 +1377,6 @@ class Installer {
                 'cancelled_provider','rescheduled','completed'
             ) NOT NULL DEFAULT 'pending'" );
         }
-        $booking_source_col = $wpdb->get_row(
-            "SHOW COLUMNS FROM {$wpdb->prefix}amir_bookings LIKE 'booking_source'"
-        );
-        if ( $booking_source_col && strpos( $booking_source_col->Type, 'date_request' ) === false ) {
-            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings MODIFY COLUMN booking_source
-                ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request')
-                NOT NULL DEFAULT 'direct'" );
-        }
-
         // 1.27.0 (2026-08-08): tours "solo a pedido" (§ CLAUDE.md, tercer
         // modo de disponibilidad junto a calendario normal y fecha fija) —
         // el tour conserva su calendario normal (o abre siempre si no tiene
@@ -1651,7 +1624,28 @@ class Installer {
         self::create_verify_page();
         self::create_provider_action_page();
         self::create_discovery_page();
-        update_option( 'amir_db_version', AMIR_DB_VERSION );
+        if ( self::ensure_viator_source() ) {
+            update_option( 'amir_db_version', AMIR_DB_VERSION );
+        }
+    }
+
+    private static function ensure_viator_source(): bool {
+        global $wpdb;
+        $table = $wpdb->prefix . 'amir_bookings';
+        $type = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'booking_source'" )->Type ?? '';
+        if ( ! preg_match( "/^enum\('[a-z0-9_]+'(?:,'[a-z0-9_]+')*\)$/iD", $type ) ) {
+            return false;
+        }
+        // Append only. Keep the ordinal and value of every existing source.
+        $expanded = $type;
+        foreach ( [ 'manual', 'wishlist', 'date_request', 'viator' ] as $source ) {
+            if ( ! str_contains( $expanded, "'{$source}'" ) ) {
+                $expanded = substr( $expanded, 0, -1 ) . ",'{$source}')";
+            }
+        }
+        return $expanded === $type || false !== $wpdb->query(
+            "ALTER TABLE {$table} MODIFY COLUMN booking_source {$expanded} NOT NULL DEFAULT 'direct'"
+        );
     }
 
     /**

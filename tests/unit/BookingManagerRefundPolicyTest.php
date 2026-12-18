@@ -72,6 +72,15 @@ final class BookingManagerRefundPolicyTest extends TestCase {
         $this->assertSame( 0.0, $refund['refund_mxn'] );
     }
 
+    public function test_channel_manages_refunds_even_for_operator_cancellations(): void {
+        foreach ( [ 'viator', 'getyourguide', 'tripadvisor' ] as $source ) {
+            $booking = $this->booking( date( 'Y-m-d', strtotime( '+10 days' ) ), $source );
+            foreach ( [ 'client', 'weather', 'min_pax', 'provider_rejected' ] as $reason ) {
+                $this->assertSame( 0.0, $this->calculate_refund( $booking, $reason )['refund_mxn'] );
+            }
+        }
+    }
+
     public function test_past_tour_date_has_no_refund(): void {
         $booking = $this->booking( date( 'Y-m-d', strtotime( '-2 days' ) ) );
         $refund  = $this->calculate_refund( $booking, 'client' );

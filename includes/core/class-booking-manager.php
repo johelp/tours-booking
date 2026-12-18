@@ -770,7 +770,8 @@ class BookingManager {
         ) );
 
         $avail = $this->availability->check( $tour_id, $date, $schedule_id );
-        if ( $pax > $avail->slots_remaining ) {
+        $private = $this->availability->capacity_unit( $tour_id ) === 'group';
+        if ( ! $avail->available || ( $private ? $booked_pax > 0 : $pax > $avail->slots_remaining ) ) {
             $wpdb->query( 'ROLLBACK' );
             return BookingResult::error(
                 $this->slots_left_error( $avail->slots_remaining, $data['lang'] ?? 'es' )
@@ -1563,6 +1564,15 @@ class BookingManager {
             ? round( (float) $booking->total_mxn * (int) $booking->deposit_pct / 100, 2 )
             : (float) $booking->total_mxn;
 
+        // Reservas de plataformas externas: el cargo lo gestiona la plataforma
+        if ( in_array( $booking->booking_source, [ 'tripadvisor', 'getyourguide', 'viator' ], true ) ) {
+            return [
+                'charge_pct' => 0,
+                'refund_mxn' => 0.0,
+                'message'    => 'Reserva externa. La política de reembolso aplica en la plataforma de origen.',
+            ];
+        }
+
         // Cancelación por el operador, o por el proveedor externo (rechazo o
         // vencimiento del plazo de aprobación) = siempre reembolso total, no
         // es responsabilidad del cliente.
@@ -1571,15 +1581,6 @@ class BookingManager {
                 'charge_pct' => 0,
                 'refund_mxn' => $charged_mxn,
                 'message'    => 'Reembolso total procesado.',
-            ];
-        }
-
-        // Reservas de plataformas externas: el cargo lo gestiona la plataforma
-        if ( in_array( $booking->booking_source, [ 'tripadvisor', 'getyourguide' ], true ) ) {
-            return [
-                'charge_pct' => 0,
-                'refund_mxn' => 0.0,
-                'message'    => 'Reserva externa. La política de reembolso aplica en la plataforma de origen.',
             ];
         }
 

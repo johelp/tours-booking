@@ -178,6 +178,7 @@ class BookingsPage {
             <option value=""><?php echo esc_html( $this->tt( '— Todos los orígenes —', '— All sources —' ) ); ?></option>
             <option value="direct"       <?php selected($filters['source'],'direct'); ?>><?php echo esc_html( $this->tt( 'Directo', 'Direct' ) ); ?></option>
             <option value="partner"      <?php selected($filters['source'],'partner'); ?>><?php echo esc_html( $this->tt( 'Partner', 'Partner' ) ); ?></option>
+            <option value="viator" <?php selected($filters['source'],'viator'); ?>>Viator</option>
             <option value="tripadvisor"  <?php selected($filters['source'],'tripadvisor'); ?>>TripAdvisor</option>
             <option value="getyourguide" <?php selected($filters['source'],'getyourguide'); ?>>GetYourGuide</option>
           </select>
@@ -254,7 +255,7 @@ class BookingsPage {
                   </span>
                 <?php endif; ?>
               </td>
-              <td><span aria-hidden="true"><?php echo [ 'direct' => '🌐', 'manual' => '✍️', 'partner' => '🤝', 'tripadvisor' => '🦉', 'getyourguide' => '🧭' ][$b->booking_source] ?? '🎟️'; ?></span> <?php echo $this->source_badge($b->booking_source); ?></td>
+              <td><span aria-hidden="true"><?php echo [ 'direct' => '🌐', 'manual' => '✍️', 'partner' => '🤝', 'viator' => '🟢', 'tripadvisor' => '🦉', 'getyourguide' => '🧭' ][$b->booking_source] ?? '🎟️'; ?></span> <?php echo $this->source_badge($b->booking_source); ?></td>
               <td style="font-size:12px;color:#5a7068;"><?php if ( $this->base_url !== '' ) echo esc_html( $this->tt( 'Reservado el ', 'Booked on ' ) ); ?><?php echo date('d/m/y', strtotime($b->created_at)); ?></td>
               <td>
                 <a href="<?php echo $this->base_url().'&action=view&id='.$b->id; ?>"

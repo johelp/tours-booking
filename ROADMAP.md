@@ -1,16 +1,26 @@
 # Roadmap de TourFlow para turismo activo
 
-Punto de partida verificable en esta entrega — TourFlow 5.13.22. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
+Punto de partida verificable en esta entrega — TourFlow 5.13.23. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
 
-## 1. Canales y disponibilidad compartida
+## 1. Integraciones directas · en curso
+
+El laboratorio 0.4.0 admite disponibilidad, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. No pasar a la fase siguiente hasta revisar estos resultados.
 
 - Priorizar alta técnica y pruebas con Viator y GetYourGuide. Confirmar con cada operador si la distribución en Tripadvisor depende de Viator. Evitar contabilizar dos veces una venta.
 - Validar producto, opción, zona horaria, fecha, franja y tarifas. Implementar bloqueo temporal con caducidad, confirmación, cancelación, idempotencia por referencia externa y conciliación. Separar pagos de canal de cobros directos.
 - Mostrar por canal último éxito, antigüedad del dato, incidencias y reintento. Los orígenes manuales no deben activar indicadores de sincronización.
-- Recuperar o reconstruir el inventario compartido antes de publicar cupos condicionados por equipos. Material con foto, tipo, proveedor, periodo de cesión, mantenimiento, recogida, devolución y preparación. Aplicar bloqueos fijos o por demanda sin duplicar la asignación.
-- Evaluar Civitatis, RocRoi y otros distribuidores según el acceso real a sus API. Bókun queda como opción de intermediación.
 
-## 2. Matrices de precios
+- Evaluar Civitatis y RocRoi según acceso a sus API. Bókun queda como opción futura.
+
+## 2. Inventario compartido de material
+
+- Recuperar o reconstruir el inventario compartido antes de publicar cupos condicionados por equipos. Material con foto, tipo, proveedor, periodo de cesión, mantenimiento, recogida, devolución y preparación. Aplicar bloqueos fijos o por demanda sin duplicar la asignación.
+
+## 3. Planning centralizado y sincronización
+
+Unificar reservas, cupos, material, bloqueos y alertas en una agenda táctil. Permitir filtrar por sede, horario, actividad, canal e incidencias. Mantener el estado de sincronización separado del origen de la reserva.
+
+## 4. Matrices de precios
 
 El motor ya filtra por fechas y horario en PricingEngine::get_prices_for. Prioriza el horario específico y, dentro de ese nivel, las reglas con fecha de inicio. No hay un desempate completo entre reglas equivalentes.
 
@@ -18,7 +28,7 @@ El motor ya filtra por fechas y horario en PricingEngine::get_prices_for. Priori
 - Definir límites de vigencia inclusivos en la zona del operador, rechazar cruces ambiguos y señalar fechas sin tarifa. Antes de cambiar la precedencia, comparar cotizaciones con la versión anterior.
 - Ejemplo de aceptación con valores ilustrativos. Tarifa base 30 €, verano 35 €, salida de las 07:00 en verano 40 €. La web, el bot y los adaptadores deben cotizar el mismo importe para la misma selección. Mantener el importe contratado en reservas anteriores.
 
-## 3. Monitores en la planificación
+## 5. Monitores en la planificación
 
 - Ficha de monitor propio o externo con actividades habilitadas, idiomas, titulaciones y vencimiento, horarios, descansos y ausencias. Limitar los datos personales al equipo autorizado.
 - Separar la plantilla propuesta de un tour de las asignaciones efectivas. Asignar uno o varios monitores a una salida fechada o a una reserva específica, por ejemplo una clase privada. Una asignación compartida de la salida se cuenta una sola vez.
@@ -27,6 +37,26 @@ El motor ya filtra por fechas y horario en PricingEngine::get_prices_for. Priori
 - Caso de aceptación propuesto. En una salida de 10 plazas con ratio de 5 por monitor, uno habilitado permite vender 5 y dos permiten vender 10 si hay material. Con 4 plazas vendidas y un monitor queda una. Si se retira el monitor, detener nuevas ventas y alertar sobre las cuatro existentes sin cancelarlas automáticamente.
 - Revalidar y bloquear los recursos juntos al reservar, reprogramar o cancelar. Probar dos canales concurrentes solicitando la última plaza, ausencias, vencimiento de titulaciones y liberación tras una cancelación. Los canales reciben disponibilidad sin nombres ni datos de los monitores.
 
-## 4. Facturación española
+## 6. Automatización de WhatsApp · alcance por definir
+
+Estudiar los mismos eventos que los correos automáticos actuales, por ejemplo confirmación, recordatorio, cambio y cancelación. Definir después plantillas, consentimiento, idioma, horarios, coste y prevención de duplicados. El prototipo que responde consultas de plazas no automatiza estos envíos.
+
+## 7. Facturación española
 
 Evaluar un satélite para facturación, rectificativas y conciliación con Redsys y marketplaces. Validar requisitos de VeriFactu antes de anunciar compatibilidad.
+
+## Áreas de aplicación para evaluar
+
+Hipótesis de producto para después de las integraciones. Los ratios son configurables por actividad y normativa local.
+
+| Área y modalidad | Qué limita la venta | Modelo de precios | Necesidad operativa |
+|---|---|---|---|
+| Visitas culturales a pie, abiertas o privadas | Guías habilitados, idioma y grupo | Persona o grupo por franja | Asignación por salida y punto de encuentro |
+| Rutas en bicicleta y alquiler libre | Bicicletas por talla, baterías, mantenimiento | Duración, modelo y temporada | Evitar ofrecer una unidad que ya está en ruta |
+| Kayak, SUP y vela | Embarcaciones, plazas, meteorología y monitores | Persona, embarcación o clase privada | Repartir la misma flota entre alquiler y salidas |
+| Escalada y barranquismo | Guías, equipo por talla, permisos y transporte | Grupo mínimo y temporada | Acreditaciones vigentes y tiempo de desplazamiento |
+| Escuelas de surf, esquí y buceo | Nivel, instructor habilitado, equipos y sesiones | Curso, clase, bono o sesión | Progresión, sustituciones y sesiones recurrentes |
+| Excursiones con recogida y rutas náuticas | Vehículo o barco, conductor o patrón y plazas por tramo | Ruta, horario, categoría y suplemento | Coordinar recogidas y evitar duplicar vehículos |
+| Parques de aventura y circuitos | Capacidad simultánea de estaciones y personal de seguridad | Entrada por franja y circuito | Escalonar entradas y controlar rotaciones |
+
+Para los primeros pilotos conviene separar dos casos. Las visitas guiadas sin material aíslan los problemas de los canales. Un operador mixto de alquiler y rutas permite comprobar después si cada reserva descuenta correctamente personas, equipos y personal.

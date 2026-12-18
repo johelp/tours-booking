@@ -1,0 +1,149 @@
+<?php
+/**
+ * Plugin Name: TourFlow Connect · Laboratorio
+ * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
+ * Version: 0.4.0
+ * Requires PHP: 8.1
+ * Requires Plugins: amir-booking
+ */
+namespace TourFlowConnect;
+
+use AmirBooking\Core\{AvailabilityEngine, BookingManager, PricingEngine, PendingExpiry};
+
+defined( 'ABSPATH' ) || exit;
+
+function enabled(): bool {
+    return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
+        && defined( 'TOURFLOW_CONNECT_LAB' ) && TOURFLOW_CONNECT_LAB === true
+        && defined( 'AMIR_VERSION' ) && version_compare( AMIR_VERSION, '5.13.23', '>=' )
+        && version_compare( get_option( 'amir_db_version', '0' ), '1.46.0', '>=' );
+}
+
+add_action( 'rest_api_init', static function () {
+    if ( ! enabled() ) return;
+    register_rest_route( 'tourflow-connect/v1', '/lab/(?P<operation>availability|book|cancel)', [
+        'methods' => 'POST',
+        'permission_callback' => static fn() => enabled() && current_user_can( 'manage_options' ),
+        'callback' => __NAMESPACE__ . '\\receive',
+    ] );
+} );
+
+function failure( string $code, int $status = 409 ): \WP_Error {
+    return new \WP_Error( $code, $code, [ 'status' => $status ] );
+}
+
+function receive( \WP_REST_Request $request ) {
+    global $wpdb;
+    $op = $request->get_url_params()['operation'];
+    $p = $request->get_json_params();
+    if ( ! is_array( $p ) || ! in_array( $p['channel'] ?? null, [ 'viator', 'getyourguide', 'tripadvisor' ], true ) ) {
+        return failure( 'invalid_channel', 400 );
+    }
+    $keys = $op === 'cancel' ? [ 'reference' ] : [ 'product', 'option' ];
+    if ( $op === 'book' ) $keys[] = 'reference';
+    foreach ( $keys as $key ) {
+        if ( ! is_string( $p[$key] ?? null ) || ! preg_match( '/^[a-zA-Z0-9._:-]{1,80}$/D', $p[$key] ) ) {
+            return failure( 'invalid_' . $key, 400 );
+        }
+    }
+    $channel = $p['channel'];
+    $ref = 'LAB-' . strtoupper( substr( hash( 'sha256', $channel . '/' . ( $p['reference'] ?? '' ) ), 0, 16 ) );
+    $table = $wpdb->prefix . 'amir_bookings';
+    if ( $op !== 'cancel' ) {
+        $day = $p['date'] ?? '';
+        if ( ! is_string( $day ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $day )
+            || ! checkdate( (int) substr($day,5,2), (int) substr($day,8), (int) substr($day,0,4) ) ) {
+            return failure( 'invalid_date', 400 );
+        }
+        $party = [];
+        foreach ( [ 'adults', 'children', 'babies' ] as $key ) {
+            $n = array_key_exists( $key, $p ) ? $p[$key] : 0;
+            if ( ! is_int( $n ) || $n < (int) ( $key === 'adults' ) || $n > 255 ) return failure( 'invalid_party', 400 );
+            $party[$key] = $n;
+        }
+        $fingerprint = hash( 'sha256', wp_json_encode( [ $p['product'], $p['option'], $day, $party ] ) );
+    }
+    if ( array_diff( array_keys($p), array_merge( ['channel'], $keys, $op === 'cancel' ? [] : ['date','adults','children','babies'] ) ) ) {
+        return failure( 'unsupported_fields', 400 );
+    }
+    if ( $op !== 'cancel' ) PendingExpiry::release( true );
+    // Serialize lab requests per site before touching missing keys in InnoDB.
+    // The booking rows are still locked against concurrent storefront writes.
+    $lock = 'tfclab_' . md5( DB_NAME . '/' . $table );
+    if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $lock ) ) ) {
+        return failure( 'retry', 503 );
+    }
+    $committed = false;
+    try {
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) return failure( 'storage_error', 503 );
+        $old = $wpdb->get_row( $wpdb->prepare(
+            "SELECT * FROM {$table} WHERE booking_ref=%s FOR UPDATE", $ref
+        ) );
+        if ( $wpdb->last_error ) return failure( 'retry', 503 );
+        if ( $old ) {
+            if ( $old->payment_gateway !== 'tfc_lab' || $old->booking_source !== $channel || $old->gateway_reference !== $p['reference'] ) {
+                return failure( 'reference_conflict' );
+            }
+            if ( $op === 'book' && $old->gateway_charge_id !== $fingerprint ) return failure( 'reference_conflict' );
+            if ( $op !== 'cancel' || $old->status === 'cancelled_client' ) {
+                return [ 'booking_ref' => $ref, 'status' => $old->status, 'replayed' => true ];
+            }
+            if ( $old->status !== 'confirmed' || $old->checked_in_at ) return failure( 'manual_review' );
+            if ( 1 !== $wpdb->update( $table, [ 'status' => 'cancelled_client' ], [ 'id' => $old->id, 'status' => 'confirmed' ] ) ) {
+                return failure( 'retry', 503 );
+            }
+            $tour = (int) $old->tour_id;
+            $day = $old->tour_date;
+            $status = 'cancelled_client';
+        } else {
+            if ( $op === 'cancel' ) return failure( 'unknown_reference', 404 );
+            $maps = array_values( array_filter( apply_filters( 'tourflow_connect_lab_mappings', [] ),
+                static fn($m) => ($m['channel'] ?? null) === $channel && ($m['product'] ?? null) === $p['product']
+                    && ($m['option'] ?? null) === $p['option'] ) );
+            if ( count($maps) !== 1 ) return failure( 'mapping_missing_or_ambiguous' );
+            $map = $maps[0];
+            if ( ($map['requires_equipment'] ?? true) !== false ) return failure( 'equipment_unverified' );
+            $tour = (int) ($map['tour_id'] ?? 0);
+            $slot = (int) ($map['schedule_id'] ?? 0);
+            $t = $wpdb->get_row( $wpdb->prepare(
+                "SELECT t.* FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
+                 WHERE t.id=%d AND s.id=%d AND t.status='active' AND s.active=1 FOR UPDATE", $tour, $slot
+            ) );
+            if ( $wpdb->last_error ) return failure( 'retry', 503 );
+            if ( ! $t || $t->request_only || $t->custom_quote || $t->provider_id ) return failure( 'unsupported_tour' );
+            $size = array_sum($party);
+            if ( ( ! $t->allow_children && $party['children'] ) || ( ! $t->allow_babies && $party['babies'] ) ||
+                $size < $t->min_passengers ) return failure( 'party_restricted' );
+            $used = $wpdb->get_var( $wpdb->prepare(
+                "SELECT COALESCE(SUM(adults+children+babies),0) FROM {$table}
+                 WHERE tour_id=%d AND schedule_id=%d AND tour_date=%s AND status IN ('pending','confirmed','cancellation_requested') FOR UPDATE",
+                $tour, $slot, $day
+            ) );
+            if ( $used === null || $wpdb->last_error ) return failure( 'retry', 503 );
+            $avail = (new AvailabilityEngine())->check( $tour, $day, $slot );
+            $private = $t->price_model === 'group';
+            $fits = $avail->available && ( $private ? (int)$used === 0 :
+                ( (int)$t->max_capacity === 0 || (int)$used + $size <= (int)$t->max_capacity ) );
+            $price = (new PricingEngine())->quote( $tour, $slot, $day, ...array_values($party) );
+            if ( ! $price->is_valid() ) return failure( 'no_rate' );
+            if ( $op === 'availability' ) return [ 'available' => $fits, 'schedule_id' => $slot, 'capacity_unit' => $private ? 'group' : 'person' ];
+            if ( ! $fits ) return failure( 'sold_out' );
+            $status = 'confirmed';
+            $insert = $wpdb->insert( $table, $party + [
+                'tour_id' => $tour, 'schedule_id' => $slot, 'tour_date' => $day, 'status' => $status,
+                'booking_source' => $channel, 'booking_ref' => $ref, 'access_token' => BookingManager::generate_access_token(),
+                'customer_name' => 'TourFlow LAB', 'customer_email' => 'test@example.invalid',
+                'payment_gateway' => 'tfc_lab', 'gateway_reference' => $p['reference'], 'gateway_charge_id' => $fingerprint,
+                'internal_notes' => 'LAB · ' . $channel . ' · ' . $p['reference'], 'confirmed_at' => current_time('mysql'),
+            ] );
+            if ( ! $insert ) return failure( 'retry', 503 );
+        }
+        if ( false === $wpdb->query( 'COMMIT' ) ) return failure( 'retry', 503 );
+        $committed = true;
+        delete_transient( sprintf( 'amir_avail_%d_%d_%d', $tour, substr($day,0,4), substr($day,5,2) ) );
+        return [ 'booking_ref' => $ref, 'status' => $status, 'replayed' => false ];
+    } finally {
+        if ( ! $committed ) $wpdb->query( 'ROLLBACK' );
+        $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+    }
+}
