@@ -1,10 +1,10 @@
 # Roadmap de TourFlow para turismo activo
 
-Punto de partida verificable en esta entrega — TourFlow 5.13.23. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
+Punto de partida verificable en esta entrega — TourFlow 5.13.24. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
 
 ## 1. Integraciones directas · en curso
 
-El laboratorio 0.5.0 admite consultas de cupo y estado, retenciones, confirmación, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. No pasar a la fase siguiente hasta revisar estos resultados.
+El laboratorio 0.6.0 permite vincular opciones y horarios desde /gestor y admite consultas de cupo y estado, retenciones, confirmación, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. No pasar a la fase siguiente hasta revisar estos resultados.
 
 - Priorizar alta técnica y pruebas con Viator y GetYourGuide. Confirmar con cada operador si la distribución en Tripadvisor depende de Viator. Evitar contabilizar dos veces una venta.
 - Validar producto, opción, zona horaria, fecha, franja y tarifas. Contrastar con cada proveedor el bloqueo temporal, la caducidad, la confirmación, la cancelación y los reintentos. Implementar conciliación. Separar pagos de canal de cobros directos.

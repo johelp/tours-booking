@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.5.0
+ * Version: 0.6.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -11,6 +11,8 @@ namespace TourFlowConnect;
 use AmirBooking\Core\{AvailabilityEngine, BookingManager, PricingEngine, PendingExpiry};
 
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/mappings.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
@@ -146,11 +148,12 @@ function receive( \WP_REST_Request $request ) {
             }
         } else {
             if ( $by_reference ) return failure( 'unknown_reference', 404 );
-            $maps = array_values( array_filter( apply_filters( 'tourflow_connect_lab_mappings', [] ),
+            $maps = array_values( array_filter( all_mappings(),
                 static fn($m) => ($m['channel'] ?? null) === $channel && ($m['product'] ?? null) === $p['product']
                     && ($m['option'] ?? null) === $p['option'] ) );
             if ( count($maps) !== 1 ) return failure( 'mapping_missing_or_ambiguous' );
             $map = $maps[0];
+            if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
             if ( ($map['requires_equipment'] ?? true) !== false ) return failure( 'equipment_unverified' );
             $tour = (int) ($map['tour_id'] ?? 0);
             $slot = (int) ($map['schedule_id'] ?? 0);

@@ -304,8 +304,13 @@ class ManagerPanel {
 				);
 				break;
 
-			case 'dashboard':
 			default:
+				$sections = self::extensions();
+				if ( is_string( $page ) && isset( $sections[ $page ] ) ) {
+					$section = $sections[ $page ];
+					self::render_shell( $section['label'], self::nav( $page ) . self::section( $section['render'] ) );
+					break;
+				}
 				self::render_dashboard();
 				break;
 		}
@@ -453,6 +458,9 @@ class ManagerPanel {
 		wp_enqueue_style( 'forms' );
 		wp_enqueue_style( 'buttons' );
 		wp_enqueue_style( 'dashicons' );
+		if ( function_exists( 'wp_enqueue_emoji_styles' ) ) {
+			wp_enqueue_emoji_styles();
+		}
 		// Tours (galería/itinerario) usa wp.media — mismo truco que
 		// Organizer_Panel::render_shell() de EventFlow: encolar ANTES de
 		// imprimir estilos, e imprimir scripts + plantillas de media
@@ -515,6 +523,20 @@ if ( $with_media ) {
 			&& current_user_can( \AmirBooking\Core\QuickPanelRole::CAP_VIEW );
 	}
 
+	private static function extensions(): array {
+		if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
+			return [];
+		}
+		$sections = [];
+		foreach ( (array) apply_filters( 'tourflow_manager_sections', [] ) as $slug => $section ) {
+			if ( is_string( $slug ) && preg_match( '/^tf-[a-z0-9-]+$/D', $slug )
+				&& is_string( $section['label'] ?? null ) && is_callable( $section['render'] ?? null ) ) {
+				$sections[ $slug ] = $section;
+			}
+		}
+		return $sections;
+	}
+
 	private static function nav( string $active ): string {
 		// Panel rápido: menú de un solo ítem — nunca debe poder navegar a
 		// Tours/Reservas/Disponibilidad/etc., ni siquiera tecleando la URL
@@ -549,6 +571,9 @@ if ( $with_media ) {
 			'liquidacion-partners' => [ '💸', self::tt( 'Liquidación', 'Payouts' ) ],
 		];
 
+		foreach ( self::extensions() as $slug => $section ) {
+			$items[ $slug ] = [ esc_html( $section['icon'] ?? '↗' ), $section['label'] ];
+		}
 		$links = '';
 		foreach ( $items as $slug => [ $icon, $label ] ) {
 			$is_active = $slug === $active ? ' is-active' : '';

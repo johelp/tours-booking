@@ -1,6 +1,6 @@
-# TourFlow Connect 0.5.0 · Laboratorio
+# TourFlow Connect 0.6.0 · Laboratorio
 
-Plugin de ensayo privado para TourFlow 5.13.23. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
+Plugin de ensayo privado para TourFlow 5.13.24. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
 
 ## Entorno
 
@@ -8,7 +8,19 @@ Utiliza una instalación desechable con tablas InnoDB, sin notificaciones ni int
 
 Instala el núcleo y este satélite. Configura WP_ENVIRONMENT_TYPE como local, development o staging y define TOURFLOW_CONNECT_LAB con el booleano true en wp-config.php. Solo se registran rutas con estas condiciones y un esquema de datos actualizado. Se exige un administrador autenticado con manage_options.
 
-En un plugin local de ensayo, configura la correspondencia con los identificadores reales de un tour de prueba sin material y un horario suyo. Una sola correspondencia por canal, producto y opción.
+## Vincular productos desde el móvil
+
+Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.24 del núcleo.
+
+1. Elige Viator, GetYourGuide o Tripadvisor. Introduce los códigos del producto y de la opción de prueba. Se distinguen mayúsculas y minúsculas. Se admiten letras ASCII, números, punto, dos puntos, guion y guion bajo, hasta 80 caracteres.
+2. Elige la actividad y el horario conjunto. Solo aparecen actividades directas activas, con horarios activos, sin proveedor externo, petición previa ni presupuesto a medida.
+3. Por defecto queda pendiente la verificación de material. Selecciona «No necesita material» únicamente si corresponde. Pulsa «Crear vínculo».
+4. Usa el buscador por canal, producto, opción o actividad. Editar conserva la pausa. Pausar impide las nuevas consultas de cupo, altas y retenciones de esa opción. Las operaciones sobre referencias ya creadas, incluida la confirmación de una retención, siguen disponibles. Eliminar un vínculo conserva las reservas.
+5. Cada combinación de canal, producto y opción debe ser única. Si cambia la lista en otro dispositivo, revisa el nuevo estado antes de guardar. «Listo para pruebas» solo indica que hay un horario vinculado sin bloqueo por material. La disponibilidad se comprueba por fecha y grupo con la API local.
+
+## Correspondencias por código
+
+Los vínculos de código aparecen en modo de solo lectura y no se copian al guardar desde el panel. Si una configuración externa introduce un duplicado, la API rechaza esa combinación por ambigua. Para configurar una alternativa al formulario, en un plugin local de ensayo define la correspondencia con los identificadores reales de un tour de prueba sin material y un horario suyo. Una sola correspondencia por canal, producto y opción.
 
 ```php
 add_filter('tourflow_connect_lab_mappings', static function ($rows) {
@@ -56,3 +68,5 @@ Estas operaciones solo usan datos ficticios. Falta validar el plazo, la respuest
 Con WP_ROOT apuntando a la instalación local desechable y TF_TEST_DISPOSABLE=yes, ejecutar desde el repositorio `php tests/connect-upgrade.php` y `php tests/connect-lab.php`. El segundo crea una actividad temporal y comprueba dos solicitudes simultáneas mediante procesos PHP distintos. Los ficheros de pruebas se incluyen en el ZIP de documentación.
 
 Pendiente de contrastar autenticación, retención temporal, identificadores, plazos, errores, reintentos, cancelaciones anticipadas, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
+
+Con el núcleo 5.13.24, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.

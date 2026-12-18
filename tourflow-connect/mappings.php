@@ -1,0 +1,136 @@
+<?php
+namespace TourFlowConnect;
+
+use TourFlow\Panel\ManagerPanel;
+
+defined( 'ABSPATH' ) || exit;
+
+const MAPS = 'tourflow_connect_lab_links';
+const CHANNELS = [ 'viator' => 'Viator', 'getyourguide' => 'GetYourGuide', 'tripadvisor' => 'Tripadvisor' ];
+
+function can_manage(): bool {
+    return enabled() && ( current_user_can('manage_amir_booking') || current_user_can('manage_options') );
+}
+
+add_filter( 'tourflow_manager_sections', static function ( $sections ) {
+    if ( can_manage() ) {
+        $sections['tf-connect'] = [ 'label' => 'Canales', 'icon' => '⇄', 'render' => __NAMESPACE__ . '\\panel' ];
+    }
+    return $sections;
+} );
+
+function code_mappings(): array {
+    return array_values( array_filter( (array) apply_filters('tourflow_connect_lab_mappings', []), 'is_array' ) );
+}
+
+function all_mappings(): array {
+    return array_merge( code_mappings(), array_values( get_option( MAPS, [] ) ) );
+}
+
+function schedules(): array {
+    global $wpdb;
+    $rows = $wpdb->get_results(
+        "SELECT s.id, s.tour_id, s.time_start, s.time_end, s.label_es, t.name_es
+         FROM {$wpdb->prefix}amir_tour_schedules s JOIN {$wpdb->prefix}amir_tours t ON s.tour_id=t.id
+         WHERE s.active=1 AND t.status='active' AND t.request_only=0 AND t.custom_quote=0
+           AND COALESCE(t.provider_id,0)=0 ORDER BY t.name_es,s.time_start,s.id"
+    );
+    $result = [];
+    foreach ( $rows ?? [] as $s ) {
+        $result[$s->id] = [
+            'tour_id' => (int)$s->tour_id,
+            'label' => sprintf( '%s · %s–%s %s (#%d)', $s->name_es, substr($s->time_start,0,5),
+                substr($s->time_end,0,5), $s->label_es, $s->id ),
+        ];
+    }
+    return $result;
+}
+
+function revision( array $rows ): string {
+    return hash( 'sha256', wp_json_encode( $rows ) );
+}
+
+function save_mapping( array $input ) {
+    global $wpdb;
+    if ( ! can_manage() || ! wp_verify_nonce( $input['nonce'] ?? '', 'tf-connect-edit' ) ) {
+        return failure( 'forbidden', 403 );
+    }
+    $lock = 'tfclab_' . md5( DB_NAME . '/' . $wpdb->prefix . 'amir_bookings' );
+    if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,5)', $lock ) ) ) {
+        return failure('retry',503);
+    }
+    try {
+        wp_cache_delete( MAPS, 'options' );
+        wp_cache_delete( 'notoptions', 'options' );
+        $rows = get_option( MAPS, [] );
+        if ( ($input['revision'] ?? '') !== revision($rows) ) return failure('stale');
+        $id = $input['id'] ?? '';
+        if ( ! is_string($id) || ( $id !== '' && ! isset($rows[$id]) ) ) return failure('stale');
+        $action = $input['action'] ?? '';
+        if ( $action === 'delete' && $id !== '' ) {
+            unset( $rows[$id] );
+        } elseif ( $action === 'toggle' && $id !== '' ) {
+            $rows[$id]['paused'] = ! $rows[$id]['paused'];
+        } elseif ( $action === 'save' ) {
+            foreach ( ['channel','product','option','slot'] as $field ) {
+                if ( ! is_string($input[$field] ?? null) || ! preg_match('/^[a-zA-Z0-9._:-]{1,80}$/D',$input[$field]) ) {
+                    return failure('invalid');
+                }
+            }
+            $channel = $input['channel'];
+            $product = $input['product'];
+            $option = $input['option'];
+            $slot = $input['slot'];
+            $schedule = schedules()[$slot] ?? null;
+            if ( ! isset(CHANNELS[$channel]) || ! $schedule ) return failure('invalid');
+            $others = $rows;
+            unset( $others[$id] );
+            foreach ( array_merge( code_mappings(), array_values($others) ) as $row ) {
+                if ( ($row['channel'] ?? null) === $channel && ($row['product'] ?? null) === $product
+                    && ($row['option'] ?? null) === $option ) return failure('duplicate');
+            }
+            $row = compact('channel','product','option') + [
+                'tour_id' => $schedule['tour_id'], 'schedule_id' => (int)$slot,
+                'requires_equipment' => ($input['equipment'] ?? '') !== 'none',
+                'paused' => $rows[$id]['paused'] ?? false,
+            ];
+            $rows[$id ?: wp_generate_uuid4()] = $row;
+        } else {
+            return failure('invalid');
+        }
+        if ( revision($rows) !== $input['revision'] && ! update_option(MAPS,$rows,false) ) return failure('storage',503);
+        return true;
+    } finally {
+        $wpdb->get_var( $wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock) );
+    }
+}
+
+function panel(): void {
+    if ( ! can_manage() ) wp_die('Acceso restringido.');
+    $url = ManagerPanel::url('tf-connect');
+    $error = '';
+    if ( ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ) {
+        $result = save_mapping( wp_unslash($_POST) );
+        if ( ! is_wp_error($result) ) {
+            wp_safe_redirect( add_query_arg('saved','1',$url),303 );
+            exit;
+        }
+        $error = [
+            'duplicate' => 'Ya existe esa combinación de canal, producto y opción.',
+            'stale' => 'Otra persona modificó la lista. Revisa los cambios antes de guardar.',
+            'invalid' => 'Revisa los códigos y selecciona un horario activo.',
+            'forbidden' => 'Sesión caducada. Recarga la página.',
+        ][$result->get_error_code()] ?? 'No se pudo guardar. Inténtalo de nuevo.';
+    }
+    $rows = get_option(MAPS,[]);
+    $slots = schedules();
+    $code = code_mappings();
+    $edit = sanitize_key( (string) ($_GET['edit'] ?? '') );
+    $editing = $rows[$edit] ?? [];
+    $fields = static function (string $id) use ($rows) {
+        echo '<input type="hidden" name="nonce" value="'.esc_attr(wp_create_nonce('tf-connect-edit')).'">';
+        echo '<input type="hidden" name="revision" value="'.esc_attr(revision($rows)).'">';
+        echo '<input type="hidden" name="id" value="'.esc_attr($id).'">';
+    };
+    require __DIR__.'/panel.php';
+}

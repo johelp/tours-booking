@@ -382,6 +382,10 @@ Todo lo de arriba es idéntico para web headless o app nativa — es la misma AP
 - En /gestor, el filtro PHP `tourflow_planning_channel_status` recibe un array de etiquetas, ID de tour, ID de horario y fecha local. Un satélite puede aportar estados almacenados con hora de última actualización. Por defecto se indica que no hay datos. No hacer llamadas remotas durante el renderizado.
 
 
-## TourFlow 5.13.23 y Connect 0.5.0
+## TourFlow 5.13.24 y Connect 0.6.0
 
 Viator figura como origen diferenciado. En el [laboratorio de canales](tourflow-connect/README.md) se prueban disponibilidad, bloqueo temporal, confirmación, consulta de estado, reintentos y cancelación en una instalación aislada. El núcleo añade Viator al esquema de orígenes y deja la devolución del cobro en manos del canal. Haz copia de seguridad antes de actualizar. Las plataformas externas siguen pendientes de validación.
+
+Con el laboratorio activo, abre **/gestor → Canales** para vincular productos y opciones con horarios, buscar vínculos y pausarlos. La configuración por código sigue disponible en modo de solo lectura. Las pruebas utilizan cupo local y no publican cambios en los marketplaces.
+
+El filtro PHP `tourflow_manager_sections` permite a satélites registrar secciones con clave de prefijo `tf-`, label, icon y render invocable. El núcleo limita el acceso a gestores y administradores. Cada satélite debe comprobar sus permisos y validar los formularios. Connect guarda la lista local en la opción `tourflow_connect_lab_links` y la combina con el filtro `tourflow_connect_lab_mappings`.
