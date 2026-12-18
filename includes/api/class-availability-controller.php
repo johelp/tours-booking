@@ -33,6 +33,7 @@ class AvailabilityController {
             'permission_callback' => '__return_true',
             'args'                => [
                 'tour_id' => [ 'required' => true, 'type' => 'integer' ],
+                'party_size' => [ 'type' => 'integer', 'minimum' => 1, 'default' => 1 ],
                 'date'    => [ 'required' => true, 'type' => 'string', 'format' => 'date' ],
             ],
         ] );
@@ -43,6 +44,7 @@ class AvailabilityController {
             'permission_callback' => '__return_true',
             'args'                => [
                 'tour_id' => [ 'required' => true, 'type' => 'integer' ],
+                'party_size' => [ 'type' => 'integer', 'minimum' => 1, 'default' => 1 ],
                 'date'    => [ 'required' => true, 'type' => 'string', 'format' => 'date' ],
             ],
         ] );
@@ -94,6 +96,8 @@ class AvailabilityController {
 
         $engine  = new \AmirBooking\Core\AvailabilityEngine();
         $pricing = new \AmirBooking\Core\PricingEngine();
+        $unit = $engine->capacity_unit( $tour_id );
+        $party_size = max( 1, (int) $request->get_param( 'party_size' ) );
         $result  = [];
 
         $lang = sanitize_key( $request->get_param( 'lang' ) ?: 'es' );
@@ -108,6 +112,10 @@ class AvailabilityController {
                 'label_es'       => $schedule->label_es,
                 'label_en'       => $schedule->label_en,
                 'available'      => $check->available,
+                'capacity_unit'  => $unit,
+                'fits_party'     => $check->available && ( $unit === 'group'
+                    ? $pricing->has_group_rate( $tour_id, (int) $schedule->id, $date, $party_size )
+                    : $check->slots_remaining >= $party_size ),
                 'slots_remaining'=> $check->slots_remaining,
                 'reason'         => $check->reason,
             ];

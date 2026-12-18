@@ -38,7 +38,7 @@ class DashboardPage {
         }
 
         $today    = current_time( 'Y-m-d' );
-        $tomorrow = date( 'Y-m-d', strtotime( '+1 day' ) );
+        $tomorrow = current_datetime()->modify( '+1 day' )->format( 'Y-m-d' );
 
         $today_data    = $this->get_day_summary( $today );
         $tomorrow_data = $this->get_day_summary( $tomorrow );
@@ -521,15 +521,16 @@ class DashboardPage {
         }
 
         foreach ( $tours as $tour ) :
-            $slots_class = $tour['slots_remaining'] <= 0 ? 'full'
-                : ( $tour['slots_remaining'] <= 3 ? 'low' : '' );
             ?>
             <div class="ab-tour-block">
-              <div class="ab-tour-block-header" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'block':'none'">
+              <div class="ab-tour-block-header" role="button" tabindex="0"
+                   aria-expanded="<?php echo $tour['confirmed_pax'] > 0 ? 'true' : 'false'; ?>"
+                   onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"
+                   onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));this.nextElementSibling.style.display=open?'block':'none'">
                 <?php if ( $tour['thumb'] ) : ?>
                   <img src="<?php echo esc_url($tour['thumb']); ?>" class="ab-tour-thumb" alt="" />
                 <?php else : ?>
-                  <div class="ab-tour-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px;">⛵</div>
+                  <div class="ab-tour-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px;">🧭</div>
                 <?php endif; ?>
 
                 <div class="ab-tour-name">
@@ -544,15 +545,10 @@ class DashboardPage {
                   👥 <?php echo esc_html( sprintf( __( '%d personas', 'amir-booking' ), $tour['confirmed_pax'] ) ); ?>
                 </div>
                 <?php if ( $tour['max_capacity'] > 0 ) : ?>
-                <div class="ab-tour-slots-pill <?php echo $slots_class; ?>">
-                  <?php
-                  if ( $tour['slots_remaining'] <= 0 ) esc_html_e( 'LLENO', 'amir-booking' );
-                  elseif ( $tour['max_capacity'] > 0 ) echo esc_html( sprintf( __( '%d cupos libres', 'amir-booking' ), $tour['slots_remaining'] ) );
-                  ?>
-                </div>
+                <div class="ab-tour-slots-pill"><?php echo esc_html( sprintf( __( 'Capacidad: %d', 'amir-booking' ), $tour['max_capacity'] ) ); ?></div>
                 <?php endif; ?>
 
-                <span style="color:#5a7068;font-size:18px;margin-left:4px;">▾</span>
+                <span aria-hidden="true" class="ab-day-arrow">▾</span>
               </div>
 
               <!-- Lista de reservas del tour -->
@@ -576,7 +572,7 @@ class DashboardPage {
                       <td>
                         <a href="<?php echo $this->booking_url($b->id); ?>"
                            style="font-weight:700;color:var(--ab-teal, #1D9E75);"><?php echo esc_html($b->booking_ref); ?></a>
-                        <span class="ab-status-chip <?php echo esc_attr($b->status); ?>"><?php echo esc_html($b->status); ?></span>
+                        <span class="ab-status-chip <?php echo esc_attr($b->status); ?>"><?php echo esc_html( [ 'confirmed' => __( 'Confirmada', 'amir-booking' ), 'cancellation_requested' => __( 'Cancelación solicitada', 'amir-booking' ) ][$b->status] ?? $b->status ); ?></span>
                       </td>
                       <td>
                         <strong><?php echo esc_html($b->customer_name); ?></strong><br>
@@ -590,11 +586,11 @@ class DashboardPage {
                         </div>
                       </td>
                       <td><?php echo strtoupper($b->lang); ?></td>
-                      <td><span class="ab-source-chip <?php echo esc_attr($b->booking_source); ?>"><?php echo esc_html($b->booking_source); ?></span></td>
+                      <td><span class="ab-source-chip <?php echo esc_attr($b->booking_source); ?>"><?php echo esc_html( [ 'direct' => __( 'Directo', 'amir-booking' ), 'manual' => __( 'Manual', 'amir-booking' ), 'getyourguide' => 'GetYourGuide', 'tripadvisor' => 'Tripadvisor' ][$b->booking_source] ?? $b->booking_source ); ?></span></td>
                       <td>
                         <?php if ($b->customer_phone) : ?>
-                          <a class="ab-wa-btn" href="https://wa.me/<?php echo esc_attr(preg_replace('/[^0-9]/','',$b->customer_phone)); ?>?text=<?php echo urlencode('Hola '.$b->customer_name.', te recordamos tu tour ' . $b->tour_name . ' mañana. ¡Nos vemos!'); ?>" target="_blank">
-                            💬 WA
+                          <a class="ab-wa-btn" href="https://wa.me/<?php echo esc_attr(preg_replace('/[^0-9]/','',$b->customer_phone)); ?>?text=<?php echo urlencode('Hola '.$b->customer_name.', te recordamos tu tour ' . $b->tour_name . ' (' . $b->tour_date . '). ¡Nos vemos!'); ?>" target="_blank">
+                            WhatsApp
                           </a>
                         <?php endif; ?>
                       </td>
@@ -640,7 +636,7 @@ class DashboardPage {
                   <td><?php echo esc_html($b->room_name_es); ?></td>
                   <td><?php echo esc_html($b->customer_name); ?></td>
                   <td><?php echo (int) $b->adults; ?></td>
-                  <td><?php if ($b->customer_phone) : ?><a class="ab-wa-btn" href="https://wa.me/<?php echo esc_attr(preg_replace('/[^0-9]/','',$b->customer_phone)); ?>">💬 WA</a><?php endif; ?></td>
+                  <td><?php if ($b->customer_phone) : ?><a class="ab-wa-btn" href="https://wa.me/<?php echo esc_attr(preg_replace('/[^0-9]/','',$b->customer_phone)); ?>">WhatsApp</a><?php endif; ?></td>
                 </tr>
               <?php endforeach; ?>
               </tbody>

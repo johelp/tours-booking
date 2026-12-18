@@ -210,3 +210,10 @@ Motor evalúa → En junio: regla 2 (prioridad 20) gana → PERMITE
 ### Turismo activo y canales externos
 
 El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario compartido y las conexiones directas con marketplaces siguen en desarrollo. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).
+
+
+## TourFlow 5.13.22 · Turismo activo
+
+Desde /gestor puedes consultar la agenda, elegir un día del calendario, ver las plazas locales por horario y abrir las reservas de una actividad por origen y estado. En móvil, pulsa el teléfono de la ficha para llamar. Bot Connector 0.3.0 incorpora extras y consultas para grupos. La conexión directa con marketplaces sigue en pruebas locales.
+
+[Novedades y pruebas](NOVEDADES-5.13.22.md) · [Plan de desarrollo de canales, material, precios y monitores](ROADMAP.md)

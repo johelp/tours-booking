@@ -260,6 +260,11 @@ class AvailabilityEngine {
 
     // ── Queries con caché ────────────────────────────────────────────────
 
+    public function capacity_unit( int $tour_id ): string {
+        $tour = $this->get_tour( $tour_id );
+        return ( $tour->price_model ?? '' ) === 'group' ? 'group' : 'person';
+    }
+
     private function get_tour( int $tour_id ): ?object {
         // check() la reconsultaba en cada llamada sin caché — dentro de
         // get_month_availability() eso son hasta ~60 queries idénticas por

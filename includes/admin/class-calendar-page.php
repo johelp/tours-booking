@@ -60,15 +60,18 @@ class CalendarPage {
             wp_die( esc_html( $this->tt( 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
         }
 
+        $today = current_time( 'Y-m-d' );
         $month_param = sanitize_text_field( $_GET['month'] ?? '' );
-        $month_ts    = $month_param && preg_match( '/^\d{4}-\d{2}$/', $month_param )
-            ? strtotime( $month_param . '-01' )
-            : strtotime( 'first day of this month' );
-
-        $day_param = sanitize_text_field( $_GET['day'] ?? '' );
-        $day       = $day_param && strtotime( $day_param ) ? $day_param : '';
-
-        $year  = (int) date( 'Y', $month_ts );
+        $day = sanitize_text_field( $_GET['plan_date'] ?? $_GET['day'] ?? '' );
+        if ( ! preg_match( '/^[1-9]\d{3}-(0[1-9]|1[0-2])$/D', $month_param ) ) {
+            $month_param = substr( $today, 0, 7 );
+        }
+        if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $day ) || substr( $day, 0, 7 ) !== $month_param ||
+            ! checkdate( (int) substr($day,5,2), (int) substr($day,8), (int) substr($day,0,4) ) ) {
+            $day = substr( $today, 0, 7 ) === $month_param ? $today : $month_param . '-01';
+        }
+        $month_ts = strtotime( $month_param . '-01' );
+        $year = (int) date( 'Y', $month_ts );
         $month = (int) date( 'n', $month_ts );
 
         $counts = $this->get_month_counts( $year, $month );
@@ -94,7 +97,7 @@ class CalendarPage {
         <?php \AmirBooking\Admin\DashboardPage::day_list_styles(); ?>
         </style>
 
-        <h1>📅 <?php _e('Calendario', 'amir-booking'); ?></h1>
+        <h1>📅 <?php echo esc_html( $this->tt('Calendario y planificación','Calendar and planning') ); ?></h1>
 
         <div class="amir-cal-header">
           <div class="amir-cal-title"><?php echo esc_html( date_i18n( 'F Y', $month_ts ) ); ?></div>
@@ -105,6 +108,7 @@ class CalendarPage {
           </div>
         </div>
 
+        <p><?php echo esc_html( $this->tt('Las cifras incluyen reservas confirmadas y con cancelación solicitada.', 'Counts include confirmed bookings and cancellation requests.') ); ?></p>
         <div class="amir-cal-grid">
           <?php
           $dow_labels = $this->lang() === 'en'
@@ -131,8 +135,8 @@ class CalendarPage {
               if ( $date_str === $today ) $classes[] = 'today';
               if ( $date_str === $day )   $classes[] = 'is-selected';
               ?>
-              <a class="<?php echo esc_attr( implode( ' ', $classes ) ); ?>"
-                 href="<?php echo esc_url( $this->month_url( $year, $month, $date_str ) ); ?>">
+              <a aria-label="<?php echo esc_attr( $date_str . ' · ' . $count . $this->tt(' reservas',' bookings') ); ?>" <?php if ( $date_str === $day ) echo 'aria-current="date"'; ?> class="<?php echo esc_attr( implode( ' ', $classes ) ); ?>"
+                 href="<?php echo esc_url( $this->day_link( $date_str ) ); ?>">
                 <div class="amir-cal-daynum"><?php echo $d; ?></div>
                 <?php if ( $count > 0 ) : ?>
                   <span class="amir-cal-badge"><?php echo (int) $count; ?></span>
@@ -144,9 +148,10 @@ class CalendarPage {
         </div>
 
         <?php if ( $day ) : ?>
-          <div class="amir-cal-detail">
+          <div class="amir-cal-detail" id="tf-planning">
             <div class="amir-cal-detail-title"><?php echo esc_html( date_i18n( _x( 'l j \d\e F', 'formato de fecha largo con día de semana', 'amir-booking' ), strtotime( $day ) ) ); ?></div>
             <?php
+            $this->planning( $day );
             $dashboard = new \AmirBooking\Admin\DashboardPage();
             $dashboard->set_bookings_base_url( $this->bookings_base_url );
             $dashboard->render_day_tours( $dashboard->get_day_summary( $day )['tours'] );
@@ -193,12 +198,96 @@ class CalendarPage {
         return $map;
     }
 
+    private function tt( string $es, string $en ): string {
+        return $this->lang() === 'en' ? $en : $es;
+    }
+
+    private function day_link( string $date ): string {
+        return $this->month_url( (int) substr( $date, 0, 4 ), (int) substr( $date, 5, 2 ), $date ) . '#tf-planning';
+    }
+
+    private function planning( string $day ): void {
+        global $wpdb;
+        $cursor = new \DateTimeImmutable( $day );
+        $bookings = $this->bookings_base_url ?: admin_url( 'admin.php?page=amir-bookings-list' );
+        $params = [ 'date_from' => $day, 'date_until' => $day ];
+        $engine = new \AmirBooking\Core\AvailabilityEngine();
+        // Keep rule and capacity checks bounded even with a large catalogue.
+        $page = max( 1, (int) ( $_GET['plan_page'] ?? 1 ) );
+        $slots = $wpdb->get_results( $wpdb->prepare(
+            "SELECT s.id, s.time_start, s.time_end, t.id AS tour_id, t.name_es, t.name_en
+             FROM {$wpdb->prefix}amir_tour_schedules s
+             JOIN {$wpdb->prefix}amir_tours t ON t.id=s.tour_id
+             WHERE s.active=1 AND t.status='active' AND (t.fixed_date IS NULL OR t.fixed_date=%s)
+             ORDER BY s.time_start,t.name_es,s.id LIMIT 25 OFFSET %d",
+            $day, ( $page - 1 ) * 24
+        ) ) ?? [];
+        $checks = [];
+        foreach ( array_slice( $slots, 0, 24 ) as $slot ) {
+            $checks[$slot->id] = $engine->check( (int) $slot->tour_id, $day, (int) $slot->id );
+        }
+        $rows = $wpdb->get_results( $wpdb->prepare(
+            "SELECT tour_id,schedule_id,booking_source,status,COUNT(*) AS n
+             FROM {$wpdb->prefix}amir_bookings
+             WHERE item_type='tour' AND tour_date=%s AND status IN ('pending','confirmed','cancellation_requested')
+             GROUP BY tour_id,schedule_id,booking_source,status", $day
+        ) ) ?? [];
+        $sources = [];
+        foreach ( $rows as $row ) {
+            $key = $row->tour_id . ':' . $row->schedule_id;
+            $sources[$key][] = $row;
+        }
+        $names = [ 'direct' => $this->tt('Directo','Direct'), 'manual' => 'Manual', 'partner' => 'Partner',
+            'tripadvisor' => 'Tripadvisor', 'getyourguide' => 'GetYourGuide', 'viator' => 'Viator' ];
+        $statuses = [ 'pending' => $this->tt('pendiente','pending'), 'confirmed' => $this->tt('confirmada','confirmed'),
+            'cancellation_requested' => $this->tt('cancelación solicitada','cancellation requested') ];
+        ?>
+        <nav class="tf-plan-nav">
+          <a href="<?php echo esc_url( $this->day_link( $cursor->modify('-1 day')->format('Y-m-d') ) ); ?>"><?php echo esc_html( $this->tt('← Día anterior','← Previous day') ); ?></a>
+          <a href="<?php echo esc_url( add_query_arg( $params, $bookings ) ); ?>"><?php echo esc_html( $this->tt('Reservas','Bookings') ); ?></a>
+          <a href="<?php echo esc_url( $this->day_link( $cursor->modify('+1 day')->format('Y-m-d') ) ); ?>"><?php echo esc_html( $this->tt('Día siguiente →','Next day →') ); ?></a>
+        </nav>
+        <p><?php echo esc_html( $this->tt('Horarios activos y cupo local. Toca un origen para ver las reservas de esa actividad y estado del día. No acredita sincronización ni stock de material.', 'Active schedules and local capacity. Tap a source for the day’s matching bookings. Source does not verify sync or equipment stock.') ); ?></p>
+        <div class="tf-plan">
+        <?php foreach ( array_slice( $slots, 0, 24 ) as $slot ) :
+            $check = $checks[$slot->id];
+            $group = $engine->capacity_unit( (int) $slot->tour_id ) === 'group';
+            $label = $group ? $this->tt('Salida privada libre','Private slot open') :
+                ( $check->slots_remaining === PHP_INT_MAX ? $this->tt('Sin límite','Unlimited') :
+                sprintf( $this->tt('%d plazas libres','%d spots left'), $check->slots_remaining ) );
+            $name = $this->lang() === 'en' && $slot->name_en ? $slot->name_en : $slot->name_es;
+            // Adapters provide cached, operator-readable labels. No remote calls during render.
+            $channel_status = apply_filters( 'tourflow_planning_channel_status', [], (int) $slot->tour_id, (int) $slot->id, $day );
+            $channel_status = array_filter( (array) $channel_status, 'is_string' );
+            ?>
+            <article>
+              <strong><?php echo esc_html( substr( $slot->time_start, 0, 5 ) . ' – ' . substr( (string) $slot->time_end, 0, 5 ) ); ?></strong>
+              <h3><?php echo esc_html( $name ); ?></h3>
+              <span class="<?php echo $check->available ? 'tf-open' : 'tf-closed'; ?>"><?php echo esc_html( $check->available ? $label : ( $check->reason ?: $this->tt('No disponible','Unavailable') ) ); ?></span>
+              <?php foreach ( $sources[$slot->tour_id . ':' . $slot->id] ?? [] as $row ) : ?>
+                <a class="tf-plan-source" href="<?php echo esc_url( add_query_arg( $params + [ 'tour_id' => $slot->tour_id, 'source' => $row->booking_source, 'status' => $row->status ], $bookings ) ); ?>"><?php echo esc_html( $row->n . ' × ' . ( $names[$row->booking_source] ?? $row->booking_source ) . ' · ' . $statuses[$row->status] ); ?></a>
+              <?php endforeach; ?>
+              <small><?php echo esc_html( $this->tt('Canales','Channels') . ' · ' . ( $channel_status ? implode( ' · ', $channel_status ) : $this->tt('sin datos de sincronización','sync status unknown') ) ); ?></small>
+            </article>
+        <?php endforeach; ?>
+        </div>
+        <?php if ( ! $slots ) echo '<p>' . esc_html( $this->tt('Sin horarios activos en esta página.', 'No active schedules on this page.') ) . '</p>'; ?>
+        <nav class="tf-plan-nav">
+        <?php foreach ( [ -1, 1 ] as $step ) :
+            if ( $page + $step < 1 || ( $step === 1 && count($slots) <= 24 ) ) continue; ?>
+            <a href="<?php echo esc_url( add_query_arg( 'plan_page', $page + $step, $this->day_link($day) ) ); ?>"><?php echo esc_html( $step < 0 ? $this->tt('← Anteriores','← Previous') : $this->tt('Más horarios →','More schedules →') ); ?></a>
+        <?php endforeach; ?>
+        </nav>
+        <h2><?php echo esc_html( $this->tt('Detalle de reservas','Booking details') ); ?></h2>
+        <?php
+    }
+
     private function month_url( int $year, int $month, string $day = '' ): string {
         // Normalizar mes fuera de 1-12 (navegación a mes anterior/siguiente)
         $ts = mktime( 0, 0, 0, $month, 1, $year );
         $args = [ 'month' => date( 'Y-m', $ts ) ];
         if ( $day ) {
-            $args['day'] = $day;
+            $args['plan_date'] = $day;
         }
         return add_query_arg( $args, $this->base_url() );
     }

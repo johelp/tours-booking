@@ -1,6 +1,6 @@
 # Guía de integración — TourFlow Bot Connector (chatbots y n8n)
 
-Versión del conector: **0.2.0**. Estado: **sin probar en un WordPress real** (solo `php -l` y prueba local del servidor MCP). Antes de usarlo con clientes, correr el checklist del § 9.
+Versión del conector: **0.3.0**. Estado: **sin probar en un WordPress real** (pruebas locales con datos simulados). Antes de usarlo con clientes, correr el checklist del § 9.
 
 ## 1. Qué es y qué no es
 
@@ -201,3 +201,14 @@ Solo tours se reservan desde el bot; las habitaciones no tienen ficha pública p
 ### Turismo activo y canales externos
 
 El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario compartido y las conexiones directas con marketplaces siguen en desarrollo. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).
+
+
+## Cupo por grupo y extras · núcleo 5.13.22 y Bot Connector 0.3.0
+
+- Web personalizada — GET `/wp-json/amir/v1/availability/day?tour_id=12&date=2027-06-15&party_size=4`.
+- Bot en servidor con X-TFBC-Api-Key — GET `/wp-json/tfbc/v1/availability?type=tour&id=12&date=2027-06-15&party_size=4`.
+- En cada horario consulta `fits_party`. Envía el total de adultos, niños y bebés. Por defecto es 1. Si `capacity_unit` es `group`, una unidad representa la salida privada y se verifica su tarifa para el grupo. Si es `person`, se comprueban plazas. Confirma los requisitos adicionales al cotizar y reservar.
+- Lee los extras del detalle del tour. Envía el mismo campo `"addons":[{"id":7,"qty":2}]` en POST /quote y /book del bot o /bookings/quote y la creación de reserva del núcleo. Usa los identificadores reales y una sola línea por extra. El motor calcula importes y limita cantidades. Verifica el desglose antes de confirmar. Los extras no acreditan stock físico.
+- En /gestor, el filtro PHP `tourflow_planning_channel_status` recibe un array de etiquetas, ID de tour, ID de horario y fecha local. Un satélite puede aportar estados almacenados con hora de última actualización. Por defecto se indica que no hay datos. No hacer llamadas remotas durante el renderizado.
+
+El adaptador experimental de WhatsApp utiliza la API de Meta. Solo consulta disponibilidad. Consulta [configuración y límites](integrations/README.md).

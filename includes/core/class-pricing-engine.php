@@ -244,12 +244,12 @@ class PricingEngine {
 
     // ── Modelo grupo (precio fijo por rango de personas) ──────────────────
 
-    private function quote_group(
-        int    $tour_id,
-        int    $schedule_id,
-        string $date,
-        int    $total_pax
-    ): PriceQuote {
+    public function has_group_rate( int $tour_id, int $schedule_id, string $date, int $total_pax ): bool {
+        $rate = $this->group_rate( $tour_id, $schedule_id, $date, $total_pax );
+        return (float) ( $rate->price_mxn ?? 0 ) > 0;
+    }
+
+    private function group_rate( int $tour_id, int $schedule_id, string $date, int $total_pax ): ?object {
         $prices = $this->get_prices_for( $tour_id, $schedule_id, $date );
 
         // Buscar el rango que cubre el número de personas
@@ -265,6 +265,17 @@ class PricingEngine {
                 break;
             }
         }
+
+        return $matched;
+    }
+
+    private function quote_group(
+        int    $tour_id,
+        int    $schedule_id,
+        string $date,
+        int    $total_pax
+    ): PriceQuote {
+        $matched = $this->group_rate( $tour_id, $schedule_id, $date, $total_pax );
 
         if ( ! $matched ) {
             return PriceQuote::error(

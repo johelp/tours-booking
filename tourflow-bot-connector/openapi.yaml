@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TourFlow Bot Connector
-  version: 0.2.1
+  version: 0.3.0
   description: >
     Catálogo, disponibilidad, cotización y reserva pendiente de TourFlow para agentes/bots.
     Nunca cobra ni recibe datos de tarjeta: /book devuelve un payment_url donde el cliente paga.
@@ -13,11 +13,21 @@ components:
   securitySchemes:
     apiKey: { type: apiKey, in: header, name: X-TFBC-Api-Key }
   schemas:
+    Addons:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [id, qty]
+        properties:
+          id: { type: integer, minimum: 1 }
+          qty: { type: integer, minimum: 1 }
     BookInput:
       type: object
       required: [tour_id, date, adults, customer_name, customer_email, policy_accepted, terms_accepted]
       properties:
         tour_id: { type: integer }
+        addons: { $ref: '#/components/schemas/Addons' }
         schedule_id: { type: integer }
         date: { type: string, format: date }
         adults: { type: integer, minimum: 1, maximum: 20 }
@@ -56,6 +66,7 @@ paths:
         - { name: type, in: query, required: true, schema: { type: string, enum: [tour, room] } }
         - { name: id, in: query, required: true, schema: { type: integer } }
         - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: party_size, in: query, schema: { type: integer, minimum: 1 } }
         - { name: check_in, in: query, schema: { type: string, format: date } }
         - { name: check_out, in: query, schema: { type: string, format: date } }
       responses: { "200": { description: OK } }
@@ -65,7 +76,7 @@ paths:
       summary: Cotiza un tour con el motor de precios real
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [tour_id, date, adults], properties: { tour_id: { type: integer }, schedule_id: { type: integer }, date: { type: string, format: date }, adults: { type: integer }, children: { type: integer }, babies: { type: integer }, coupon_code: { type: string }, lang: { type: string } } } } }
+        content: { application/json: { schema: { type: object, required: [tour_id, date, adults], properties: { addons: { $ref: '#/components/schemas/Addons' }, tour_id: { type: integer }, schedule_id: { type: integer }, date: { type: string, format: date }, adults: { type: integer }, children: { type: integer }, babies: { type: integer }, coupon_code: { type: string }, lang: { type: string } } } } }
       responses: { "200": { description: Cotización }, "422": { description: No cotizable } }
   /book:
     post:

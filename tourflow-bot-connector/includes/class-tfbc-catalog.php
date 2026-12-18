@@ -161,6 +161,7 @@ class Catalog {
 			return self::internal_get( '/amir/v1/availability/day', [
 				'tour_id' => $id,
 				'date'    => $params['date'],
+				'party_size' => max( 1, (int) ( $params['party_size'] ?? 1 ) ),
 			] );
 		}
 
@@ -214,7 +215,7 @@ class Catalog {
 	/** Cotización real del motor de precios del núcleo (misma ruta que usa el widget). Solo tours. */
 	public static function quote( array $p ): array {
 		$request = new \WP_REST_Request( 'POST', '/amir/v1/bookings/quote' );
-		foreach ( [ 'tour_id', 'schedule_id', 'date', 'adults', 'children', 'babies', 'coupon_code', 'lang' ] as $k ) {
+		foreach ( [ 'tour_id', 'schedule_id', 'date', 'adults', 'children', 'babies', 'addons', 'coupon_code', 'lang' ] as $k ) {
 			if ( isset( $p[ $k ] ) ) {
 				$request->set_param( $k, $p[ $k ] );
 			}
@@ -242,13 +243,16 @@ class Catalog {
 		$q['due_now']   = $due_now;
 		$q['due_later'] = round( $total - $due_now, 2 );
 
-		$slots = self::availability( 'tour', (int) ( $p['tour_id'] ?? 0 ), [ 'date' => $p['date'] ?? '' ] );
+		$slots = self::availability( 'tour', (int) ( $p['tour_id'] ?? 0 ), [
+			'date' => $p['date'] ?? '',
+			'party_size' => (int) $p['adults'] + (int) ( $p['children'] ?? 0 ) + (int) ( $p['babies'] ?? 0 ),
+		] );
 		$q['available'] = null; // null = no se pudo determinar
 		if ( is_array( $slots ) ) {
 			$schedule_id = (int) ( $p['schedule_id'] ?? 0 );
 			$q['available'] = false;
 			foreach ( $slots as $slot ) {
-				if ( ! empty( $slot['available'] ) && ( $schedule_id === 0 || (int) ( $slot['id'] ?? 0 ) === $schedule_id ) ) {
+				if ( ( $slot['fits_party'] ?? $slot['available'] ?? false ) && ( $schedule_id === 0 || (int) ( $slot['id'] ?? 0 ) === $schedule_id ) ) {
 					$q['available'] = true;
 					break;
 				}
@@ -280,6 +284,7 @@ class Catalog {
 			'customer_phone'    => $p['customer_phone'] ?? '',
 			'lang'              => $p['lang'] ?? 'es',
 			'special_requests'  => $p['special_requests'] ?? '',
+			'addons'            => $p['addons'] ?? [],
 			'coupon_code'       => $p['coupon_code'] ?? '',
 			'participant_names' => is_array( $p['participant_names'] ?? null ) ? $p['participant_names'] : [],
 			'policy_accepted'   => ! empty( $p['policy_accepted'] ),

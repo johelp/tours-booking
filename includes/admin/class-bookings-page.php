@@ -143,11 +143,15 @@ class BookingsPage {
         <?php endif; ?>
 
         <!-- Filtros -->
-        <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:20px;background:#f8fdfb;padding:14px 16px;border-radius:10px;border:1px solid #e1f5ee;">
-          <input type="hidden" name="page" value="amir-bookings-list" />
+        <form class="tfp-booking-filters" method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:20px;background:#f8fdfb;padding:14px 16px;border-radius:10px;border:1px solid #e1f5ee;">
+          <?php if ( $this->base_url !== '' ) : ?>
+            <input type="hidden" name="tourflow_manager_page" value="reservas" />
+          <?php else : ?>
+            <input type="hidden" name="page" value="amir-bookings-list" />
+          <?php endif; ?>
           <input type="hidden" name="action" value="list" />
 
-          <input type="text" name="search" value="<?php echo esc_attr($filters['search']); ?>"
+          <input type="search" aria-label="<?php echo esc_attr( $this->tt( 'Buscar reserva', 'Search bookings' ) ); ?>" name="search" value="<?php echo esc_attr($filters['search']); ?>"
                  placeholder="<?php echo esc_attr( $this->tt( 'Nombre, email, referencia…', 'Name, email, reference…' ) ); ?>"
                  style="<?php echo $this->input_style(); ?> width:220px;" />
 
@@ -178,12 +182,15 @@ class BookingsPage {
             <option value="getyourguide" <?php selected($filters['source'],'getyourguide'); ?>>GetYourGuide</option>
           </select>
 
+          <?php if ( $this->base_url !== '' ) : ?>
+            <a class="button" href="<?php echo esc_url( add_query_arg( [ 'date_from' => current_time('Y-m-d'), 'date_until' => current_time('Y-m-d') ], $this->base_url() ) ); ?>"><?php echo esc_html( $this->tt( 'Hoy', 'Today' ) ); ?></a>
+          <?php endif; ?>
           <button type="submit" class="button button-primary"><?php echo esc_html( $this->tt( 'Filtrar', 'Filter' ) ); ?></button>
           <a href="<?php echo $this->base_url(); ?>" class="button"><?php echo esc_html( $this->tt( 'Limpiar', 'Clear' ) ); ?></a>
         </form>
 
         <!-- Tabla -->
-        <div style="background:#fff;border:1px solid #e1f5ee;border-radius:10px;overflow:hidden;">
+        <div class="tfp-booking-results" style="background:#fff;border:1px solid #e1f5ee;border-radius:10px;overflow:hidden;">
         <table class="ab-bookings-table" style="width:100%;border-collapse:collapse;">
           <thead>
             <tr>
@@ -224,6 +231,12 @@ class BookingsPage {
               <td>
                 <strong><?php echo esc_html($b->customer_name); ?></strong><br>
                 <span style="font-size:12px;color:#5a7068;"><?php echo esc_html($b->customer_email); ?></span>
+                <?php if ( ! empty( $b->customer_phone ) ) :
+                    $phone = preg_replace( '/[^0-9+]/', '', $b->customer_phone );
+                    if ( preg_match( '/^\+?[0-9]{5,15}$/D', $phone ) ) : ?>
+                      <br><a class="tfp-call" href="tel:<?php echo esc_attr( $phone ); ?>">☎ <?php echo esc_html( $b->customer_phone ); ?></a>
+                    <?php endif; ?>
+                <?php endif; ?>
               </td>
               <td>
                 <?php echo $b->adults + $b->children + $b->babies; ?> pax
@@ -241,8 +254,8 @@ class BookingsPage {
                   </span>
                 <?php endif; ?>
               </td>
-              <td><?php echo $this->source_badge($b->booking_source); ?></td>
-              <td style="font-size:12px;color:#5a7068;"><?php echo date('d/m/y', strtotime($b->created_at)); ?></td>
+              <td><span aria-hidden="true"><?php echo [ 'direct' => '🌐', 'manual' => '✍️', 'partner' => '🤝', 'tripadvisor' => '🦉', 'getyourguide' => '🧭' ][$b->booking_source] ?? '🎟️'; ?></span> <?php echo $this->source_badge($b->booking_source); ?></td>
+              <td style="font-size:12px;color:#5a7068;"><?php if ( $this->base_url !== '' ) echo esc_html( $this->tt( 'Reservado el ', 'Booked on ' ) ); ?><?php echo date('d/m/y', strtotime($b->created_at)); ?></td>
               <td>
                 <a href="<?php echo $this->base_url().'&action=view&id='.$b->id; ?>"
                    style="color:var(--ab-teal, #1D9E75);font-size:12px;font-weight:600;white-space:nowrap;"><?php echo esc_html( $this->tt( 'Ver →', 'View →' ) ); ?></a>

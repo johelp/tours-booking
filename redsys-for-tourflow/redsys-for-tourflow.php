@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  Redsys for TourFlow
  * Description:  Pasarela de pago Redsys (TPV Virtual, conexión por redirección) para TourFlow — plugin satélite, no toca el núcleo. Ver GUIA-PLUGINS-SATELITE-TOURFLOW.md.
- * Version:      0.1.2
+ * Version:      0.1.3
  * Author:       TourFlow
  * Text Domain:  redsys-for-tourflow
  * Requires PHP: 8.1
@@ -14,7 +14,7 @@ namespace RedsysForTourFlow;
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'RFTF_VERSION',     '0.1.2' );
+define( 'RFTF_VERSION',     '0.1.3' );
 define( 'RFTF_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 
 require_once RFTF_PLUGIN_DIR . 'includes/class-rftf-signature.php';

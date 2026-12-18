@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY, created INTEGER NOT NULL DEFAULT (unixepoch()));

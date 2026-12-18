@@ -255,3 +255,10 @@ Todos los endpoints públicos que devuelven datos de un cliente aplican throttli
 ## Estructura del código
 
 Ver la sección "Estructura de archivos" en [README.md](README.md) — se documenta una sola vez para no quedar desalineada entre los dos archivos.
+
+
+## TourFlow 5.13.22 · Turismo activo
+
+Desde /gestor puedes consultar la agenda, elegir un día del calendario, ver las plazas locales por horario y abrir las reservas de una actividad por origen y estado. En móvil, pulsa el teléfono de la ficha para llamar. Bot Connector 0.3.0 incorpora extras y consultas para grupos. La conexión directa con marketplaces sigue en pruebas locales.
+
+[Novedades y pruebas](NOVEDADES-5.13.22.md) · [Plan de desarrollo de canales, material, precios y monitores](ROADMAP.md)

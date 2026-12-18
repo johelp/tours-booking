@@ -371,3 +371,12 @@ Un solo pago confirma **todas** las reservas del carrito de una — cada ítem (
 ## 10. Diferencia clave si además arrancan con la app móvil primero
 
 Todo lo de arriba es idéntico para web headless o app nativa — es la misma API, incluido `/config`. Lo único que cambia es el punto 3.6 (SDK nativo de pago en vez de JS) y que en mobile no hace falta resolver CORS (sección 2, y solo aplica cuando arranquen con la web). Si el plan es arrancar por la app y dejar la web headless para después, no hay ningún trabajo de backend hecho hoy que sea exclusivo de una u otra.
+
+
+## Cupo por grupo y extras · núcleo 5.13.22 y Bot Connector 0.3.0
+
+- Web personalizada — GET `/wp-json/amir/v1/availability/day?tour_id=12&date=2027-06-15&party_size=4`.
+- Bot en servidor con X-TFBC-Api-Key — GET `/wp-json/tfbc/v1/availability?type=tour&id=12&date=2027-06-15&party_size=4`.
+- En cada horario consulta `fits_party`. Envía el total de adultos, niños y bebés. Por defecto es 1. Si `capacity_unit` es `group`, una unidad representa la salida privada y se verifica su tarifa para el grupo. Si es `person`, se comprueban plazas. Confirma los requisitos adicionales al cotizar y reservar.
+- Lee los extras del detalle del tour. Envía el mismo campo `"addons":[{"id":7,"qty":2}]` en POST /quote y /book del bot o /bookings/quote y la creación de reserva del núcleo. Usa los identificadores reales y una sola línea por extra. El motor calcula importes y limita cantidades. Verifica el desglose antes de confirmar. Los extras no acreditan stock físico.
+- En /gestor, el filtro PHP `tourflow_planning_channel_status` recibe un array de etiquetas, ID de tour, ID de horario y fecha local. Un satélite puede aportar estados almacenados con hora de última actualización. Por defecto se indica que no hay datos. No hacer llamadas remotas durante el renderizado.

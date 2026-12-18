@@ -46,6 +46,7 @@ class Rest {
 				'type'      => [ 'required' => true, 'type' => 'string', 'enum' => self::ITEM_TYPES ],
 				'id'        => [ 'required' => true, 'type' => 'integer' ],
 				'date'      => [ 'required' => false, 'type' => 'string', 'format' => 'date' ],
+				'party_size' => [ 'type' => 'integer', 'minimum' => 1, 'default' => 1 ],
 				'check_in'  => [ 'required' => false, 'type' => 'string', 'format' => 'date' ],
 				'check_out' => [ 'required' => false, 'type' => 'string', 'format' => 'date' ],
 			],
@@ -68,6 +69,9 @@ class Rest {
 			'callback'            => [ __CLASS__, 'post_quote' ],
 			'permission_callback' => [ Auth::class, 'permission_callback' ],
 			'args'                => [
+				'addons' => self::addon_schema(),
+				'children' => [ 'type' => 'integer', 'minimum' => 0 ],
+				'babies' => [ 'type' => 'integer', 'minimum' => 0 ],
 				'tour_id' => [ 'required' => true, 'type' => 'integer', 'minimum' => 1 ],
 				'date'    => [ 'required' => true, 'type' => 'string', 'format' => 'date' ],
 				'adults'  => [ 'required' => true, 'type' => 'integer', 'minimum' => 1, 'maximum' => 20 ],
@@ -79,6 +83,9 @@ class Rest {
 			'callback'            => [ __CLASS__, 'post_book' ],
 			'permission_callback' => [ Auth::class, 'permission_callback' ],
 			'args'                => [
+				'addons' => self::addon_schema(),
+				'children' => [ 'type' => 'integer', 'minimum' => 0 ],
+				'babies' => [ 'type' => 'integer', 'minimum' => 0 ],
 				'tour_id'         => [ 'required' => true, 'type' => 'integer', 'minimum' => 1 ],
 				'date'            => [ 'required' => true, 'type' => 'string', 'format' => 'date' ],
 				'adults'          => [ 'required' => true, 'type' => 'integer', 'minimum' => 1, 'maximum' => 20 ],
@@ -100,8 +107,24 @@ class Rest {
 	}
 
 	/** Parámetros de reserva/cotización sanitizados — whitelist explícita, nada del body pasa sin tocar. */
+	private static function addon_schema(): array {
+		$positive = [ 'type' => 'integer', 'minimum' => 1 ];
+		return [
+			'type' => 'array',
+			'items' => [
+				'type' => 'object',
+				'required' => [ 'id', 'qty' ],
+				'properties' => [ 'id' => $positive, 'qty' => $positive ],
+				'additionalProperties' => false,
+			],
+		];
+	}
+
 	private static function clean_params( \WP_REST_Request $r ): array {
-		$out = [];
+		$out = [ 'addons' => [] ];
+		foreach ( (array) $r->get_param( 'addons' ) as $item ) {
+			$out['addons'][] = [ 'id' => (int) $item['id'], 'qty' => (int) $item['qty'] ];
+		}
 		foreach ( [ 'tour_id', 'schedule_id', 'adults', 'children', 'babies' ] as $k ) {
 			if ( $r->get_param( $k ) !== null ) {
 				$out[ $k ] = (int) $r->get_param( $k );
@@ -170,6 +193,7 @@ class Rest {
 
 		$result = Catalog::availability( $type, $id, [
 			'date'      => sanitize_text_field( (string) $request->get_param( 'date' ) ),
+			'party_size' => (int) $request->get_param( 'party_size' ),
 			'check_in'  => sanitize_text_field( (string) $request->get_param( 'check_in' ) ),
 			'check_out' => sanitize_text_field( (string) $request->get_param( 'check_out' ) ),
 		] );

@@ -19,3 +19,14 @@ assert.equal(calls,0);
 await call('list_catalog',{lang:'es'});
 assert.equal(calls,1);
 console.log('OK MCP');
+const addons = [{id:12,qty:2}];
+global.fetch = async (url, init) => {
+  if (init.method === 'POST') assert.deepEqual(JSON.parse(init.body).addons, addons);
+  else assert.equal(url.searchParams.get('party_size'),'4');
+  calls++;
+  return Response.json({});
+};
+await call('quote_tour',{addons});
+await call('create_pending_booking',{addons,terms_accepted:true,policy_accepted:true});
+await call('check_availability',{party_size:4});
+assert.equal(calls,4);

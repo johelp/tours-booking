@@ -200,7 +200,7 @@ class ManagerPanel {
 			case 'tours':
 				self::render_shell(
 					self::tt( 'Tours', 'Tours' ),
-					self::nav( 'tours' ) . self::capture( function () {
+					self::nav( 'tours' ) . self::section( function () {
 						ToursSection::render( self::url( 'tours' ), self::lang() );
 					} ),
 					true,
@@ -211,7 +211,7 @@ class ManagerPanel {
 			case 'habitaciones':
 				self::render_shell(
 					self::tt( 'Habitaciones', 'Rooms' ),
-					self::nav( 'habitaciones' ) . self::capture( function () {
+					self::nav( 'habitaciones' ) . self::section( function () {
 						RoomsSection::render( self::url( 'habitaciones' ), self::lang() );
 					} ),
 					true,
@@ -222,7 +222,7 @@ class ManagerPanel {
 			case 'disponibilidad-habitaciones':
 				self::render_shell(
 					self::tt( 'Disponibilidad de habitaciones', 'Room availability' ),
-					self::nav( 'disponibilidad-habitaciones' ) . self::capture( function () {
+					self::nav( 'disponibilidad-habitaciones' ) . self::section( function () {
 						if ( AMIR_EDITION !== 'pro_max' ) {
 							wp_die( esc_html( self::tt( 'Esta sección no está disponible en tu edición de TourFlow.', 'This section is not available in your TourFlow edition.' ) ) );
 						}
@@ -237,7 +237,7 @@ class ManagerPanel {
 			case 'reservas':
 				self::render_shell(
 					self::tt( 'Reservas', 'Bookings' ),
-					self::nav( 'reservas' ) . self::capture( function () {
+					self::nav( 'reservas' ) . self::section( function () {
 						$p = new \AmirBooking\Admin\BookingsPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'reservas' ) );
@@ -248,7 +248,7 @@ class ManagerPanel {
 			case 'calendario':
 				self::render_shell(
 					self::tt( 'Calendario', 'Calendar' ),
-					self::nav( 'calendario' ) . self::capture( function () {
+					self::nav( 'calendario' ) . self::section( function () {
 						$p = new \AmirBooking\Admin\CalendarPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'calendario' ), self::url( 'reservas' ) );
@@ -274,7 +274,7 @@ class ManagerPanel {
 			case 'disponibilidad':
 				self::render_shell(
 					self::tt( 'Disponibilidad', 'Availability' ),
-					self::nav( 'disponibilidad' ) . self::capture( function () {
+					self::nav( 'disponibilidad' ) . self::section( function () {
 						$p = new \AmirBooking\Admin\AvailabilityPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'disponibilidad' ) );
@@ -285,7 +285,7 @@ class ManagerPanel {
 			case 'partners':
 				self::render_shell(
 					self::tt( 'Partners', 'Partners' ),
-					self::nav( 'partners' ) . self::capture( function () {
+					self::nav( 'partners' ) . self::section( function () {
 						$p = new \AmirBooking\Admin\PartnersPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'partners' ), self::url( 'reservas' ) );
@@ -296,7 +296,7 @@ class ManagerPanel {
 			case 'liquidacion-partners':
 				self::render_shell(
 					self::tt( 'Liquidación de partners', 'Partner payouts' ),
-					self::nav( 'liquidacion-partners' ) . self::capture( function () {
+					self::nav( 'liquidacion-partners' ) . self::section( function () {
 						$p = new \AmirBooking\Admin\PartnerPayoutsPage();
 						$p->set_lang( self::lang() );
 						$p->render();
@@ -364,7 +364,7 @@ class ManagerPanel {
 		$dashboard->set_bookings_base_url( self::url( 'reservas' ) );
 
 		$today    = current_time( 'Y-m-d' );
-		$tomorrow = date( 'Y-m-d', strtotime( '+1 day' ) );
+		$tomorrow = current_datetime()->modify( '+1 day' )->format( 'Y-m-d' );
 
 		$today_data    = $dashboard->get_day_summary( $today );
 		$tomorrow_data = $dashboard->get_day_summary( $tomorrow );
@@ -394,18 +394,19 @@ class ManagerPanel {
 		// cliente al pedir "óptimo, práctico" para la operación diaria — la
 		// acción más común (cargar algo nuevo) queda a un clic desde la
 		// pantalla de entrada del panel, no a 2-3 navegaciones.
-		$quick_actions = '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'reservas' ) ) ) . '"><span class="tfp-quick-icon">📋</span>' . esc_html( self::tt( 'Nueva reserva', 'New booking' ) ) . '</a>'
+		$quick_actions = '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'reservas' ) ) ) . '"><span aria-hidden="true" class="tfp-quick-icon">＋</span>' . esc_html( self::tt( 'Nueva reserva', 'New booking' ) ) . '</a>'
 			. '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'tours' ) ) ) . '"><span class="tfp-quick-icon">🏄</span>' . esc_html( self::tt( 'Nuevo tour', 'New tour' ) ) . '</a>'
 			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'modo-campo' ) ) . '"><span class="tfp-quick-icon">📱</span>' . esc_html( self::tt( 'Escanear voucher', 'Scan voucher' ) ) . '</a>'
-			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'partners' ) ) . '"><span class="tfp-quick-icon">🤝</span>' . esc_html( self::tt( 'Nuevo partner', 'New partner' ) ) . '</a>';
+			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'partners' ) ) . '"><span class="tfp-quick-icon">🤝</span>' . esc_html( self::tt( 'Partners', 'Partners' ) ) . '</a>';
 
 		self::render_shell(
-			self::tt( 'Dashboard', 'Dashboard' ),
+			self::tt( 'Inicio', 'Dashboard' ),
 			self::nav( 'dashboard' ) . '
-			<main class="tfp-main">
+			<main class="tfp-main tfp-home">
 				<div class="tfp-title-row">
-					<h1>' . esc_html( self::tt( 'Dashboard', 'Dashboard' ) ) . '</h1>
-					<span class="tfp-version">TourFlow v' . esc_html( AMIR_VERSION ) . '</span>
+					<div><span class="tfp-eyebrow">TourFlow · ' . esc_html( wp_date( 'd/m/Y' ) ) . '</span>
+					<h1>' . esc_html( self::tt( 'Agenda de actividades', 'Activity schedule' ) ) . '</h1></div>
+					<a class="tfp-calendar" href="' . esc_url( self::url( 'calendario' ) ) . '">' . esc_html( self::tt( 'Calendario', 'Calendar' ) ) . ' →</a>
 				</div>
 
 				<div class="tfp-quick-actions">' . $quick_actions . '</div>
@@ -417,21 +418,21 @@ class ManagerPanel {
 					<div class="tfp-stat"><span>' . esc_html( self::tt( 'Personas mañana', 'People tomorrow' ) ) . '</span><strong>' . esc_html( $tomorrow_data['total_pax'] ) . '</strong></div>
 				</div>
 
-				' . $google_card . '
 
 				<style>' . $day_list_css . '</style>
 
 				<div class="tfp-card">
-					<h2>' . esc_html( self::tt( 'Hoy', 'Today' ) ) . '</h2>
+					<h2>' . esc_html( self::tt( 'Hoy', 'Today' ) ) . '<a href="' . esc_url( self::url( 'reservas', [ 'date_from' => $today, 'date_until' => $today ] ) ) . '">' . esc_html( self::tt( 'Ver reservas', 'View bookings' ) ) . ' →</a></h2>
 					' . self::capture( function () use ( $dashboard, $today_data ) { $dashboard->render_day_tours( $today_data['tours'] ); } ) . '
 					' . ( $rooms_enabled ? self::capture( function () use ( $dashboard, $today_rooms ) { $dashboard->render_day_rooms( $today_rooms ); } ) : '' ) . '
 				</div>
 
 				<div class="tfp-card">
-					<h2>' . esc_html( self::tt( 'Mañana', 'Tomorrow' ) ) . '</h2>
+					<h2>' . esc_html( self::tt( 'Mañana', 'Tomorrow' ) ) . '<a href="' . esc_url( self::url( 'reservas', [ 'date_from' => $tomorrow, 'date_until' => $tomorrow ] ) ) . '">' . esc_html( self::tt( 'Ver reservas', 'View bookings' ) ) . ' →</a></h2>
 					' . self::capture( function () use ( $dashboard, $tomorrow_data ) { $dashboard->render_day_tours( $tomorrow_data['tours'] ); } ) . '
 					' . ( $rooms_enabled ? self::capture( function () use ( $dashboard, $tomorrow_rooms ) { $dashboard->render_day_rooms( $tomorrow_rooms ); } ) : '' ) . '
 				</div>
+				' . $google_card . '
 			</main>'
 		);
 	}
@@ -531,7 +532,7 @@ if ( $with_media ) {
 		}
 
 		$items = [
-			'dashboard'   => [ '🏠', self::tt( 'Dashboard', 'Dashboard' ) ],
+			'dashboard'   => [ '🏠', self::tt( 'Inicio', 'Dashboard' ) ],
 			'tours'       => [ '🏄', self::tt( 'Tours', 'Tours' ) ],
 		];
 		// Habitaciones — Pro Max únicamente, el CPT flow_room ni se registra
@@ -555,7 +556,7 @@ if ( $with_media ) {
 		}
 
 		$company     = esc_html( get_option( 'amir_company_name', 'TourFlow' ) );
-		$active_label = isset( $items[ $active ] ) ? $items[ $active ][1] : self::tt( 'Dashboard', 'Dashboard' );
+		$active_label = isset( $items[ $active ] ) ? $items[ $active ][1] : self::tt( 'Inicio', 'Dashboard' );
 
 		// Checkbox oculto + <label for> = drawer mobile sin una línea de JS
 		// (mismo truco que el resto del panel usa para no depender de
@@ -565,7 +566,7 @@ if ( $with_media ) {
 		// v5.11.1 — usable pero no se sentía a la altura de un panel de
 		// gestión real (pedido explícito del cliente, 2026-09-12: "100%
 		// adaptable a móviles").
-		return '<input type="checkbox" id="tfp-nav-toggle" class="tfp-nav-toggle" hidden>
+		return '<input type="checkbox" id="tfp-nav-toggle" class="tfp-nav-toggle" aria-label="' . esc_attr( self::tt( 'Menú', 'Menu' ) ) . '">
 		<header class="tfp-topbar">
 			<label for="tfp-nav-toggle" class="tfp-hamburger" aria-label="' . esc_attr( self::tt( 'Abrir menú', 'Open menu' ) ) . '"><span></span><span></span><span></span></label>
 			<span class="tfp-topbar-title">' . esc_html( $active_label ) . '</span>
@@ -599,6 +600,10 @@ if ( $with_media ) {
 	}
 
 	/** Ejecuta $callback capturando su salida — usado para insertar el HTML `echo`-eado de clases admin reusadas dentro de nuestro propio layout. */
+	private static function section( callable $callback ): string {
+		return '<main class="tfp-main">' . self::capture( $callback ) . '</main>';
+	}
+
 	private static function capture( callable $callback ): string {
 		ob_start();
 		$callback();

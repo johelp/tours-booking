@@ -33,3 +33,10 @@ Este manual está escrito para vos, el operador — el dueño o el staff que usa
 ### Cómo leer este manual
 
 Cada capítulo es independiente — podés ir directo al tema que necesitás resolver hoy. Si es tu primera vez con TourFlow, seguí el orden: **Primeros pasos → Cargar un tour → Precios y horarios** te dejan con tu primer tour publicado y reservable.
+
+
+## TourFlow 5.13.22 · Turismo activo
+
+Desde /gestor puedes consultar la agenda, elegir un día del calendario, ver las plazas locales por horario y abrir las reservas de una actividad por origen y estado. En móvil, pulsa el teléfono de la ficha para llamar. Bot Connector 0.3.0 incorpora extras y consultas para grupos. La conexión directa con marketplaces sigue en pruebas locales.
+
+[Novedades y pruebas](NOVEDADES-5.13.22.md) · [Plan de desarrollo de canales, material, precios y monitores](ROADMAP.md)
