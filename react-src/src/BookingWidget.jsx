@@ -356,7 +356,7 @@ function StepDate({ tour, form, patchForm, t, goNext, availability, setAvailabil
   const selectDate = ( dateStr ) => {
     const info = availability[ dateStr ];
     if ( ! info?.available ) return;
-    patchForm({ date: dateStr, scheduleId: null, scheduleLabel: '', scheduleTime: '' });
+    patchForm({ date: dateStr, equipment: {}, scheduleId: null, scheduleLabel: '', scheduleTime: '' });
 
     // Fetch schedules for this date, then advance
     API.getDaySchedules( tour.id, dateStr )
@@ -501,7 +501,7 @@ function StepSchedule({ form, patchForm, t, goNext, goBack, schedules }) {
               className={`ab-schedule-btn${isSel ? ' selected' : ''}`}
               disabled={!available}
               onClick={() => {
-                patchForm({ scheduleId: s.id, scheduleLabel: s.label, scheduleTime: s.time_start });
+                patchForm({ equipment: {}, scheduleId: s.id, scheduleLabel: s.label, scheduleTime: s.time_start });
                 goNext();
               }}
             >
@@ -622,7 +622,7 @@ function RequestDateBanner({ tour, form, lang, t }) {
   );
 }
 
-function StepPeople({ tour, form, patchForm, lang, t, goNext, goBack, quote, quoteError }) {
+function StepPeople({ tour, schedules, form, patchForm, lang, t, goNext, goBack, quote, quoteError }) {
   const isGroup     = tour.price_model === 'group';
   const prices      = tour.prices ?? [];
   const maxCapacity = tour.max_capacity || 99;
@@ -660,7 +660,27 @@ function StepPeople({ tour, form, patchForm, lang, t, goNext, goBack, quote, quo
   // calculaba un total local de respaldo que también daba $0, sin ningún
   // aviso, y el pago fallaba (o peor, "confirmaba" algo sin cobrar nada).
   // Ahora un error de cotización bloquea seguir, con el mensaje real visible.
-  const canContinue = ( isGroup ? total >= 1 : form.adults >= 1 ) && ! belowMinPax && ! quoteError;
+  const selectedSlot = resolveScheduleId(form, schedules, tour.schedules);
+  const variants = schedules?.find(s => Number(s.id) === Number(selectedSlot))?.equipment ?? [];
+  const units = variants.reduce((n,v) => n + (form.equipment?.[v.id] || 0), 0);
+  const seats = variants.reduce((n,v) => n + (form.equipment?.[v.id] || 0)*v.seats, 0);
+  const validEquipment = !variants.length || (seats >= total && units <= total);
+  const equipmentPicker = variants.length > 0 && (
+    <fieldset style={{minWidth:0,padding:12,border:'1px solid #bad6ce',borderRadius:12,margin:'12px 0'}}>
+      <legend>{lang==='en'?'Choose equipment':'Elige el material'}</legend>
+      {variants.map(v => (
+        <label key={v.id} style={{display:'flex',gap:12,alignItems:'center',justifyContent:'space-between',margin:'10px 0'}}>
+          <span>{v.name}<br/><small>{v.seats} {lang==='en'?(v.seats===1?'seat per unit':'seats per unit'):(v.seats===1?'plaza por unidad':'plazas por unidad')} · {v.free} {lang==='en'?'available':(v.free===1?'disponible':'disponibles')}</small></span>
+          <input type="number" inputMode="numeric" min="0" max={v.free} disabled={!v.free}
+            style={{width:76,minHeight:44,fontSize:16,border:'1px solid #89b7aa',borderRadius:10,textAlign:'center',color:'#164137'}} value={form.equipment?.[v.id] ?? ''}
+            placeholder="0" onChange={e=>patchForm({equipment:{...form.equipment,[v.id]:Math.min(v.free,Math.max(0,Math.floor(Number(e.target.value))))}})}/>
+        </label>
+      ))}
+      <output style={{display:'block',padding:10,borderRadius:8,background:validEquipment?'#e4f6ed':'#fff4dd',color:validEquipment?'#095c48':'#73470e'}} aria-live="polite">{seats} {lang==='en'?(seats===1?'seat for':'seats for'):(seats===1?'plaza para':'plazas para')} {total} {lang==='en'?(total===1?'person':'people'):(total===1?'persona':'personas')}
+        {units>total && (lang==='en'?' · Reduce units':' · Reduce las unidades')}</output>
+    </fieldset>
+  );
+  const canContinue = validEquipment && ( isGroup ? total >= 1 : form.adults >= 1 ) && ! belowMinPax && ! quoteError;
 
   if ( isGroup ) {
     // Group model: single counter 1–4
@@ -702,6 +722,7 @@ function StepPeople({ tour, form, patchForm, lang, t, goNext, goBack, quote, quo
         {belowMinPax && <p className="ab-age-notice">👥 {t('min_pax_notice', { n: minPax })}</p>}
         {quoteError && <div className="ab-error-banner">⚠ {quoteError}</div>}
 
+        {equipmentPicker}
         <RequestDateBanner tour={tour} form={form} lang={lang} t={t} />
 
         <NavRow t={t} goBack={goBack} onNext={goNext} disabled={!canContinue} />
@@ -773,7 +794,8 @@ function StepPeople({ tour, form, patchForm, lang, t, goNext, goBack, quote, quo
 
       {quoteError && <div className="ab-error-banner">⚠ {quoteError}</div>}
 
-      <RequestDateBanner tour={tour} form={form} lang={lang} t={t} />
+      {equipmentPicker}
+        <RequestDateBanner tour={tour} form={form} lang={lang} t={t} />
 
       <NavRow t={t} goBack={goBack} onNext={goNext} disabled={!canContinue} />
     </div>
@@ -1024,6 +1046,7 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
         lang:             form.lang ?? lang,
         partner_token:    partnerToken,
         special_requests: form.specialRequests,
+        equipment: form.equipment ?? {},
         participant_names: form.participantNames ?? [],
         coupon_code:      form.couponCode ?? '',
         policy_accepted:  form.policyAccepted,
@@ -1143,6 +1166,13 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
             <span className="ab-summary-row-label">{t('people_label')}</span>
             <span className="ab-summary-row-value">{paxSummary}</span>
           </div>
+          {schedules?.find(s => Number(s.id) === Number(resolveScheduleId(form,schedules,tour.schedules)))
+            ?.equipment?.filter(v=>form.equipment?.[v.id]>0).map(v=>(
+              <div key={v.id} className="ab-summary-row">
+                <span className="ab-summary-row-label">{v.name}</span>
+                <span className="ab-summary-row-value">× {form.equipment[v.id]}</span>
+              </div>
+            ))}
           {tour.custom_quote && form.specialRequests && (
             <div className="ab-summary-row">
               <span className="ab-summary-row-label">{t('special_req_custom')}</span>

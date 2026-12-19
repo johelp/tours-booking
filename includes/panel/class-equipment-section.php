@@ -40,6 +40,7 @@ final class EquipmentSection {
             }
             $id = $id ?: wp_generate_uuid4();
             $items[$id] = [
+                'id'=>$id, 'variant'=>($p['variant'] ?? '')==='yes',
                 'name'=>$name, 'provider'=>sanitize_text_field($p['provider'] ?? ''),
                 'photo'=>esc_url_raw($p['photo'] ?? '', ['https']),
                 'stock'=>(int)$p['stock'], 'seats'=>(int)$p['seats'], 'buffer'=>(int)$p['buffer'],

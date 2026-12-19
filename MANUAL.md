@@ -50,6 +50,6 @@ Con el laboratorio activo, abre **/gestor → Canales** para vincular productos 
 
 En **/gestor → Monitor de canales** puedes revisar incidencias y comparar el cupo local con una cifra introducida manualmente. El [protocolo de validación](tourflow-connect/SANDBOX.md) explica cómo preparar WordPress y qué verificar con el proveedor.
 
-## TourFlow 5.13.25 · Material y planificación
+## TourFlow 5.13.26 · Material y planificación
 
-En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. La selección de variantes dentro de una misma reserva sigue pendiente.
+En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. Puedes combinar equipos en una misma reserva en el widget individual y en el formulario manual de Reservas. El planning filtra salidas por actividad, hora de inicio, origen y estado del material. Las alertas distinguen entre ocupación completa, faltantes y horarios o vigencia por revisar.

@@ -332,6 +332,12 @@ class BookingsPage {
           <?php echo $this->status_badge($b->status); ?>
         </h1>
 
+        <?php if (!empty($b->equipment_selection)):
+            $catalog = \AmirBooking\Core\Equipment::catalog();
+            foreach ((array)json_decode($b->equipment_selection,true) as $key=>$units):
+                if (!$units) continue; ?>
+                <p><strong><?php echo esc_html(($catalog[$key]['name'] ?? $key).' × '.$units); ?></strong></p>
+            <?php endforeach; endif; ?>
         <?php if ($message) echo '<div class="notice notice-success is-dismissible"><p>'.$message.'</p></div>'; ?>
 
         <div style="display:grid;grid-template-columns:1fr 340px;gap:20px;">
@@ -1507,6 +1513,7 @@ class BookingsPage {
             </div>
           </div>
 
+          <?php require __DIR__.'/equipment-picker.php'; ?>
           <!-- ── Pasajeros ── -->
           <div style="background:#fff;border:1px solid #e1f5ee;border-radius:10px;padding:20px 24px;margin-bottom:16px;">
             <h3 style="margin:0 0 14px;color:var(--ab-teal, #1D9E75);"><?php echo esc_html( $this->tt( 'Pasajeros', 'Passengers' ) ); ?></h3>

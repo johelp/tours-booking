@@ -198,7 +198,8 @@ class BookingManager {
         // ── Transacción con bloqueo para prevenir overbooking concurrente ──────
         $wpdb->query( 'START TRANSACTION' );
 
-        if ($pax > Equipment::limit((int)$data['tour_id'], $data['date'], (int)$data['schedule_id'], true)) {
+        if ($pax > Equipment::limit((int)$data['tour_id'], $data['date'], (int)$data['schedule_id'], true, 0,
+            $pax, $data['equipment'] ?? [], $allocation)) {
             $wpdb->query('ROLLBACK');
             return BookingResult::error('Material insuficiente para esta salida.');
         }
@@ -335,6 +336,10 @@ class BookingManager {
             $insert_formats[] = '%s';
         }
 
+        if ($allocation) {
+            $insert_data['equipment_selection'] = wp_json_encode($allocation);
+            $insert_formats[] = '%s';
+        }
         $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
 
         if ( ! $inserted ) {
@@ -763,7 +768,10 @@ class BookingManager {
 
         // Bloquear fila y verificar capacidad dentro de una transacción
         $wpdb->query( 'START TRANSACTION' );
-        if ($pax > Equipment::limit($tour_id, $date, $schedule_id, true)) {
+        $selection = $data['equipment'] ?? [];
+        if (is_array($selection)) $selection = array_filter($selection, static fn($v)=>!in_array($v,['0',0,''],true));
+        if ($pax > Equipment::limit($tour_id, $date, $schedule_id, true, 0, $pax,
+            $selection, $allocation)) {
             $wpdb->query('ROLLBACK');
             return BookingResult::error('Material insuficiente para esta salida.');
         }
@@ -808,6 +816,7 @@ class BookingManager {
                 'schedule_id'       => $schedule_id,
                 'partner_id'        => $partner_id,
                 'tour_date'         => $date,
+                'equipment_selection'=> $allocation ? wp_json_encode($allocation) : null,
                 'status'            => $awaiting_payment ? 'awaiting_payment' : 'confirmed',
                 // Selector de plataforma agregado 2026-08-04 — antes quedaba
                 // hardcodeado a 'manual' sin importar lo que el admin eligiera
@@ -830,7 +839,7 @@ class BookingManager {
                 'custom_email_note' => sanitize_textarea_field( $data['custom_email_note'] ?? '' ),
                 'confirmed_at'      => $awaiting_payment ? null : $now,
             ),
-            array( '%s','%s','%d','%d','%d','%s','%s','%s','%s','%s','%s','%s','%d','%d','%d','%f','%s','%s','%s','%s' )
+            array( '%s','%s','%d','%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d','%d','%f','%s','%s','%s','%s' )
         );
 
         if ( ! $inserted ) {
@@ -1102,7 +1111,9 @@ class BookingManager {
         $linked = ($booking->item_type ?? 'tour') === 'tour' && Equipment::linked((int)$booking->tour_id);
         if ($linked) $wpdb->query('START TRANSACTION');
         if (($linked && ($booking->adults + $booking->children + $booking->babies) >
-             Equipment::limit((int)$booking->tour_id, $booking->tour_date, (int)$booking->schedule_id, true))
+             Equipment::limit((int)$booking->tour_id, $booking->tour_date, (int)$booking->schedule_id, true, 0,
+                 (int)$booking->adults+(int)$booking->children+(int)$booking->babies,
+                 json_decode($booking->equipment_selection ?? '[]', true)))
              || ! $this->slot_still_free_for( $booking ) ) {
             if ($linked) $wpdb->query('ROLLBACK');
             $this->refund_late_payment( $booking, $charge_id );
@@ -1669,7 +1680,8 @@ class BookingManager {
         $linked = Equipment::linked((int)$booking->tour_id);
         if ($linked) {
             $wpdb->query('START TRANSACTION');
-            if ($pax > Equipment::limit((int)$booking->tour_id, $new_date, $new_schedule_id, true, $booking_id)) {
+            if ($pax > Equipment::limit((int)$booking->tour_id, $new_date, $new_schedule_id, true, $booking_id,
+                $pax, json_decode($booking->equipment_selection ?? '[]',true))) {
                 $wpdb->query('ROLLBACK');
                 return BookingResult::error('Material insuficiente para el cambio.');
             }

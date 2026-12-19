@@ -12,12 +12,13 @@ $wpdb->query("INSERT INTO {$table} VALUES ('date_request'),('wishlist'),('tripad
 add_filter('pre_option_amir_db_version',static fn()=>'1.45.0');
 $updated=false;
 add_filter('pre_update_option_amir_db_version',static function($new,$old)use(&$updated){
-    $updated=$new==='1.46.0';
+    $updated=$new===AMIR_DB_VERSION;
     return $old;
 },10,2);
 \AmirBooking\Core\Installer::maybe_update();
-$wpdb->query("INSERT INTO {$table} VALUES ('viator')");
+$wpdb->query("INSERT INTO {$table} (booking_source) VALUES ('viator')");
 $rows=$wpdb->get_col("SELECT booking_source FROM {$table}");
+if (!in_array('equipment_selection',$wpdb->get_col("DESCRIBE {$table}"),true)) throw new Exception('Equipment migration failed');
 $wpdb->prefix=$original;
 if (!$updated || $rows!==['date_request','wishlist','tripadvisor','viator']) throw new Exception('Source migration failed');
 echo "OK upgrade\n";

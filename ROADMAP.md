@@ -1,6 +1,6 @@
 # Roadmap de TourFlow para turismo activo
 
-Punto de partida verificable en esta entrega — TourFlow 5.13.25. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
+Punto de partida verificable en esta entrega — TourFlow 5.13.26. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
 
 ## 1. Integraciones directas · en curso
 
@@ -16,13 +16,15 @@ El [protocolo de validación](tourflow-connect/SANDBOX.md) distingue la comparac
 
 ## 2. Inventario compartido de material
 
-Disponible en 5.13.25 el [inventario por demanda](MATERIAL.md) con lotes compartidos, foto por URL, vigencia de proveedor, preparación y mantenimiento. Connect 0.7.1 impide usar estos lotes en las pruebas externas.
+Disponible desde 5.13.25 el [inventario por demanda](MATERIAL.md) con lotes compartidos, foto por URL, vigencia de proveedor, preparación y mantenimiento. Connect 0.7.1 impide usar estos lotes en las pruebas externas.
 
-- Añadir variantes dentro de una reserva, lotes alternativos, trazabilidad por unidad, recogida y devolución. Combinar bloqueos fijos por salida con demanda sin descontar dos veces. Validar cambios de horario y flujos de pago externos.
+5.13.26 permite elegir unidades de varios lotes alternativos en el widget individual, el alta manual y la API de reservas. Los equipos obligatorios siguen limitando el grupo.
+
+- Siguiente etapa de material. Entrega y devolución por reserva, incidencias y trazabilidad por unidad. Combinar bloqueos fijos por salida con demanda sin descontar dos veces. Validar cambios de horario y flujos de pago externos.
 
 ## 3. Planning centralizado y sincronización
 
-El calendario ya aplica el límite por material y enlaza con su agenda diaria filtrada por actividad. Unificar reservas, cupos, material, bloqueos y alertas en una agenda táctil. Permitir filtrar por sede, horario, actividad, canal e incidencias. Mantener el estado de sincronización separado del origen de la reserva.
+El calendario ya aplica el límite por material y enlaza con su agenda diaria filtrada por actividad. 5.13.26 muestra las unidades restantes por lote y permite filtrar por actividad, tramo de inicio, origen y alertas de stock. Pendientes el filtro por sede y la sincronización oficial. Mantener el estado de sincronización separado del origen de la reserva.
 
 ## 4. Matrices de precios
 

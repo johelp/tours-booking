@@ -148,6 +148,7 @@ class BookingController {
         $manager = new \AmirBooking\Core\BookingManager();
 
         $result = $manager->create_pending( [
+            'equipment' => $request->get_param('equipment') ?? [],
             'tour_id'          => $request->get_param( 'tour_id' ),
             'schedule_id'      => $request->get_param( 'schedule_id' ),
             'date'             => $request->get_param( 'date' ),
@@ -1133,6 +1134,7 @@ class BookingController {
 
     private function create_args(): array {
         return [
+            'equipment' => ['required'=>false,'type'=>'object','description'=>'Unidades por identificador de material opcional.'],
             'tour_id'          => [ 'required' => true,  'type' => 'integer', 'minimum' => 1 ],
             'schedule_id'      => [ 'required' => false, 'type' => 'integer', 'minimum' => 0 ],
             'date'             => [ 'required' => true,  'type' => 'string',  'format' => 'date' ],

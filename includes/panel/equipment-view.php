@@ -89,6 +89,8 @@ foreach ($rows as $key=>$r):
 $type = match($k){'stock','seats','buffer'=>'number','photo'=>'url','from','until'=>'date',default=>'text'}; ?>
 <label><?php echo esc_html($name); ?><input name="<?php echo $k; ?>" type="<?php echo $type; ?>" value="<?php echo esc_attr($item[$k]); ?>" <?php if ($type==='number'): ?>required min="<?php echo (int)($k==='seats'); ?>" max="<?php echo ['buffer'=>720,'seats'=>100,'stock'=>9999][$k]; ?>"<?php elseif ($k==='name'): ?>required<?php endif; ?>></label>
 <?php endforeach; ?></div>
+<div class="links"><label><input type="checkbox" name="variant" value="yes" <?php checked(!empty($item['variant'])); ?>>Opción a elegir en la reserva</label></div>
+<p>Marca solo alternativas entre sí, como kayak individual y doble. Su nombre y cupo se mostrarán al cliente. Deja sin marcar los equipos obligatorios. Solo hay un conjunto de alternativas por actividad.</p>
 <strong>Actividades que comparten estas unidades</strong>
 <p>Se redondea hacia arriba por reserva. Los cambios recalculan también reservas existentes. Usa horarios con inicio y fin.</p>
 <div class="links">

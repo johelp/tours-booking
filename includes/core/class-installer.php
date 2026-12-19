@@ -413,6 +413,7 @@ class Installer {
             pdf_voucher_path         VARCHAR(500) DEFAULT '',
             special_requests         TEXT,
             participant_names        TEXT,
+            equipment_selection      TEXT NULL,
             internal_notes           TEXT,
             custom_email_note        TEXT,
             review_email_sent_at     DATETIME,
@@ -981,14 +982,15 @@ class Installer {
             return;
         }
 
-        // A 1.45 installation only needs the additive source change.
-        if ( $installed === '1.45.0' ) {
-            if ( self::ensure_viator_source() ) {
-                update_option( 'amir_db_version', '1.46.0' );
-            }
+        // Additive upgrade. Existing bookings keep their previous per-party rule.
+        if (in_array($installed,['1.45.0','1.46.0'],true)) {
+            if ($installed==='1.45.0' && !self::ensure_viator_source()) return;
+            $table = $wpdb->prefix.'amir_bookings';
+            if (!in_array('equipment_selection',$wpdb->get_col("DESCRIBE {$table}"),true)
+                && false === $wpdb->query("ALTER TABLE {$table} ADD COLUMN equipment_selection TEXT NULL")) return;
+            update_option('amir_db_version', AMIR_DB_VERSION);
             return;
         }
-
         // 1.1.0: custom_email_note column + booking_source manual
         $cols = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
         if ( ! in_array( 'custom_email_note', $cols, true ) ) {

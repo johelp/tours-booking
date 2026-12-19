@@ -1,6 +1,7 @@
 <?php
 // CLI fixture. Renders the real calendar template with simulated WordPress and inventory.
 namespace AmirBooking\Core {
+    class Equipment { public static function catalog(){return [];} }
     class AvailabilityEngine {
         public function capacity_unit($id) { return $id === 2 ? 'group' : 'person'; }
         public function check($id, $date, $slot) {

@@ -394,8 +394,20 @@ En **/gestor → Monitor de canales** puedes revisar incidencias y comparar el c
 
 Solo en `availability` se admite `observed_remaining` opcional, entero de 0 a 65535 o 0/1 para salida privada. La respuesta incluye `remaining` (null sin límite), `capacity_unit` (person o group) y `comparison` (match, mismatch o unknown). `available` indica si cabe el grupo solicitado. La observación no modifica el inventario.
 
-## TourFlow 5.13.25 · Material y planificación
+## TourFlow 5.13.26 · Material y planificación
 
-En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. La selección de variantes dentro de una misma reserva sigue pendiente.
+En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. Puedes combinar equipos en una misma reserva en el widget individual y en el formulario manual de Reservas. El planning filtra salidas por actividad, hora de inicio, origen y estado del material. Las alertas distinguen entre ocupación completa, faltantes y horarios o vigencia por revisar.
 
 En `GET /wp-json/amir/v1/availability/day` y `/availability/schedules` envía tour_id, date y party_size. Comprueba fits_party. En salidas privadas slots_remaining cuenta salidas y en las demás cuenta personas. No se exponen proveedores ni reservas en estas respuestas. Para actividades con equipos se omite la caché mensual de cinco minutos.
+
+### Selección de material
+
+En el día y en los horarios, cada salida incluye un array `equipment` con las alternativas públicas. Cada entrada devuelve `id`, `name`, `seats` (personas por unidad) y `free` (unidades libres). El cupo puede ser menor por otros límites. No publiques los nombres internos de proveedores en la etiqueta de una alternativa.
+
+En `POST /wp-json/amir/v1/bookings` añade el campo del siguiente ejemplo al cuerpo habitual y sustituye los identificadores por los recibidos para esa salida.
+
+```json
+{"equipment":{"id-del-doble":2,"id-del-individual":1}}
+```
+
+Para cinco personas, la combinación suma cinco plazas y tres unidades. El servidor comprueba de nuevo las cantidades dentro de la transacción. Si faltan plazas, sobran unidades respecto al número de participantes o se pide una opción desconocida, la creación ordinaria se rechaza. Si omites el campo o envías un objeto vacío, la asignación automática prioriza los equipos de más plazas. La cotización sigue usando las tarifas de la actividad. La selección de material no crea cargos extra.

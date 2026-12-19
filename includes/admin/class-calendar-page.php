@@ -206,30 +206,35 @@ class CalendarPage {
         return $this->month_url( (int) substr( $date, 0, 4 ), (int) substr( $date, 5, 2 ), $date ) . '#tf-planning';
     }
 
+    private function filters(): array {
+        $out = [];
+        foreach (['plan_tour'=>'/^\d{1,10}$/D', 'plan_source'=>'/^[a-z0-9_-]{1,40}$/D',
+                  'plan_time'=>'/^(am|pm|night)$/D','plan_stock'=>'/^(linked|alert)$/D'] as $name=>$pattern) {
+            $value = $_GET[$name] ?? '';
+            if (is_string($value) && preg_match($pattern, $value)) $out[$name] = $value;
+        }
+        return $out;
+    }
+
     private function planning( string $day ): void {
         global $wpdb;
         $cursor = new \DateTimeImmutable( $day );
         $bookings = $this->bookings_base_url ?: admin_url( 'admin.php?page=amir-bookings-list' );
         $params = [ 'date_from' => $day, 'date_until' => $day ];
         $engine = new \AmirBooking\Core\AvailabilityEngine();
-        // Keep rule and capacity checks bounded even with a large catalogue.
-        $page = max( 1, (int) ( $_GET['plan_page'] ?? 1 ) );
-        $slots = $wpdb->get_results( $wpdb->prepare(
+        $filters = $this->filters();
+        $page = max(1, (int)($_GET['plan_page'] ?? 1));
+        $all = $wpdb->get_results($wpdb->prepare(
             "SELECT s.id, s.time_start, s.time_end, t.id AS tour_id, t.name_es, t.name_en
              FROM {$wpdb->prefix}amir_tour_schedules s
              JOIN {$wpdb->prefix}amir_tours t ON t.id=s.tour_id
              WHERE s.active=1 AND t.status='active' AND (t.fixed_date IS NULL OR t.fixed_date=%s)
-             ORDER BY s.time_start,t.name_es,s.id LIMIT 25 OFFSET %d",
-            $day, ( $page - 1 ) * 24
-        ) ) ?? [];
-        $checks = [];
-        foreach ( array_slice( $slots, 0, 24 ) as $slot ) {
-            $checks[$slot->id] = $engine->check( (int) $slot->tour_id, $day, (int) $slot->id );
-        }
+             ORDER BY s.time_start,t.name_es,s.id", $day
+        )) ?? [];
         $rows = $wpdb->get_results( $wpdb->prepare(
             "SELECT tour_id,schedule_id,booking_source,status,COUNT(*) AS n
              FROM {$wpdb->prefix}amir_bookings
-             WHERE item_type='tour' AND tour_date=%s AND status IN ('pending','confirmed','cancellation_requested')
+             WHERE item_type='tour' AND tour_date=%s AND status IN ('pending','awaiting_payment','confirmed','cancellation_requested')
              GROUP BY tour_id,schedule_id,booking_source,status", $day
         ) ) ?? [];
         $sources = [];
@@ -239,8 +244,51 @@ class CalendarPage {
         }
         $names = [ 'direct' => $this->tt('Directo','Direct'), 'manual' => 'Manual', 'partner' => 'Partner',
             'tripadvisor' => 'Tripadvisor', 'getyourguide' => 'GetYourGuide', 'viator' => 'Viator' ];
-        $statuses = [ 'pending' => $this->tt('pendiente','pending'), 'confirmed' => $this->tt('confirmada','confirmed'),
+        $statuses = [ 'awaiting_payment'=>$this->tt('esperando pago','awaiting payment'), 'pending' => $this->tt('pendiente','pending'), 'confirmed' => $this->tt('confirmada','confirmed'),
             'cancellation_requested' => $this->tt('cancelación solicitada','cancellation requested') ];
+        $tours = [];
+        $origins = [];
+        foreach ($rows as $row) $origins[$row->booking_source] = $names[$row->booking_source] ?? $row->booking_source;
+        $matches = [];
+        $stock = [];
+        $catalog = \AmirBooking\Core\Equipment::catalog();
+        $usage = [];
+        foreach ($all as $slot) {
+            $tours[$slot->tour_id] = $this->lang()==='en' && $slot->name_en ? $slot->name_en : $slot->name_es;
+            if (isset($filters['plan_tour']) && (int)$filters['plan_tour'] !== (int)$slot->tour_id) continue;
+            $hour = (int)substr($slot->time_start,0,2);
+            $period = $hour < 12 ? 'am' : ($hour < 18 ? 'pm' : 'night');
+            if (isset($filters['plan_time']) && $period !== $filters['plan_time']) continue;
+            $booked = $sources[$slot->tour_id . ':' . $slot->id] ?? [];
+            if (isset($filters['plan_source']) && !in_array($filters['plan_source'],array_column($booked,'booking_source'),true)) continue;
+            $alert = false;
+            foreach ($catalog as $key=>$item) {
+                if (!in_array((int)$slot->tour_id,$item['tours'],true)) continue;
+                if (!array_key_exists($key,$usage)) $usage[$key] = \AmirBooking\Core\Equipment::usage($item,$day);
+                $state = \AmirBooking\Core\Equipment::balance($item,$day,$slot,$usage[$key]);
+                $stock[$slot->id][] = [$item['name'],$state];
+                if ($state === null || $state <= 0) $alert = true;
+            }
+            if (isset($filters['plan_stock']) && (empty($stock[$slot->id]) || ($filters['plan_stock']==='alert' && !$alert))) continue;
+            $matches[] = $slot;
+        }
+        $page = max(1,min($page,(int)ceil(count($matches)/24)));
+        $slots = array_slice($matches,($page-1)*24,25);
+        $checks = [];
+        foreach (array_slice($slots,0,24) as $slot) {
+            $checks[$slot->id] = $engine->check((int)$slot->tour_id,$day,(int)$slot->id);
+        }
+        $controls = [
+            'plan_tour'=>[$this->tt('Actividad','Activity'),$tours],
+            'plan_time'=>[$this->tt('Hora de inicio','Start time'),['am'=>'00:00 – 11:59','pm'=>'12:00 – 17:59','night'=>'18:00 – 23:59']],
+            'plan_source'=>[$this->tt('Origen de reservas','Booking source'),$origins],
+            'plan_stock'=>[$this->tt('Material','Equipment'),['linked'=>$this->tt('Con material','Linked equipment'),'alert'=>$this->tt('Agotado o por revisar','Full or needs review')]],
+        ];
+        $base = $this->base_url();
+        parse_str(parse_url($base,PHP_URL_QUERY) ?: '',$hidden);
+        $hidden['month'] = substr($day,0,7);
+        $hidden['plan_date'] = $day;
+        require __DIR__.'/planning-filters.php';
         ?>
         <nav class="tf-plan-nav">
           <a href="<?php echo esc_url( $this->day_link( $cursor->modify('-1 day')->format('Y-m-d') ) ); ?>"><?php echo esc_html( $this->tt('← Día anterior','← Previous day') ); ?></a>
@@ -264,7 +312,17 @@ class CalendarPage {
               <strong><?php echo esc_html( substr( $slot->time_start, 0, 5 ) . ' – ' . substr( (string) $slot->time_end, 0, 5 ) ); ?></strong>
               <h3><?php echo esc_html( $name ); ?></h3>
               <span class="<?php echo $check->available ? 'tf-open' : 'tf-closed'; ?>"><?php echo esc_html( $check->available ? $label : ( $check->reason ?: $this->tt('No disponible','Unavailable') ) ); ?></span>
-              <?php if (class_exists(\AmirBooking\Core\Equipment::class) && \AmirBooking\Core\Equipment::linked((int)$slot->tour_id)):
+              <?php foreach ($stock[$slot->id] ?? [] as [$label,$free]):
+                  $text = match(true) {
+                      $free === null => $this->tt('Revisar horario o vigencia','Check times or dates'),
+                      $free < 0 => sprintf($this->tt('Faltan %d','Short by %d'),-$free),
+                      $free === 0 => $this->tt('Sin unidades libres','No units left'),
+                      $free === 1 => $this->tt('1 libre','1 free'),
+                      default => sprintf($this->tt('%d libres','%d free'),$free)
+                  }; ?>
+                  <small class="<?php echo $free > 0 ? '' : 'tf-issue'; ?>"><?php echo esc_html($label.' · '.$text); ?></small>
+              <?php endforeach; ?>
+              <?php if (!empty($stock[$slot->id])):
                   $equipment_url = \TourFlow\Panel\ManagerPanel::url('tf-equipment',['day'=>$day,'activity'=>$slot->tour_id]); ?>
                 <a class="tf-plan-source" href="<?php echo esc_url($equipment_url); ?>"><?php echo esc_html($this->tt('Ver material','View equipment')); ?> →</a>
               <?php endif; ?>
@@ -282,7 +340,7 @@ class CalendarPage {
             <a href="<?php echo esc_url( add_query_arg( 'plan_page', $page + $step, $this->day_link($day) ) ); ?>"><?php echo esc_html( $step < 0 ? $this->tt('← Anteriores','← Previous') : $this->tt('Más horarios →','More schedules →') ); ?></a>
         <?php endforeach; ?>
         </nav>
-        <h2><?php echo esc_html( $this->tt('Detalle de reservas','Booking details') ); ?></h2>
+        <h2><?php echo esc_html( $this->tt('Todas las reservas del día','All bookings for the day') ); ?></h2>
         <?php
     }
 
@@ -293,6 +351,6 @@ class CalendarPage {
         if ( $day ) {
             $args['plan_date'] = $day;
         }
-        return add_query_arg( $args, $this->base_url() );
+        return add_query_arg( $args + $this->filters(), $this->base_url() );
     }
 }

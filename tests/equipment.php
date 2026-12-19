@@ -91,6 +91,37 @@ ob_start();
 (new \AmirBooking\Admin\CalendarPage())->render(ManagerPanel::url('calendario'),ManagerPanel::url('reservas'));
 $calendar=ob_get_clean();
 verify_stock(str_contains($calendar,'tf-equipment') && str_contains($calendar,'activity='.$a),'planning link');
+function render_plan(array $filters): string {
+    $old=$_GET;
+    $_GET=$filters+$old;
+    ob_start();
+    $page=new \AmirBooking\Admin\CalendarPage();
+    $page->set_lang('es');
+    $page->render(ManagerPanel::url('calendario'),ManagerPanel::url('reservas'));
+    $_GET=$old;
+    return ob_get_clean();
+}
+function cards(string $html): string {
+    preg_match('~<div class="tf-plan">(.*?)</div>~s',$html,$matches);
+    return $matches[1] ?? '';
+}
+$filtered=render_plan(['plan_tour'=>(string)$b,'plan_time'=>'am','plan_stock'=>'linked']);
+verify_stock(substr_count(cards($filtered),'<article>')===3 && str_contains(cards($filtered),'Kayak doble · 1 libre'),'planning balances and activity filter');
+verify_stock(str_contains($filtered,'plan_stock=linked#tf-planning') && str_contains($filtered,'name="tourflow_manager_page"'),'retain filters and route');
+verify_stock(cards(render_plan(['plan_time'=>'pm']))!=='' && !str_contains(cards(render_plan(['plan_time'=>'pm'])),'<article>'),'start time filter');
+verify_stock(substr_count(cards(render_plan(['plan_source'=>'manual'])),'<article>')===1,'source filter');
+verify_stock(!str_contains(cards(render_plan(['plan_stock'=>'alert'])),'<article>'),'no false shortage');
+verify_stock(submit_stock(['units'=>'2']+$block),'additional maintenance');
+$alert=cards(render_plan(['plan_stock'=>'alert']));
+verify_stock(str_contains($alert,'Faltan 1') && !str_contains($alert,'10:30 – 13:00'),'shortage limited to overlap');
+$blocks=Equipment::catalog()[$key]['blocks'];
+verify_stock(submit_stock(['op'=>'release','item'=>$key,'block'=>array_key_last($blocks)]),'remove second block');
+if (getenv('TF_RENDER_PLAN')) {
+    add_filter('locale',static fn()=>'es_ES');
+    $_COOKIE[ManagerAuth::COOKIE_NAME]=ManagerAuth::issue_token(1);
+    $GLOBALS['wp_query']->set(ManagerPanel::QUERY_VAR,'calendario');
+    ManagerPanel::maybe_render();
+}
 if (getenv('TF_RENDER_PANEL')) {
     $_COOKIE[ManagerAuth::COOKIE_NAME]=ManagerAuth::issue_token(1);
     $GLOBALS['wp_query']->set(ManagerPanel::QUERY_VAR,'tf-equipment');
@@ -101,6 +132,63 @@ verify_stock(submit_stock(['op'=>'release','item'=>$key,'block'=>$blockId]) && $
 verify_stock((new BookingManager())->reschedule($booking->booking_id,$day,$slots[4])->success && $stock(3)===4,'move overlapping booking');
 $wpdb->update($prefix.'bookings',['status'=>'cancelled_client'],['id'=>$booking->booking_id]);
 verify_stock($stock(1)===8,'cancel frees stock');
+$original=Equipment::catalog();
+verify_stock(submit_stock(['item'=>$key,'variant'=>'yes']+$form),'double as variant');
+verify_stock(submit_stock(['name'=>'Kayak individual','variant'=>'yes','seats'=>'1','stock'=>'2']+$form),'single as variant');
+$single=array_key_last(Equipment::catalog());
+verify_stock(submit_stock(['name'=>'Chaleco','seats'=>'1','stock'=>'7']+$form),'mandatory vests');
+verify_stock($stock(1)===7,'mandatory gear caps sum of alternatives');
+$r=new WP_REST_Request('GET','/amir/v1/availability/day');
+$r->set_query_params(['tour_id'=>$b,'date'=>$day,'party_size'=>5]);
+$out=rest_do_request($r)->get_data();
+verify_stock(count($out[0]['equipment'])===2 && !str_contains(json_encode($out),'Costa Tropical'),'only public choices');
+if (getenv('TF_RENDER_MANUAL')) {
+    add_filter('locale',static fn()=>'es_ES');
+    $_COOKIE[ManagerAuth::COOKIE_NAME]=ManagerAuth::issue_token(1);
+    $_GET['action']='new';
+    $GLOBALS['wp_query']->set(ManagerPanel::QUERY_VAR,'reservas');
+    ManagerPanel::maybe_render();
+}
+$mix=['tour_id'=>$a,'schedule_id'=>$slots[0],'adults'=>5]+$data;
+foreach ([[$key=>1],[$key=>3,$single=>3],['other'=>5],[$key=>-1],[$key=>'2.5'],[$key=>[1]]] as $invalid) {
+    verify_stock(!(new BookingManager())->create_manual(['equipment'=>$invalid]+$mix)->success,'reject invalid selection');
+}
+$selection=[$key=>2,$single=>1];
+$confirmed=(new BookingManager())->create_manual(['equipment'=>$selection]+$mix);
+remove_all_actions('shutdown');
+verify_stock($confirmed->success,'mixed manual booking');
+$saved=$wpdb->get_var("SELECT equipment_selection FROM {$prefix}bookings WHERE id=".(int)$confirmed->booking_id);
+verify_stock(json_decode($saved,true)===$selection,'saved exact quantities');
+$remaining=Equipment::choices($b,$day,$slots[1]);
+verify_stock(array_column($remaining,'free')===[2,1] && $stock(1)===2,'shared stock and mandatory after sale');
+$wpdb->update($prefix.'bookings',['status'=>'cancelled_client'],['id'=>$confirmed->booking_id]);
+verify_stock($stock(1)===7,'release all lots');
+$r=new WP_REST_Request('POST','/amir/v1/bookings');
+$r->set_header('Content-Type','application/json');
+$r->set_body(wp_json_encode(['equipment'=>$selection,'policy_accepted'=>true,'terms_accepted'=>true,'customer_phone'=>'600000000','lang'=>'es']+$mix));
+$_SERVER['REMOTE_ADDR']='192.0.2.'.random_int(1,250);
+// Local payment double, never send a charge or depend on configured gateway keys.
+add_filter('pre_option_amir_default_gateway',static fn()=>'test_stock');
+add_filter('amir_payment_gateway_resolve',static fn()=>new class implements \AmirBooking\Payments\PaymentGatewayInterface {
+    public function id(): string {return 'test_stock';}
+    public function is_configured(): bool {return true;}
+    public function create_payment($booking): \AmirBooking\Payments\PaymentCreationResult {
+        return \AmirBooking\Payments\PaymentCreationResult::success('fake-'.$booking->booking_id,[]);
+    }
+    public function verify_webhook_signature($payload,$headers): bool {return false;}
+    public function parse_webhook_event($payload): ?\AmirBooking\Payments\PaymentEvent {return null;}
+    public function fetch_payment_status($reference): ?\AmirBooking\Payments\PaymentStatusResult {return null;}
+    public function refund($ref,$amount): bool {return false;}
+},999);
+$reply=rest_do_request($r);
+verify_stock($reply->get_status()===201 && $reply->get_data()['gateway']==='test_stock','REST booking '.($reply->get_status()>=300?wp_json_encode($reply->get_data()):''));
+verify_stock($stock(1)===2,'REST reduces free places');
+$wpdb->update($prefix.'bookings',['status'=>'cancelled_client'],['tour_id'=>$a,'status'=>'pending']);
+$auto=(new BookingManager())->create_manual($mix);
+remove_all_actions('shutdown');
+verify_stock($auto->success && array_column(Equipment::choices($b,$day,$slots[1]),'free')===[1,2],'automatic allocation preserves unused singles');
+$wpdb->update($prefix.'bookings',['status'=>'cancelled_client'],['id'=>$auto->booking_id]);
+update_option(Equipment::KEY,$original,false);
 verify_stock(submit_stock(['item'=>$key,'until'=>gmdate('Y-m-d',strtotime($day)-86400)]+$form) && $stock(1)===0,'provider expiry');
 verify_stock(Equipment::peak([['start'=>1,'end'=>5,'units'=>2],['start'=>5,'end'=>8,'units'=>3]],0,10)===3,'consecutive peak');
 
