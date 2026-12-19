@@ -1,5 +1,8 @@
 # Guía de integración — construir una app móvil o web fuera de WordPress
 
+**[RC3 · Estado y pruebas del plugin](RELEVO-RC3.md)** · [Contrato de reservas para webs y aplicaciones](API-RESERVAS-RC3.md). La guía de RC2 se conserva como historial.
+
+
 Esto es para el caso concreto: tu desarrolladora va a construir un cliente nuevo (app móvil nativa, o un sitio web aparte) que muestra tours y permite reservar, **sin pasar por páginas de WordPress**. No necesita saber WordPress para esto — necesita conocer la REST API pública del plugin, que es la única superficie con la que va a hablar.
 
 **Actualizado 2026-08-01** con la § 7 (habitaciones + carrito multi-ítem) — esa parte es **exclusiva de la edición Pro Max**, ver la nota sobre `edition` en la § 2. Todo lo demás (tours, reservas, pagos) es igual en cualquier edición.

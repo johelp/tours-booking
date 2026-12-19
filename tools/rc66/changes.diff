@@ -5,7 +5,7 @@
   * Plugin Name:  TourFlow Pro Max
   * Description:  Sistema de reservas y gestión de tours para operadoras. Sin WooCommerce. Multisite ready.
 - * Version:      5.13.66
-+ * Version:      5.13.66.1-rc2
++ * Version:      5.13.66.1-rc3
   * Author:       TourFlow
   * Text Domain:  amir-booking
   * Domain Path:  /languages
@@ -14,7 +14,7 @@
 
  // ── Constantes ────────────────────────────────────────────────────────────────
 -define( 'AMIR_VERSION',     '5.13.66' );
-+define( 'AMIR_VERSION',     '5.13.66.1-rc2' );
++define( 'AMIR_VERSION',     '5.13.66.1-rc3' );
  define( 'AMIR_PLUGIN_FILE', __FILE__ );
  define( 'AMIR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
  define( 'AMIR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
@@ -81,7 +81,7 @@
          $result = $manager->create_pending( [
              'tour_id'          => $request->get_param( 'tour_id' ),
              'schedule_id'      => $request->get_param( 'schedule_id' ),
-@@ -167,15 +173,20 @@
+@@ -167,15 +173,21 @@
              // price_model='fixed_options' (pedido 2026-11-18) — id de la
              // opción elegida; ignorado por BookingManager para cualquier
              // otro modelo de precio.
@@ -99,22 +99,48 @@
 +        }
 +
 +        if ( $transfer ) {
-+            return new \WP_REST_Response( \AmirBooking\Core\BankTransfers::instructions( $result, $config, $deadline ), 201 );
++            return new \WP_REST_Response( \AmirBooking\Core\BankTransfers::instructions( $result, $config, $result->transfer_deadline ), 201,
++                [ 'Cache-Control' => 'private, no-store' ] );
          }
 
          // Tour de proveedor en modo "cobro diferido" (§ 11.0 CONTRIBUTING.md)
-@@ -311,6 +322,10 @@
-             return new \WP_REST_Response( [ 'error' => 'Datos incorrectos' ], 403 );
+@@ -282,7 +294,8 @@
+             return new \WP_REST_Response( [ 'error' => 'Se requiere el token del link o el email de la reserva.' ], 403 );
          }
 
-+        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
-+            return new \WP_REST_Response( [ 'error' => 'Conciliar desde Transferencias.' ], 409 );
+-        return rest_ensure_response( $this->format_booking_public( $booking ) );
++        return new \WP_REST_Response( $this->format_booking_public( $booking ), 200,
++            [ 'Cache-Control' => 'private, no-store' ] );
+     }
+
+     // ── POST /bookings/{ref}/init-payment ─────────────────────────────────
+@@ -309,6 +322,10 @@
+         $email = sanitize_email( $request->get_param( 'email' ) ?? '' );
+         if ( ! $manager->authorize_public_access( $booking, $token, $email ) ) {
+             return new \WP_REST_Response( [ 'error' => 'Datos incorrectos' ], 403 );
 +        }
 +
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            return new \WP_REST_Response( [ 'error' => 'Conciliar desde Transferencias.' ], 409 );
+         }
+
          // Depósito parcial ("Depósito parcial por tour") — una reserva YA
-         // confirmada, con depósito cobrado y saldo pendiente, también puede
-         // pasar por acá vía el link de "saldo restante" (distinto del link
-@@ -759,6 +774,10 @@
+@@ -703,6 +720,14 @@
+             exit;
+         }
+
++        nocache_headers();
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer'
++            && ! in_array( $booking->status, [ 'confirmed', 'completed' ], true ) ) {
++            status_header( 409 );
++            echo 'El voucher requiere una reserva confirmada.';
++            exit;
++        }
++
+         // Generar o recuperar el PDF/HTML del voucher
+         $gen      = new \AmirBooking\Core\VoucherGenerator();
+         $filepath = $gen->generate( (int) $booking->id );
+@@ -759,6 +784,10 @@
 
          if ( ! $booking ) {
              return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
@@ -125,7 +151,7 @@
          }
 
          // Si ya está confirmada, devolver el ref sin hacer nada
-@@ -922,6 +941,10 @@
+@@ -922,6 +951,10 @@
              return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
          }
 
@@ -136,7 +162,7 @@
          // Si se confirma manualmente, usar el flujo completo (PDF + email)
          if ( $new_status === 'confirmed' && $booking->status === 'pending' ) {
              $manager = new \AmirBooking\Core\BookingManager();
-@@ -964,6 +987,10 @@
+@@ -964,6 +997,10 @@
          // booking_ref/estado de reservas ajenas iterando ids al azar.
          if ( ! $booking || ! $manager->authorize_public_access( $booking, '', $email ) ) {
              return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
@@ -147,7 +173,7 @@
          }
 
          if ( $booking->status === 'confirmed' ) {
-@@ -1095,7 +1122,7 @@
+@@ -1095,7 +1132,7 @@
      // ── Helpers ───────────────────────────────────────────────────────────
 
      private function format_booking_public( object $booking ): array {
@@ -156,7 +182,7 @@
              'booking_ref'   => $booking->booking_ref,
              'status'        => $booking->status,
              'tour_date'     => $booking->tour_date,
-@@ -1105,6 +1132,15 @@
+@@ -1105,6 +1142,15 @@
              'babies'        => (int) $booking->babies,
              'total_mxn'     => (float) $booking->total_mxn,
          ];
@@ -172,7 +198,7 @@
      }
 
      private function cleanup_failed_booking( int $booking_id ): void {
-@@ -1153,6 +1189,10 @@
+@@ -1153,6 +1199,10 @@
              'policy_accepted'  => [ 'required' => false, 'type' => 'boolean' ],
              'terms_accepted'   => [ 'required' => false, 'type' => 'boolean' ],
              'addons'           => [ 'required' => false, 'type' => 'array' ],
@@ -396,7 +422,26 @@
          global $wpdb;
 
          // Liberar el cupo (y el uso del cupón) de reservas impagas ya vencidas
-@@ -141,6 +141,9 @@
+@@ -72,6 +72,18 @@
+             // Si aún no hay horarios, usar 0 (reserva sin horario asignado)
+         }
+         $data['schedule_id'] = $schedule_id;
++        if ( $transfer_deadline ) {
++            $start = $schedule_id ? $wpdb->get_var( $wpdb->prepare(
++                "SELECT time_start FROM {$wpdb->prefix}amir_tour_schedules WHERE id=%d AND tour_id=%d AND active=1",
++                $schedule_id, (int) $data['tour_id']
++            ) ) : '00:00:00';
++            $local = $data['date'] . ' ' . $start;
++            $departure = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', $local, wp_timezone() );
++            if ( ! $departure || $departure->format( 'Y-m-d H:i:s' ) !== $local || $departure->getTimestamp() <= time() ) {
++                return BookingResult::error( 'La salida ya ha comenzado o su horario no es válido.' );
++            }
++            $transfer_deadline = min( $transfer_deadline, $departure->getTimestamp() );
++        }
+
+         // El widget ya oculta los contadores de niños/bebés cuando el tour
+         // no los admite (ver StepPeople en BookingWidget.jsx) — esto es la
+@@ -141,6 +153,9 @@
              "SELECT custom_quote, price_model FROM {$wpdb->prefix}amir_tours WHERE id = %d", (int) $data['tour_id']
          ) );
          if ( $tour_flags && $tour_flags->custom_quote ) {
@@ -406,7 +451,7 @@
              return $this->create_custom_quote_request( $data );
          }
 
-@@ -205,7 +208,19 @@
+@@ -205,7 +220,19 @@
          $access_token = self::generate_access_token();
 
          // ── Transacción con bloqueo para prevenir overbooking concurrente ──────
@@ -427,7 +472,7 @@
 
          // Re-leer cupos ocupados con bloqueo exclusivo (FOR UPDATE)
          // Esto garantiza que dos peticiones simultáneas no pasen la misma validación
-@@ -220,10 +235,10 @@
+@@ -220,10 +247,10 @@
              $data['date']
          ) );
 
@@ -442,7 +487,7 @@
          $max_capacity = (int) ( $tour_row->max_capacity ?? 0 );
 
          // Tours "grupo" (price_model='group', ej. charter/tour privado
-@@ -265,6 +280,10 @@
+@@ -265,6 +292,10 @@
                  "SELECT option_stock FROM {$wpdb->prefix}amir_prices WHERE id = %d AND tour_id = %d AND person_type = 'option' FOR UPDATE",
                  $option_id, (int) $data['tour_id']
              ) );
@@ -453,7 +498,7 @@
              if ( $option_row && $option_row->option_stock !== null ) {
                  $option_booked = (int) $wpdb->get_var( $wpdb->prepare(
                      "SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings
-@@ -273,7 +292,7 @@
+@@ -273,7 +304,7 @@
                       FOR UPDATE",
                      (int) $data['tour_id'], $data['date'], $option_id
                  ) );
@@ -462,7 +507,7 @@
                      $wpdb->query( 'ROLLBACK' );
                      return BookingResult::error( ( $data['lang'] ?? 'es' ) === 'es'
                          ? 'No hay disponibilidad: esta opción ya no tiene cupo para esta fecha'
-@@ -390,6 +409,16 @@
+@@ -390,6 +421,16 @@
              $insert_formats[] = '%s';
          }
 
@@ -479,7 +524,7 @@
          $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
 
          if ( ! $inserted ) {
-@@ -398,6 +427,14 @@
+@@ -398,6 +439,14 @@
          }
 
          $booking_id = $wpdb->insert_id;
@@ -494,7 +539,7 @@
 
          // Persistir los add-ons ya validados/tarifados por el quote — a
          // diferencia del cupón (que se marca usado fuera de la transacción
-@@ -440,7 +477,10 @@
+@@ -440,7 +489,10 @@
              return BookingResult::error( self::msg( $data, 'Este cupón ya alcanzó su límite de usos. Por favor actualiza la página e intenta de nuevo.', 'That discount code has reached its usage limit. Please refresh the page and try again.' ) );
          }
 
@@ -506,7 +551,15 @@
 
          // Invalidar caché de disponibilidad para este tour/mes
          $date_parts = explode( '-', $data['date'] );
-@@ -954,6 +994,10 @@
+@@ -466,6 +518,7 @@
+         }
+
+         $result = new BookingResult( true, $booking_id, $booking_ref, $quote->total_mxn, $quote );
++        $result->transfer_deadline = $transfer_deadline;
+         $result->charge_mxn       = $charge_mxn;
+         $result->requires_payment = ! $is_deferred_charge && ! $is_request_only && ! $is_free_booking;
+         $result->status           = $is_free_booking ? 'confirmed' : $booking_status;
+@@ -954,6 +1007,10 @@
          global $wpdb;
 
          $booking = $this->get_booking( $booking_id );
@@ -517,7 +570,7 @@
 
          // Depósito parcial ("Depósito parcial por tour") — un cobro que
          // llega sobre una reserva YA `confirmed`, con depósito cobrado y
-@@ -1342,6 +1386,10 @@
+@@ -1342,6 +1399,10 @@
              return;
          }
 
@@ -528,7 +581,7 @@
          // Email de confirmación — disparado por el hook amir_booking_confirmed
          // (no usar cron + do_action simultáneamente: causaría doble envío)
          do_action( 'amir_booking_confirmed', $booking_id );
-@@ -1571,8 +1619,24 @@
+@@ -1571,8 +1632,24 @@
              return BookingResult::error( 'Esta reserva ya fue cancelada o completada' );
          }
 
@@ -554,7 +607,7 @@
 
          $status_map = [
              'weather'           => 'cancelled_weather',
-@@ -1602,13 +1666,20 @@
+@@ -1602,13 +1679,20 @@
              [ '%d', '%s' ]
          );
 
@@ -576,7 +629,7 @@
              do_action( 'amir_process_gateway_refund', $booking_id, $refund['refund_mxn'] );
          }
 
-@@ -1628,7 +1699,7 @@
+@@ -1628,7 +1712,7 @@
       *   3–6 días antes → 50% reembolso (50% cargo)
       *   0–2 días antes → 0% reembolso (100% cargo)
       */
@@ -585,7 +638,7 @@
          // Depósito parcial por tour ("Depósito parcial por tour",
          // CONTRIBUTING.md) — la política de cancelación (100/50/0% según
          // antelación) se aplica sobre el monto REALMENTE cobrado (el
-@@ -1637,7 +1708,7 @@
+@@ -1637,7 +1721,7 @@
          // nunca se cobró. deposit_pct=0 (default, sin depósito) deja
          // $charged_mxn === total_mxn, comportamiento idéntico al de antes.
          // Los extras globales se cobraron enteros, así que cuentan enteros.
@@ -594,6 +647,15 @@
 
          // Cancelación por el operador, o por el proveedor externo (rechazo o
          // vencimiento del plazo de aprobación) = siempre reembolso total, no
+@@ -2043,6 +2127,8 @@
+  */
+ class BookingResult {
+
++    public int $transfer_deadline = 0;
++
+     /** @var bool */
+     public $success;
+     /** @var int */
 --- a/includes/core/class-installer.php
 +++ b/includes/core/class-installer.php
 @@ -406,23 +406,7 @@
@@ -735,6 +797,101 @@
                  self::enqueue_widget_assets();
                  $pay_widget = '<div style="background:#fff;padding:0 24px 24px;">'
                      . sprintf(
+--- a/includes/core/class-voucher-generator.php
++++ b/includes/core/class-voucher-generator.php
+@@ -87,7 +87,8 @@
+      */
+     public function generate( int $booking_id ): string {
+         $booking = $this->get_booking( $booking_id );
+-        if ( ! $booking ) {
++        if ( ! $booking || ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer'
++            && ! in_array( $booking->status, [ 'confirmed', 'completed' ], true ) ) ) {
+             return '';
+         }
+
+@@ -155,7 +156,7 @@
+      * Núcleo de generación de QR, separado de generate_qr() para que
+      * TourFlow\Cart\CartVoucherGenerator pueda pedir un QR para una URL
+      * propia (el carrito no tiene un solo booking_id/ref) sin duplicar la
+-     * lógica de endroid/qrserver.com.
++     * generación local con Endroid.
+      */
+     protected function generate_qr_for_url( string $verify_url, string $cache_key ): string {
+         $qr_path = $this->upload_dir . 'qr-' . sanitize_file_name( $cache_key ) . '.png';
+@@ -164,38 +165,43 @@
+             return $qr_path;
+         }
+
+-        // 1. endroid/qr-code (instalado vía Composer)
+-        if ( class_exists( '\Endroid\QrCode\QrCode' ) ) {
+-            try {
+-                $qr     = \Endroid\QrCode\QrCode::create( $verify_url )
+-                    ->setSize( 300 )
+-                    ->setMargin( 10 );
+-                $writer = new \Endroid\QrCode\Writer\PngWriter();
+-                $result = $writer->write( $qr );
+-                $result->saveToFile( $qr_path );
+-                if ( file_exists( $qr_path ) ) {
+-                    return $qr_path;
+-                }
+-            } catch ( \Throwable $e ) {
+-                error_log( 'Amir QR endroid error: ' . $e->getMessage() );
++        // La URL incluye el token de acceso. Nunca delegar el QR a terceros.
++        try {
++            $code = \Endroid\QrCode\QrCode::create( $verify_url );
++            $matrix = ( new \Endroid\QrCode\Bacon\MatrixFactory() )->create( $code );
++            $png = self::matrix_png( $matrix );
++            if ( file_put_contents( $qr_path, $png, LOCK_EX ) === strlen( $png ) ) {
++                return $qr_path;
+             }
+-        }
+-
+-        // 2. api.qrserver.com — fallback gratuito, sin dependencias
+-        $api_url  = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=' . rawurlencode( $verify_url ) . '&format=png&margin=10';
+-        $response = wp_remote_get( $api_url, [ 'timeout' => 15 ] );
+-
+-        if ( ! is_wp_error( $response ) && wp_remote_retrieve_response_code( $response ) === 200 ) {
+-            $body = wp_remote_retrieve_body( $response );
+-            if ( strlen( $body ) > 500 ) {
+-                file_put_contents( $qr_path, $body );
+-                if ( file_exists( $qr_path ) ) {
+-                    return $qr_path;
+-                }
++        } catch ( \Throwable $e ) {
++            error_log( 'TourFlow: no se pudo generar el QR local del voucher.' );
++        }
++        return '';
++    }
++
++    /** PNG gris sin transparencia, compatible con TCPDF incluso sin GD. */
++    private static function matrix_png( \Endroid\QrCode\Matrix\MatrixInterface $matrix ): string {
++        $count = $matrix->getBlockCount();
++        $scale = max( 4, intdiv( 360, $count + 8 ) );
++        $width = ( $count + 8 ) * $scale;
++        // Cuatro módulos blancos por lado y filtro PNG 0 por fila.
++        $margin = str_repeat( "\xff", 4 * $scale );
++        $border = str_repeat( "\0" . str_repeat( "\xff", $width ), 4 * $scale );
++        $pixels = $border;
++        for ( $y = 0; $y < $count; $y++ ) {
++            $line = "\0" . $margin;
++            for ( $x = 0; $x < $count; $x++ ) {
++                $line .= str_repeat( $matrix->getBlockValue( $y, $x ) ? "\0" : "\xff", $scale );
+             }
+-        }
+-
+-        return '';
++            $pixels .= str_repeat( $line . $margin, $scale );
++        }
++        $chunk = static function ( string $type, string $data ): string {
++            return pack( 'N', strlen( $data ) ) . $type . $data . pack( 'N', crc32( $type . $data ) );
++        };
++        return "\x89PNG\r\n\x1a\n"
++            . $chunk( 'IHDR', pack( 'NNCCCCC', $width, $width, 8, 0, 0, 0, 0 ) )
++            . $chunk( 'IDAT', gzcompress( $pixels . $border ) )
++            . $chunk( 'IEND', '' );
+     }
+
+     // ── Generación con TCPDF ──────────────────────────────────────────────
 --- /dev/null
 +++ b/includes/cpt/class-price-options.php
 @@ -0,0 +1,93 @@
@@ -992,6 +1149,19 @@
          }
      }
 
+--- a/includes/emails/class-email-dispatcher.php
++++ b/includes/emails/class-email-dispatcher.php
+@@ -72,6 +72,10 @@
+         // al cliente, sin ningún error visible.
+         $booking = $this->get_booking_with_provider_context( $booking_id );
+         if ( ! $booking ) {
++            return;
++        }
++        // BankTransfers ya emite un recibo por cada ingreso, incluido el último.
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
+             return;
+         }
+         ( new BalancePaidEmail( $booking ) )->send();
 --- /dev/null
 +++ b/includes/panel/class-manager-modules.php
 @@ -0,0 +1,107 @@

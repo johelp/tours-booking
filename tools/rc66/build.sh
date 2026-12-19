@@ -11,7 +11,7 @@ patch --batch --fuzz=0 -p1 -d "$output/amir-booking" < "$here/changes.diff"
 cd "$output"
 find amir-booking/includes -name '*.php' -print0 | xargs -0 -n1 "${PHP_BIN:-php}" -l >/dev/null
 "${PHP_BIN:-php}" -l amir-booking/amir-booking.php
-zipfile=tourflow-v5.13.66.1-rc2-pro_max.zip
+zipfile=tourflow-v5.13.66.1-rc3-pro_max.zip
 zip -qr "$zipfile" amir-booking
 unzip -tq "$zipfile"
 sha256sum "$zipfile"

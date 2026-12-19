@@ -1,5 +1,8 @@
 # TourFlow · Relevo de desarrollo y pruebas
 
+**[RC3 · Estado y pruebas del plugin](RELEVO-RC3.md)** · [Contrato de reservas para webs y aplicaciones](API-RESERVAS-RC3.md). La guía de RC2 se conserva como historial.
+
+
 **Rama tourflow/operaciones. Solo sandbox.** La candidata 5.13.66.1-rc2 Pro Max deriva del ZIP comercial 5.13.66 con DB 1.47.0. Incluye los [arreglos de RC1](ESTADO-66.md). En Git se mantiene el parche acumulado en tools/rc66. El PHP de la raíz sigue siendo el laboratorio 5.13.28, DB 1.48.0. Conservar ambas líneas separadas. No aplicar el parche sobre main, producción, RC1 o un sitio en marcha.
 
 ## Cómo reconstruir
