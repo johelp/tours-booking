@@ -1,5 +1,7 @@
 # Travel Motion · Compatibilidad de TourFlow con Astro
 
+**Actualización** · [Estado verificado sobre 5.13.66 y candidata de pruebas](ESTADO-66.md). Los resultados de la auditoría anterior se conservan como referencia histórica.
+
 **Decisión previa a la oferta.** Se puede preparar la ficha de Baqueira y recibir consultas. Aplazar la venta online hasta verificar las variantes de habitación, el cupo y el pago. Para una sola salida, mantener el hotel y la presentación en Astro. Concentrar los cambios del núcleo en reservas, datos de pasajeros y cobros.
 
 ## Evidencia y límites

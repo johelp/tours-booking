@@ -1,5 +1,7 @@
 # TourFlow — Plugin WordPress
 
+**Actualización** · [Estado verificado sobre 5.13.66 y candidata de pruebas](ESTADO-66.md). Los resultados de la auditoría anterior se conservan como referencia histórica.
+
 Actualización posterior · [Paquetes derivados de 5.13.60](PAQUETES-60.md) y [auditoría de Travel Motion](TRAVEL-MOTION-AUDITORIA.md). La referencia de producción recuperada se verificó por separado.
 
 **Pausa de funcionalidad nueva.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.

@@ -1,5 +1,7 @@
 # TourFlow 5.13.60 · Inventario de pruebas
 
+**Actualización** · [Estado verificado sobre 5.13.66 y candidata de pruebas](ESTADO-66.md). Los resultados de la auditoría anterior se conservan como referencia histórica.
+
 **Uso exclusivo en WordPress de pruebas.** No desplegar sobre un sitio en producción o una base de operaciones 1.48.0. No combinar ediciones. El núcleo sigue en DB 1.47.0 y no incluye el inventario, los monitores ni las migraciones de operaciones. No hay fusión entre ramas. El archivo identificado como 5.13.66 no ha sido verificado.
 
 ## Procedencia
