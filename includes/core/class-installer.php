@@ -72,24 +72,11 @@ class Installer {
             switch_to_blog( $blog_id );
         }
 
-        self::create_tables();
+        // Only maybe_update() may mark a migration complete. Replaying the
+        // old CREATE definitions here could narrow another branch's ENUMs.
+        self::maybe_update();
         self::insert_default_data();
         self::schedule_cron_jobs();
-
-        // Bug real confirmado en producción: reactivar el plugin (ej.
-        // desactivar/activar de nuevo, o un update que lo reinicia) NO
-        // corría ninguna migración — create_tables() usa dbDelta(), que en
-        // una tabla YA existente no altera columnas/ENUMs que cambiaron de
-        // definición (ej. amir_bookings.status sin 'date_requested'), y acá
-        // abajo se pisaba amir_db_version al valor actual de todos modos,
-        // como si la migración sí hubiera corrido. Resultado: un sitio que
-        // reactiva el plugin puede quedar con el schema viejo para
-        // siempre, porque maybe_update() nunca vuelve a intentarlo (ve
-        // amir_db_version == AMIR_DB_VERSION y no hace nada). Corrección:
-        // correr maybe_update() ACÁ, antes de pisar la versión — lee la
-        // versión vieja todavía guardada y aplica toda la cadena de
-        // ALTER TABLE pendiente de verdad, no solo el CREATE TABLE inicial.
-        self::maybe_update();
 
         update_option( 'amir_installed_at', current_time( 'mysql' ) );
 
@@ -278,6 +265,7 @@ class Installer {
             group_max    TINYINT UNSIGNED,
             price_mxn    DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             provider_cost_mxn DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            option_stock SMALLINT UNSIGNED DEFAULT NULL,
             valid_from   DATE,
             valid_until  DATE,
             PRIMARY KEY (id),
@@ -962,7 +950,7 @@ class Installer {
             }
         }
 
-        if ( ! self::ensure_viator_source() ) {
+        if ( ! self::ensure_shared_schema() ) {
             $all_ok = false;
         }
 
@@ -971,26 +959,49 @@ class Installer {
         }
     }
 
-    /**
-     * Ejecuta migraciones de schema si la versión instalada es anterior.
-     * En Multisite, cada site tiene su propia amir_db_version.
-     */
     public static function maybe_update(): void {
         global $wpdb;
         $installed = get_option( 'amir_db_version', '0.0.0' );
-        if ( version_compare( $installed, AMIR_DB_VERSION, '>=' ) ) {
-            return;
+        if ( version_compare( $installed, AMIR_DB_VERSION, '>' ) ) {
+            return; // Never downgrade a newer installation.
         }
 
-        // Additive upgrade. Existing bookings keep their previous per-party rule.
-        if (in_array($installed,['1.45.0','1.46.0'],true)) {
-            if ($installed==='1.45.0' && !self::ensure_viator_source()) return;
-            $table = $wpdb->prefix.'amir_bookings';
-            if (!in_array('equipment_selection',$wpdb->get_col("DESCRIBE {$table}"),true)
-                && false === $wpdb->query("ALTER TABLE {$table} ADD COLUMN equipment_selection TEXT NULL")) return;
-            update_option('amir_db_version', AMIR_DB_VERSION);
-            return;
+        // Historical migrations include destructive intermediate ENUM definitions.
+        // Never replay them on the two branches derived from the 1.45 baseline.
+        if ( version_compare( $installed, '1.45.0', '<' ) ) {
+            $table = $wpdb->prefix . 'amir_bookings';
+            if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) === $table ) {
+                self::upgrade_legacy_schema();
+            }
+            self::create_tables();
         }
+
+        // 1.45.0 (v5.13.13) — consentimiento de novedades por compra
+        // (casilla opcional del checkout, pedido del cliente 2026-10-12 para
+        // poder escribirles a los compradores de guías). Se guarda la FECHA
+        // además del flag: es la prueba de cuándo se dio el consentimiento.
+        $booking_cols_mkt = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
+        if ( ! in_array( 'marketing_opt_in', $booking_cols_mkt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN marketing_opt_in TINYINT(1) NOT NULL DEFAULT 0 AFTER anonymized_at" );
+        }
+        if ( ! in_array( 'marketing_opt_in_at', $booking_cols_mkt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN marketing_opt_in_at DATETIME DEFAULT NULL AFTER marketing_opt_in" );
+        }
+
+        self::create_verify_page();
+        self::create_provider_action_page();
+        self::create_discovery_page();
+
+        // Both 1.47 releases and partial upgrades converge here, including on reactivation.
+        $cols = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
+        if ( ! array_diff( [ 'marketing_opt_in', 'marketing_opt_in_at' ], $cols )
+            && self::ensure_shared_schema() ) {
+            update_option( 'amir_db_version', AMIR_DB_VERSION );
+        }
+    }
+
+    private static function upgrade_legacy_schema(): void {
+        global $wpdb;
         // 1.1.0: custom_email_note column + booking_source manual
         $cols = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
         if ( ! in_array( 'custom_email_note', $cols, true ) ) {
@@ -1609,45 +1620,53 @@ class Installer {
         if ( ! in_array( 'gallery_ids', $addon_cols_v4, true ) ) {
             $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_addons ADD COLUMN gallery_ids TEXT AFTER description_en" );
         }
+    }
 
-        // 1.45.0 (v5.13.13) — consentimiento de novedades por compra
-        // (casilla opcional del checkout, pedido del cliente 2026-10-12 para
-        // poder escribirles a los compradores de guías). Se guarda la FECHA
-        // además del flag: es la prueba de cuándo se dio el consentimiento.
-        $booking_cols_mkt = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
-        if ( ! in_array( 'marketing_opt_in', $booking_cols_mkt, true ) ) {
-            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN marketing_opt_in TINYINT(1) NOT NULL DEFAULT 0 AFTER anonymized_at" );
+    /** Recheck actual columns even if another installer already wrote this version. */
+    private static function ensure_shared_schema(): bool {
+        global $wpdb;
+        if ( ! self::ensure_viator_source() ) {
+            return false;
         }
-        if ( ! in_array( 'marketing_opt_in_at', $booking_cols_mkt, true ) ) {
-            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN marketing_opt_in_at DATETIME DEFAULT NULL AFTER marketing_opt_in" );
+        foreach ( [
+            [ 'amir_prices', 'option_stock', 'SMALLINT UNSIGNED DEFAULT NULL' ],
+            [ 'amir_bookings', 'equipment_selection', 'TEXT NULL' ],
+        ] as [ $suffix, $column, $definition ] ) {
+            $table = $wpdb->prefix . $suffix;
+            $columns = $wpdb->get_col( "DESCRIBE {$table}" );
+            if ( ! $columns ) {
+                return false;
+            }
+            if ( ! in_array( $column, $columns, true ) ) {
+                $wpdb->query( "ALTER TABLE {$table} ADD COLUMN {$column} {$definition}" );
+                if ( ! in_array( $column, $wpdb->get_col( "DESCRIBE {$table}" ), true ) ) {
+                    return false;
+                }
+            }
         }
-
-        self::create_tables();
-        self::create_verify_page();
-        self::create_provider_action_page();
-        self::create_discovery_page();
-        if ( self::ensure_viator_source() ) {
-            update_option( 'amir_db_version', AMIR_DB_VERSION );
-        }
+        return true;
     }
 
     private static function ensure_viator_source(): bool {
         global $wpdb;
         $table = $wpdb->prefix . 'amir_bookings';
-        $type = $wpdb->get_row( "SHOW COLUMNS FROM {$table} LIKE 'booking_source'" )->Type ?? '';
+        $query = "SHOW COLUMNS FROM {$table} WHERE Field = 'booking_source'";
+        $type = $wpdb->get_row( $query )->Type ?? '';
         if ( ! preg_match( "/^enum\('[a-z0-9_]+'(?:,'[a-z0-9_]+')*\)$/iD", $type ) ) {
             return false;
         }
         // Append only. Keep the ordinal and value of every existing source.
         $expanded = $type;
-        foreach ( [ 'manual', 'wishlist', 'date_request', 'viator' ] as $source ) {
+        foreach ( [ 'direct', 'tripadvisor', 'getyourguide', 'partner', 'manual', 'wishlist', 'date_request', 'viator' ] as $source ) {
             if ( ! str_contains( $expanded, "'{$source}'" ) ) {
                 $expanded = substr( $expanded, 0, -1 ) . ",'{$source}')";
             }
         }
-        return $expanded === $type || false !== $wpdb->query(
-            "ALTER TABLE {$table} MODIFY COLUMN booking_source {$expanded} NOT NULL DEFAULT 'direct'"
-        );
+        if ( $expanded === $type ) {
+            return true;
+        }
+        $wpdb->query( "ALTER TABLE {$table} MODIFY COLUMN booking_source {$expanded} NOT NULL DEFAULT 'direct'" );
+        return ( $wpdb->get_row( $query )->Type ?? '' ) === $expanded;
     }
 
     /**
