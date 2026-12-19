@@ -1,10 +1,13 @@
 # TourFlow — Plugin WordPress
 
+**[Relevo RC2 · Travel Motion y siguiente prioridad de marketplaces](RELEVO-RC2.md)** · Candidata aislada para pruebas. El desarrollo de la candidata no autoriza cambios en producción.
+
+
 **Actualización** · [Estado verificado sobre 5.13.66 y candidata de pruebas](ESTADO-66.md). Los resultados de la auditoría anterior se conservan como referencia histórica.
 
 Actualización posterior · [Paquetes derivados de 5.13.60](PAQUETES-60.md) y [auditoría de Travel Motion](TRAVEL-MOTION-AUDITORIA.md). La referencia de producción recuperada se verificó por separado.
 
-**Pausa de funcionalidad nueva.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.
+**Producción en estabilización.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.
 
 [Sincronizar desde otro equipo y preparar WordPress](SINCRONIZAR.md) · TourFlow 5.13.28 · Bot Connector 0.4.0
 

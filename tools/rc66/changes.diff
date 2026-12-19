@@ -5,7 +5,7 @@
   * Plugin Name:  TourFlow Pro Max
   * Description:  Sistema de reservas y gestión de tours para operadoras. Sin WooCommerce. Multisite ready.
 - * Version:      5.13.66
-+ * Version:      5.13.66.1-rc1
++ * Version:      5.13.66.1-rc2
   * Author:       TourFlow
   * Text Domain:  amir-booking
   * Domain Path:  /languages
@@ -14,21 +14,165 @@
 
  // ── Constantes ────────────────────────────────────────────────────────────────
 -define( 'AMIR_VERSION',     '5.13.66' );
-+define( 'AMIR_VERSION',     '5.13.66.1-rc1' );
++define( 'AMIR_VERSION',     '5.13.66.1-rc2' );
  define( 'AMIR_PLUGIN_FILE', __FILE__ );
  define( 'AMIR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
  define( 'AMIR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
+--- a/includes/admin/class-bookings-page.php
++++ b/includes/admin/class-bookings-page.php
+@@ -476,6 +476,9 @@
+             <div class="ab-detail-card">
+               <div class="ab-detail-card-title">⚡ <?php echo esc_html( $this->tt( 'Acciones', 'Actions' ) ); ?></div>
+
++              <?php if ( ( $b->payment_gateway ?? '' ) === 'bank_transfer' ) : ?>
++              <a class="button" href="<?php echo esc_url( \TourFlow\Panel\ManagerPanel::url( 'transferencias', [ 'ref' => $b->booking_ref ] ) ); ?>">Ver transferencias</a>
++              <?php else : ?>
+               <?php if ( $b->status === 'pending' ) : ?>
+               <form method="post" style="margin-bottom:10px;">
+                 <?php wp_nonce_field('amir_booking_action_'.$booking_id); ?>
+@@ -523,10 +526,11 @@
+               </div>
+               <?php endif; ?>
+
++              <?php endif; ?>
+               <?php
+               // Depósito parcial ("Depósito parcial por tour", Pro Max) —
+               // reserva ya confirmada, cobrado solo el % de depósito.
+-              $has_pending_balance = $b->status === 'confirmed'
++              $has_pending_balance = ( $b->payment_gateway ?? '' ) !== 'bank_transfer' && $b->status === 'confirmed'
+                   && ( $b->item_type ?? 'tour' ) === 'tour'
+                   && (int) ( $b->deposit_pct ?? 0 ) > 0
+                   && empty( $b->balance_paid_at );
+@@ -858,6 +862,10 @@
+
+         global $wpdb;
+         $action = sanitize_key( $_POST['amir_action'] );
++        if ( in_array( $action, [ 'manual_confirm', 'record_manual_payment', 'mark_balance_paid', 'send_balance_link', 'change_status', 'resend_payment_link', 'resend_confirmation' ], true )
++            && 'bank_transfer' === $wpdb->get_var( $wpdb->prepare( "SELECT payment_gateway FROM {$wpdb->prefix}amir_bookings WHERE id=%d", $booking_id ) ) ) {
++            return 'Gestiona esta reserva desde Transferencias.';
++        }
+
+         switch ( $action ) {
+
+--- a/includes/api/class-availability-controller.php
++++ b/includes/api/class-availability-controller.php
+@@ -55,6 +55,9 @@
+         $year    = (int) $request->get_param( 'year' );
+         $month   = (int) $request->get_param( 'month' );
+
++        if ( get_option( 'tf_bank_settings' ) ) {
++            \AmirBooking\Core\PendingExpiry::release( true );
++        }
+         // Caché de 5 minutos en transients
+         $cache_key = "amir_avail_{$tour_id}_{$year}_{$month}";
+         $cached    = get_transient( $cache_key );
 --- a/includes/api/class-booking-controller.php
 +++ b/includes/api/class-booking-controller.php
-@@ -167,6 +167,7 @@
+@@ -147,6 +147,12 @@
+
+         $manager = new \AmirBooking\Core\BookingManager();
+
++        $transfer = $request->get_param( 'payment_method' ) === 'bank_transfer';
++        $config = $transfer ? \AmirBooking\Core\BankTransfers::settings( (int) $request->get_param( 'tour_id' ) ) : [];
++        if ( $transfer && ! $config ) {
++            return new \WP_REST_Response( [ 'error' => 'Transferencia no disponible para esta salida.' ], 422 );
++        }
++        $deadline = $transfer ? time() + $config['days'] * DAY_IN_SECONDS : 0;
+         $result = $manager->create_pending( [
+             'tour_id'          => $request->get_param( 'tour_id' ),
+             'schedule_id'      => $request->get_param( 'schedule_id' ),
+@@ -167,15 +173,20 @@
              // price_model='fixed_options' (pedido 2026-11-18) — id de la
              // opción elegida; ignorado por BookingManager para cualquier
              // otro modelo de precio.
 +            'participant_names' => $request->get_param( 'participant_names' ) ?? [],
              'option_id'        => $request->get_param( 'option_id' ) ?? 0,
              'source'           => 'direct',
-         ] );
-@@ -1153,6 +1154,10 @@
+-        ] );
++        ], $deadline );
+
+         if ( ! $result->success ) {
+             return new \WP_REST_Response(
+                 [ 'success' => false, 'error' => $result->error ],
+                 422
+             );
++        }
++
++        if ( $transfer ) {
++            return new \WP_REST_Response( \AmirBooking\Core\BankTransfers::instructions( $result, $config, $deadline ), 201 );
+         }
+
+         // Tour de proveedor en modo "cobro diferido" (§ 11.0 CONTRIBUTING.md)
+@@ -311,6 +322,10 @@
+             return new \WP_REST_Response( [ 'error' => 'Datos incorrectos' ], 403 );
+         }
+
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            return new \WP_REST_Response( [ 'error' => 'Conciliar desde Transferencias.' ], 409 );
++        }
++
+         // Depósito parcial ("Depósito parcial por tour") — una reserva YA
+         // confirmada, con depósito cobrado y saldo pendiente, también puede
+         // pasar por acá vía el link de "saldo restante" (distinto del link
+@@ -759,6 +774,10 @@
+
+         if ( ! $booking ) {
+             return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
++        }
++
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            return new \WP_REST_Response( [ 'error' => 'Conciliar desde Transferencias.' ], 409 );
+         }
+
+         // Si ya está confirmada, devolver el ref sin hacer nada
+@@ -922,6 +941,10 @@
+             return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
+         }
+
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            return new \WP_REST_Response( [ 'error' => 'Conciliar desde Transferencias.' ], 409 );
++        }
++
+         // Si se confirma manualmente, usar el flujo completo (PDF + email)
+         if ( $new_status === 'confirmed' && $booking->status === 'pending' ) {
+             $manager = new \AmirBooking\Core\BookingManager();
+@@ -964,6 +987,10 @@
+         // booking_ref/estado de reservas ajenas iterando ids al azar.
+         if ( ! $booking || ! $manager->authorize_public_access( $booking, '', $email ) ) {
+             return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
++        }
++
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            return new \WP_REST_Response( [ 'error' => 'Conciliar desde Transferencias.' ], 409 );
+         }
+
+         if ( $booking->status === 'confirmed' ) {
+@@ -1095,7 +1122,7 @@
+     // ── Helpers ───────────────────────────────────────────────────────────
+
+     private function format_booking_public( object $booking ): array {
+-        return [
++        $public = [
+             'booking_ref'   => $booking->booking_ref,
+             'status'        => $booking->status,
+             'tour_date'     => $booking->tour_date,
+@@ -1105,6 +1132,15 @@
+             'babies'        => (int) $booking->babies,
+             'total_mxn'     => (float) $booking->total_mxn,
+         ];
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            $balance = \AmirBooking\Core\PricingEngine::balance_due( $booking );
++            $public += [
++                'payment_method' => 'bank_transfer', 'currency' => 'EUR',
++                'payment_status' => $balance <= 0 ? 'paid' : ( $balance < $booking->total_mxn ? 'partial' : 'unpaid' ),
++                'balance_due' => $balance,
++            ];
++        }
++        return $public;
+     }
+
+     private function cleanup_failed_booking( int $booking_id ): void {
+@@ -1153,6 +1189,10 @@
              'policy_accepted'  => [ 'required' => false, 'type' => 'boolean' ],
              'terms_accepted'   => [ 'required' => false, 'type' => 'boolean' ],
              'addons'           => [ 'required' => false, 'type' => 'array' ],
@@ -39,9 +183,266 @@
              'option_id'        => [ 'required' => false, 'type' => 'integer', 'minimum' => 0 ],
          ];
      }
+--- a/includes/api/class-tours-controller.php
++++ b/includes/api/class-tours-controller.php
+@@ -140,6 +140,7 @@
+
+         $cached = get_transient( "amir_tour_{$id}_{$lang}" );
+         if ( $cached !== false ) {
++            $cached['bank_transfer_available'] = (bool) \AmirBooking\Core\BankTransfers::settings( $id );
+             return rest_ensure_response( $cached );
+         }
+
+@@ -175,6 +176,7 @@
+
+         set_transient( "amir_tour_{$id}_{$lang}", $data, 10 * MINUTE_IN_SECONDS );
+
++        $data['bank_transfer_available'] = (bool) \AmirBooking\Core\BankTransfers::settings( $id );
+         return rest_ensure_response( $data );
+     }
+
+--- /dev/null
++++ b/includes/core/class-bank-transfers.php
+@@ -0,0 +1,181 @@
++<?php
++namespace AmirBooking\Core;
++
++defined( 'ABSPATH' ) || exit;
++
++final class BankTransfers {
++    const OPTION = 'tf_bank_settings';
++
++    public static function allowed(): bool {
++        return current_user_can( 'manage_options' ) || current_user_can( 'manage_amir_booking' );
++    }
++
++    public static function configure( array $input ): void {
++        global $wpdb;
++        if ( ! current_user_can( 'manage_options' ) ) {
++            throw new \RuntimeException( 'Acceso restringido.' );
++        }
++        $old = get_option( self::OPTION, [] );
++        if ( empty( $input['enabled'] ) ) {
++            if ( $old ) {
++                update_option( self::OPTION, [ 'enabled' => false ] + $old, false );
++            }
++            return;
++        }
++        $config = [
++            'enabled' => true,
++            'bank' => sanitize_text_field( $input['bank'] ?? '' ),
++            'holder' => sanitize_text_field( $input['holder'] ?? '' ),
++            'iban' => strtoupper( preg_replace( '/\s+/', '', (string) ( $input['iban'] ?? '' ) ) ),
++            'days' => (int) ( $input['days'] ?? 0 ),
++            'tours' => array_filter( array_map( 'absint', (array) ( $input['tours'] ?? [] ) ) ),
++        ];
++        $iban = $config['iban'];
++        if ( ! preg_match( '/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/D', $iban ) ) {
++            throw new \RuntimeException( 'Comprueba el formato del IBAN.' );
++        }
++        $mod = 0;
++        foreach ( str_split( substr( $iban, 4 ) . substr( $iban, 0, 4 ) ) as $char ) {
++            $mod = (int) ( $mod . ( is_numeric( $char ) ? $char : ord( $char ) - 55 ) ) % 97;
++        }
++        if ( $mod !== 1 || ! $config['bank'] || ! $config['holder'] || ! $config['tours']
++            || $config['days'] < 1 || $config['days'] > 30 || Currency::code() !== 'EUR' ) {
++            throw new \RuntimeException( 'Revisa IBAN, banco, titular, tours, moneda EUR y plazo de 1 a 30 días.' );
++        }
++        $p = $wpdb->prefix;
++        $charset = $wpdb->get_charset_collate();
++        $queries = [
++            "CREATE TABLE IF NOT EXISTS {$p}tf_transfers (
++                booking_id bigint unsigned PRIMARY KEY, deadline bigint unsigned NOT NULL,
++                due_cents bigint unsigned NOT NULL, paid_cents bigint unsigned NOT NULL DEFAULT 0,
++                KEY expiry (paid_cents, deadline)
++            ) ENGINE=InnoDB $charset",
++            "CREATE TABLE IF NOT EXISTS {$p}tf_receipts (
++                reference varchar(80) PRIMARY KEY, booking_id bigint unsigned NOT NULL,
++                cents bigint unsigned NOT NULL, received date NOT NULL, note text NOT NULL,
++                operator_id bigint unsigned NOT NULL, recorded_at datetime NOT NULL, KEY booking (booking_id)
++            ) ENGINE=InnoDB $charset",
++        ];
++        foreach ( $queries as $sql ) {
++            if ( false === $wpdb->query( $sql ) ) {
++                throw new \RuntimeException( 'No se pudo preparar la conciliación.' );
++            }
++        }
++        update_option( self::OPTION, $config, false );
++        if ( get_option( self::OPTION ) !== $config ) {
++            throw new \RuntimeException( 'No se pudo guardar la configuración.' );
++        }
++    }
++
++    public static function settings( int $tour ): array {
++        global $wpdb;
++        $config = get_option( self::OPTION, [] );
++        if ( empty( $config['enabled'] ) || ! in_array( $tour, $config['tours'], true ) || Currency::code() !== 'EUR' ) {
++            return [];
++        }
++        return $wpdb->get_var( $wpdb->prepare(
++            "SELECT id FROM {$wpdb->prefix}amir_tours WHERE id=%d AND status='active'
++             AND COALESCE(provider_id,0)=0 AND request_only=0 AND custom_quote=0", $tour
++        ) ) ? $config : [];
++    }
++
++    public static function changed( object $row, string $reason ): void {
++        $year = (int) substr( $row->tour_date, 0, 4 );
++        $month = (int) substr( $row->tour_date, 5, 2 );
++        delete_transient( "amir_avail_{$row->tour_id}_{$year}_{$month}" );
++        do_action( 'tourflow_inventory_changed', [
++            'tour_id' => (int) $row->tour_id, 'schedule_id' => (int) $row->schedule_id,
++            'date' => $row->tour_date, 'booking_id' => (int) $row->id, 'reason' => $reason,
++        ] );
++    }
++
++    public static function instructions( BookingResult $result, array $config, int $deadline ): array {
++        $booking = ( new BookingManager() )->get_booking( $result->booking_id );
++        self::changed( $booking, 'transfer_pending' );
++        $ref = $result->booking_ref;
++        $expires = wp_date( DATE_ATOM, $deadline );
++        $amount = number_format( $result->charge_mxn, 2, ',', '.' );
++        $sent = wp_mail( $booking->customer_email, "Transferencia pendiente · $ref",
++            "Importe: $amount EUR\nConcepto: $ref\nTitular: {$config['holder']}\nBanco: {$config['bank']}\nIBAN: {$config['iban']}\nVence: $expires\nPendiente de verificación del ingreso." );
++        return [
++            'success' => true, 'booking_id' => $result->booking_id, 'booking_ref' => $ref,
++            'payment_method' => 'bank_transfer', 'status' => 'pending', 'payment_status' => 'unpaid',
++            'requires_payment' => true, 'currency' => 'EUR', 'total_mxn' => $result->total_mxn,
++            'amount_due_now' => $result->charge_mxn, 'instructions_sent' => $sent,
++            'transfer' => [
++                'holder' => $config['holder'], 'bank' => $config['bank'], 'iban' => $config['iban'],
++                'reference' => $ref, 'expires_at' => $expires,
++            ],
++        ];
++    }
++
++    public static function record( int $id, array $input ): bool {
++        global $wpdb;
++        if ( ! self::allowed() ) {
++            throw new \RuntimeException( 'Acceso restringido.' );
++        }
++        $amount = trim( (string) ( $input['amount'] ?? '' ) );
++        $reference = strtoupper( trim( (string) ( $input['reference'] ?? '' ) ) );
++        $date = (string) ( $input['received'] ?? '' );
++        $day = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date );
++        if ( ! preg_match( '/^(\d{1,9})(?:[.,](\d{1,2}))?$/D', $amount, $parts )
++            || ! preg_match( '/^[A-Z0-9._\/-]{1,80}$/D', $reference )
++            || ! $day || $day->format( 'Y-m-d' ) !== $date || $date > current_time( 'Y-m-d' ) ) {
++            throw new \RuntimeException( 'Comprueba importe, referencia bancaria y fecha de ingreso.' );
++        }
++        $cents = (int) $parts[1] * 100 + (int) str_pad( $parts[2] ?? '', 2, '0' );
++        $p = $wpdb->prefix;
++        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
++            throw new \RuntimeException( 'No se pudo iniciar el registro.' );
++        }
++        try {
++            $row = $wpdb->get_row( $wpdb->prepare(
++                "SELECT b.*, t.paid_cents, t.due_cents, t.deadline FROM {$p}amir_bookings b
++                 JOIN {$p}tf_transfers t ON b.id=t.booking_id
++                 WHERE b.id=%d AND b.payment_gateway='bank_transfer' AND b.status IN ('pending','confirmed') FOR UPDATE", $id
++            ) );
++            if ( ! $row || ( ! (int) $row->paid_cents && $row->deadline <= time() ) ) {
++                throw new \RuntimeException( 'Reserva cerrada o vencida. Revisa disponibilidad antes de continuar.' );
++            }
++            $paid = $cents + (int) $row->paid_cents;
++            $total = (int) round( $row->total_mxn * 100 );
++            if ( $cents <= 0 || $paid > $total ) {
++                throw new \RuntimeException( 'El importe debe ser positivo y no superar el saldo.' );
++            }
++            $now = current_time( 'mysql' );
++            $saved = $wpdb->query( $wpdb->prepare(
++                "INSERT INTO {$p}tf_receipts (reference, booking_id, cents, received, note, operator_id, recorded_at)
++                 VALUES (%s,%d,%d,%s,%s,%d,%s) ON DUPLICATE KEY UPDATE reference=reference",
++                $reference, $id, $cents, $date, sanitize_textarea_field( $input['note'] ?? '' ), get_current_user_id(), $now
++            ) );
++            if ( 1 !== $saved ) {
++                throw new \RuntimeException( 'Referencia duplicada o error al guardar el ingreso.' );
++            }
++            $confirm = $row->status === 'pending' && $paid >= $row->due_cents;
++            $changes = [];
++            if ( $confirm ) {
++                $changes = [ 'status' => 'confirmed', 'confirmed_at' => $now ];
++            }
++            if ( $paid === $total ) {
++                $changes['balance_paid_at'] = $now;
++            }
++            if ( 1 !== $wpdb->update( $p . 'tf_transfers', [ 'paid_cents' => $paid ], [ 'booking_id' => $id ] )
++                || ( $changes && 1 !== $wpdb->update( $p . 'amir_bookings', $changes, [ 'id' => $id ] ) )
++                || false === $wpdb->query( 'COMMIT' ) ) {
++                throw new \RuntimeException( 'No se pudo conciliar. Verifica el historial.' );
++            }
++        } catch ( \Throwable $e ) {
++            $wpdb->query( 'ROLLBACK' );
++            throw $e;
++        }
++        if ( $confirm ) {
++            self::changed( $row, 'transfer_confirmed' );
++            ( new BookingManager() )->notify_confirmed_tour( $id );
++        } elseif ( $paid === $total ) {
++            do_action( 'amir_booking_balance_paid', $id );
++        }
++        return wp_mail( $row->customer_email, "Ingreso recibido · {$row->booking_ref}",
++            sprintf( "Ingreso de %.2f EUR el %s. Total recibido %.2f EUR. Pendiente %.2f EUR.",
++                $cents / 100, $date, $paid / 100, ( $total - $paid ) / 100 ) );
++    }
++}
 --- a/includes/core/class-booking-manager.php
 +++ b/includes/core/class-booking-manager.php
-@@ -265,6 +265,10 @@
+@@ -54,7 +54,7 @@
+      * El cupo queda temporalmente reservado. Si el pago no se completa
+      * en amir_pending_expire_mins minutos, se libera automáticamente.
+      */
+-    public function create_pending( array $data ): BookingResult {
++    public function create_pending( array $data, int $transfer_deadline = 0 ): BookingResult {
+         global $wpdb;
+
+         // Liberar el cupo (y el uso del cupón) de reservas impagas ya vencidas
+@@ -141,6 +141,9 @@
+             "SELECT custom_quote, price_model FROM {$wpdb->prefix}amir_tours WHERE id = %d", (int) $data['tour_id']
+         ) );
+         if ( $tour_flags && $tour_flags->custom_quote ) {
++            if ( $transfer_deadline ) {
++                return BookingResult::error( 'Transferencia no disponible.' );
++            }
+             return $this->create_custom_quote_request( $data );
+         }
+
+@@ -205,7 +208,19 @@
+         $access_token = self::generate_access_token();
+
+         // ── Transacción con bloqueo para prevenir overbooking concurrente ──────
+-        $wpdb->query( 'START TRANSACTION' );
++        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
++            return BookingResult::error( 'No se pudo reservar el cupo.' );
++        }
++
++        // Una fila estable serializa la primera venta aunque no existan reservas.
++        $tour_row = $wpdb->get_row( $wpdb->prepare(
++            "SELECT max_capacity, price_model, provider_id, provider_charge_mode, request_only, deposit_enabled, deposit_pct FROM {$wpdb->prefix}amir_tours WHERE id = %d FOR UPDATE",
++            (int) $data['tour_id']
++        ) );
++        if ( ! $tour_row ) {
++            $wpdb->query( 'ROLLBACK' );
++            return BookingResult::error( 'No se pudo verificar el tour.' );
++        }
+
+         // Re-leer cupos ocupados con bloqueo exclusivo (FOR UPDATE)
+         // Esto garantiza que dos peticiones simultáneas no pasen la misma validación
+@@ -220,10 +235,10 @@
+             $data['date']
+         ) );
+
+-        $tour_row = $wpdb->get_row( $wpdb->prepare(
+-            "SELECT max_capacity, price_model, provider_id, provider_charge_mode, request_only, deposit_enabled, deposit_pct FROM {$wpdb->prefix}amir_tours WHERE id = %d",
+-            (int) $data['tour_id']
+-        ) );
++        if ( ! empty( $wpdb->last_error ) ) {
++            $wpdb->query( 'ROLLBACK' );
++            return BookingResult::error( 'No se pudo verificar el cupo.' );
++        }
+         $max_capacity = (int) ( $tour_row->max_capacity ?? 0 );
+
+         // Tours "grupo" (price_model='group', ej. charter/tour privado
+@@ -265,6 +280,10 @@
                  "SELECT option_stock FROM {$wpdb->prefix}amir_prices WHERE id = %d AND tour_id = %d AND person_type = 'option' FOR UPDATE",
                  $option_id, (int) $data['tour_id']
              ) );
@@ -52,6 +453,147 @@
              if ( $option_row && $option_row->option_stock !== null ) {
                  $option_booked = (int) $wpdb->get_var( $wpdb->prepare(
                      "SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings
+@@ -273,7 +292,7 @@
+                      FOR UPDATE",
+                     (int) $data['tour_id'], $data['date'], $option_id
+                 ) );
+-                if ( $option_booked >= (int) $option_row->option_stock ) {
++                if ( ! empty( $wpdb->last_error ) || $option_booked >= (int) $option_row->option_stock ) {
+                     $wpdb->query( 'ROLLBACK' );
+                     return BookingResult::error( ( $data['lang'] ?? 'es' ) === 'es'
+                         ? 'No hay disponibilidad: esta opción ya no tiene cupo para esta fecha'
+@@ -390,6 +409,16 @@
+             $insert_formats[] = '%s';
+         }
+
++        if ( $transfer_deadline ) {
++            if ( $is_free_booking || $provider_id_for_tour || $booking_status !== 'pending' || $partner_id
++                || ! BankTransfers::settings( (int) $data['tour_id'] ) ) {
++                $wpdb->query( 'ROLLBACK' );
++                return BookingResult::error( 'Transferencia no disponible.' );
++            }
++            $insert_data['payment_gateway'] = 'bank_transfer';
++            $insert_formats[] = '%s';
++        }
++
+         $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
+
+         if ( ! $inserted ) {
+@@ -398,6 +427,14 @@
+         }
+
+         $booking_id = $wpdb->insert_id;
++
++        if ( $transfer_deadline && ! $wpdb->insert( $wpdb->prefix . 'tf_transfers', [
++            'booking_id' => $booking_id, 'deadline' => $transfer_deadline,
++            'due_cents' => (int) round( $charge_mxn * 100 ),
++        ] ) ) {
++            $wpdb->query( 'ROLLBACK' );
++            return BookingResult::error( 'No se pudo registrar la transferencia.' );
++        }
+
+         // Persistir los add-ons ya validados/tarifados por el quote — a
+         // diferencia del cupón (que se marca usado fuera de la transacción
+@@ -440,7 +477,10 @@
+             return BookingResult::error( self::msg( $data, 'Este cupón ya alcanzó su límite de usos. Por favor actualiza la página e intenta de nuevo.', 'That discount code has reached its usage limit. Please refresh the page and try again.' ) );
+         }
+
+-        $wpdb->query( 'COMMIT' );
++        if ( false === $wpdb->query( 'COMMIT' ) ) {
++            $wpdb->query( 'ROLLBACK' );
++            return BookingResult::error( 'No se pudo verificar la reserva.' );
++        }
+
+         // Invalidar caché de disponibilidad para este tour/mes
+         $date_parts = explode( '-', $data['date'] );
+@@ -954,6 +994,10 @@
+         global $wpdb;
+
+         $booking = $this->get_booking( $booking_id );
++
++        if ( ( $booking->payment_gateway ?? '' ) === 'bank_transfer' ) {
++            return false;
++        }
+
+         // Depósito parcial ("Depósito parcial por tour") — un cobro que
+         // llega sobre una reserva YA `confirmed`, con depósito cobrado y
+@@ -1342,6 +1386,10 @@
+             return;
+         }
+
++        $this->notify_confirmed_tour( $booking_id );
++    }
++
++    public function notify_confirmed_tour( int $booking_id ): void {
+         // Email de confirmación — disparado por el hook amir_booking_confirmed
+         // (no usar cron + do_action simultáneamente: causaría doble envío)
+         do_action( 'amir_booking_confirmed', $booking_id );
+@@ -1571,8 +1619,24 @@
+             return BookingResult::error( 'Esta reserva ya fue cancelada o completada' );
+         }
+
++        $bank = ( $booking->payment_gateway ?? '' ) === 'bank_transfer';
++        if ( $bank ) {
++            if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
++                return BookingResult::error( 'No se pudo comprobar el ingreso.' );
++            }
++            $paid = $wpdb->get_var( $wpdb->prepare(
++                "SELECT t.paid_cents FROM {$wpdb->prefix}amir_bookings b
++                 JOIN {$wpdb->prefix}tf_transfers t ON b.id=t.booking_id
++                 WHERE b.id=%d AND b.status=%s FOR UPDATE", $booking_id, $booking->status
++            ) );
++            if ( $paid === null ) {
++                $wpdb->query( 'ROLLBACK' );
++                return BookingResult::error( 'Revisa la reserva antes de cancelar.' );
++            }
++        }
++
+         // Calcular política de reembolso
+-        $refund = $this->calculate_refund( $booking, $reason_type );
++        $refund = $this->calculate_refund( $booking, $reason_type, $bank ? $paid / 100 : null );
+
+         $status_map = [
+             'weather'           => 'cancelled_weather',
+@@ -1602,13 +1666,20 @@
+             [ '%d', '%s' ]
+         );
+
++        if ( $bank ) {
++            if ( ! $updated || false === $wpdb->query( 'COMMIT' ) ) {
++                $wpdb->query( 'ROLLBACK' );
++                return BookingResult::error( 'No se pudo verificar la cancelación.' );
++            }
++            BankTransfers::changed( $booking, 'transfer_cancelled' );
++        }
+         if ( ! $updated ) {
+             return BookingResult::error( 'Esta reserva ya fue cancelada o completada' );
+         }
+
+         // Procesar reembolso con la pasarela que corresponda (Stripe o MP)
+         $charge_ref = $booking->gateway_charge_id ?: $booking->stripe_charge_id;
+-        if ( $refund['refund_mxn'] > 0 && $charge_ref ) {
++        if ( ! $bank && $refund['refund_mxn'] > 0 && $charge_ref ) {
+             do_action( 'amir_process_gateway_refund', $booking_id, $refund['refund_mxn'] );
+         }
+
+@@ -1628,7 +1699,7 @@
+      *   3–6 días antes → 50% reembolso (50% cargo)
+      *   0–2 días antes → 0% reembolso (100% cargo)
+      */
+-    private function calculate_refund( object $booking, string $reason_type ): array {
++    private function calculate_refund( object $booking, string $reason_type, ?float $received = null ): array {
+         // Depósito parcial por tour ("Depósito parcial por tour",
+         // CONTRIBUTING.md) — la política de cancelación (100/50/0% según
+         // antelación) se aplica sobre el monto REALMENTE cobrado (el
+@@ -1637,7 +1708,7 @@
+         // nunca se cobró. deposit_pct=0 (default, sin depósito) deja
+         // $charged_mxn === total_mxn, comportamiento idéntico al de antes.
+         // Los extras globales se cobraron enteros, así que cuentan enteros.
+-        $charged_mxn = PricingEngine::deposit_charged( $booking );
++        $charged_mxn = $received ?? PricingEngine::deposit_charged( $booking );
+
+         // Cancelación por el operador, o por el proveedor externo (rechazo o
+         // vencimiento del plazo de aprobación) = siempre reembolso total, no
 --- a/includes/core/class-installer.php
 +++ b/includes/core/class-installer.php
 @@ -406,23 +406,7 @@
@@ -79,6 +621,68 @@
              booking_source           ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request') NOT NULL DEFAULT 'direct',
              lang                     VARCHAR(5) NOT NULL DEFAULT 'es',
              customer_name            VARCHAR(255) NOT NULL DEFAULT '',
+--- a/includes/core/class-pending-expiry.php
++++ b/includes/core/class-pending-expiry.php
+@@ -84,7 +84,7 @@
+
+ 		$rows = $wpdb->get_results( $wpdb->prepare(
+ 			"SELECT id, coupon_code, created_at, payment_failed_at, tour_date FROM {$wpdb->prefix}amir_bookings
+-			 WHERE status = 'pending' AND created_at < %s
++			 WHERE status = 'pending' AND COALESCE(payment_gateway,'') <> 'bank_transfer' AND created_at < %s
+ 			 ORDER BY created_at ASC
+ 			 LIMIT 500",
+ 			$cutoff
+@@ -100,6 +100,21 @@
+
+ 			if ( self::expire_row( $row, 'Pago no completado a tiempo — reserva vencida.' ) ) {
+ 				$released++;
++			}
++		}
++
++		if ( class_exists( BankTransfers::class ) && get_option( BankTransfers::OPTION ) ) {
++			$due = $wpdb->get_results( $wpdb->prepare(
++				"SELECT b.id, b.coupon_code, b.tour_date, b.tour_id, b.schedule_id
++				 FROM {$wpdb->prefix}amir_bookings b JOIN {$wpdb->prefix}tf_transfers t ON t.booking_id=b.id
++				 WHERE b.status='pending' AND b.payment_gateway='bank_transfer' AND t.paid_cents=0
++				 AND t.deadline<=%d ORDER BY t.deadline LIMIT 500", time()
++			) );
++			foreach ( (array) $due as $row ) {
++				if ( self::expire_row( $row, 'Transferencia vencida sin ingresos.', true ) ) {
++					BankTransfers::changed( $row, 'transfer_expired' );
++					$released++;
++				}
+ 			}
+ 		}
+
+@@ -135,7 +150,7 @@
+
+ 		$rows = $wpdb->get_results( $wpdb->prepare(
+ 			"SELECT id, coupon_code, created_at, payment_failed_at, tour_date FROM {$wpdb->prefix}amir_bookings
+-			 WHERE status = 'pending' AND LOWER(customer_email) = %s AND created_at > %s
++			 WHERE status = 'pending' AND COALESCE(payment_gateway,'') <> 'bank_transfer' AND LOWER(customer_email) = %s AND created_at > %s
+ 			 LIMIT 100",
+ 			$email,
+ 			$since
+@@ -152,12 +167,17 @@
+ 	}
+
+ 	/** Pasa UNA reserva 'pending' a 'payment_expired', devuelve el cupón y avisa; false si ya no estaba pending. */
+-	private static function expire_row( object $row, string $note ): bool {
++	private static function expire_row( object $row, string $note, bool $bank = false ): bool {
+ 		global $wpdb;
+
+ 		// UPDATE condicionado al status — si un webhook/confirm-payment
+ 		// confirmó esta reserva justo ahora, no se le pisa el estado.
+-		$claimed = $wpdb->query( $wpdb->prepare(
++		$claimed = $bank ? $wpdb->query( $wpdb->prepare(
++			"UPDATE {$wpdb->prefix}amir_bookings b JOIN {$wpdb->prefix}tf_transfers t ON t.booking_id=b.id
++			 SET b.status='payment_expired', b.internal_notes=CONCAT(COALESCE(b.internal_notes,''),%s)
++			 WHERE b.id=%d AND b.status='pending' AND b.payment_gateway='bank_transfer'
++			 AND t.paid_cents=0 AND t.deadline<=%d", "\n" . $note, $row->id, time()
++		) ) : $wpdb->query( $wpdb->prepare(
+ 			"UPDATE {$wpdb->prefix}amir_bookings
+ 			 SET status = 'payment_expired',
+ 			     internal_notes = CONCAT( COALESCE( internal_notes, '' ), %s )
 --- a/includes/core/class-plugin.php
 +++ b/includes/core/class-plugin.php
 @@ -113,7 +113,7 @@
@@ -106,6 +710,31 @@
          }
 
          // Pro Max: flujo continuo de descubrimiento (§ 16.15 CONTRIBUTING.md).
+--- a/includes/core/class-pricing-engine.php
++++ b/includes/core/class-pricing-engine.php
+@@ -571,6 +571,11 @@
+
+     /** Saldo que falta cobrar hoy: 0 si no hay depósito o ya se cobró. */
+     public static function balance_due( object $b ): float {
++        if ( ( $b->payment_gateway ?? "" ) === "bank_transfer" ) {
++            global $wpdb;
++            $paid = $wpdb->get_var( $wpdb->prepare( "SELECT paid_cents FROM {$wpdb->prefix}tf_transfers WHERE booking_id=%d", $b->id ) );
++            return max( 0.0, round( $b->total_mxn - (int) $paid / 100, 2 ) );
++        }
+         return empty( $b->balance_paid_at ) ? self::deposit_balance( $b ) : 0.0;
+     }
+
+--- a/includes/core/class-shortcodes.php
++++ b/includes/core/class-shortcodes.php
+@@ -468,7 +468,7 @@
+             // confirmada con saldo de depósito pendiente: montar el flujo de
+             // pago real justo debajo del estado, en la misma página.
+             $pay_widget = '';
+-            if ( in_array( $b->status, array( 'awaiting_payment', 'pending' ), true ) || $balance_pending ) {
++            if ( ( $b->payment_gateway ?? '' ) !== 'bank_transfer' && ( in_array( $b->status, array( 'awaiting_payment', 'pending' ), true ) || $balance_pending ) ) {
+                 self::enqueue_widget_assets();
+                 $pay_widget = '<div style="background:#fff;padding:0 24px 24px;">'
+                     . sprintf(
 --- /dev/null
 +++ b/includes/cpt/class-price-options.php
 @@ -0,0 +1,93 @@
@@ -475,7 +1104,7 @@
 +}
 --- a/includes/panel/class-manager-panel.php
 +++ b/includes/panel/class-manager-panel.php
-@@ -386,7 +386,17 @@
+@@ -386,7 +386,23 @@
  			exit;
  		}
 
@@ -484,6 +1113,12 @@
 +		}
 +
  		switch ( $page ) {
++			case 'transferencias':
++				$body = self::main( static function () {
++					TransferSection::render();
++				} );
++				self::render_shell( 'Transferencias', self::nav( 'transferencias' ) . $body );
++				break;
 +			case 'modulos':
 +				$body = self::main( static function () {
 +					ManagerModules::render( self::lang(), [] );
@@ -493,7 +1128,7 @@
  			case 'rapido':
  				self::render_shell(
  					self::tt( 'Panel rápido', 'Quick panel' ),
-@@ -606,7 +616,7 @@
+@@ -606,7 +622,7 @@
  		$today_data    = $dashboard->get_day_summary( $today );
  		$tomorrow_data = $dashboard->get_day_summary( $tomorrow );
 
@@ -502,7 +1137,7 @@
  		$today_rooms    = $rooms_enabled ? $dashboard->get_room_day_summary( $today ) : [ 'arrivals' => [], 'departures' => [] ];
  		$tomorrow_rooms = $rooms_enabled ? $dashboard->get_room_day_summary( $tomorrow ) : [ 'arrivals' => [], 'departures' => [] ];
 
-@@ -633,8 +643,8 @@
+@@ -633,8 +649,8 @@
  		// pantalla de entrada del panel, no a 2-3 navegaciones.
  		$quick_actions = '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'reservas' ) ) ) . '"><span class="tfp-quick-icon">📋</span>' . esc_html( self::tt( 'Nueva reserva', 'New booking' ) ) . '</a>'
  			. '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'tours' ) ) ) . '"><span class="tfp-quick-icon">🏄</span>' . esc_html( self::tt( 'Nuevo tour', 'New tour' ) ) . '</a>'
@@ -513,7 +1148,7 @@
 
  		self::render_shell(
  			self::tt( 'Dashboard', 'Dashboard' ),
-@@ -685,6 +695,9 @@
+@@ -685,6 +701,9 @@
  	 * fuera de wp-admin, reskineado encima con un CSS propio).
  	 */
  	private static function render_shell( string $title, string $body, bool $with_nav = true, bool $with_media = false ): void {
@@ -523,12 +1158,15 @@
  		wp_enqueue_style( 'common' );
  		wp_enqueue_style( 'forms' );
  		wp_enqueue_style( 'buttons' );
-@@ -825,6 +838,10 @@
+@@ -825,6 +844,13 @@
  			];
  		}
 
 +		if ( current_user_can( 'manage_options' ) ) {
 +			$items['modulos'] = [ '⚙', self::tt( 'Módulos', 'Modules' ) ];
++		}
++		if ( current_user_can( 'manage_options' ) || ( current_user_can( 'manage_amir_booking' ) && get_option( 'tf_bank_settings' ) ) ) {
++			$items['transferencias'] = [ '€', 'Transferencias' ];
 +		}
 +		$items = array_filter( $items, [ ManagerModules::class, 'enabled' ], ARRAY_FILTER_USE_KEY );
  		$links = '';
@@ -536,6 +1174,15 @@
  			$is_active = $slug === $active ? ' is-active' : '';
 --- a/includes/panel/class-quick-section.php
 +++ b/includes/panel/class-quick-section.php
+@@ -104,7 +104,7 @@
+ 			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+ 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+ 			        b.adults, b.children, b.babies, b.participant_names,
+-			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
++			        b.status, b.payment_gateway, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+ 			        t.name_es as tour_name_es, t.name_en as tour_name_en, b.price_option_label_es, b.price_option_label_en,
+ 			        r.name_es as room_name_es, r.name_en as room_name_en,
+ 			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
 @@ -148,7 +148,7 @@
  			wp_die( esc_html( self::tt( $lang, 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
  		}
@@ -545,6 +1192,60 @@
  		$tab        = ( $show_rooms && ( $_GET['tab'] ?? 'tours' ) === 'rooms' ) ? 'rooms' : 'tours';
  		?>
  		<main class="tfp-main">
+@@ -382,7 +382,7 @@
+ 		global $wpdb;
+ 		$booking_id = (int) ( $_POST['booking_id'] ?? 0 );
+ 		$b = ( new \AmirBooking\Core\BookingManager() )->get_booking( $booking_id );
+-		if ( ! $b || $b->status !== 'confirmed' || ( $b->item_type ?? 'tour' ) !== 'tour'
++		if ( ! $b || ( $b->payment_gateway ?? '' ) === 'bank_transfer' || $b->status !== 'confirmed' || ( $b->item_type ?? 'tour' ) !== 'tour'
+ 			|| (int) ( $b->deposit_pct ?? 0 ) <= 0 || ! empty( $b->balance_paid_at ) ) {
+ 			return '<div class="notice notice-error"><p>' . esc_html( self::tt( $lang, 'Esta reserva no tiene un saldo de depósito pendiente.', 'This booking has no pending deposit balance.' ) ) . '</p></div>';
+ 		}
+@@ -469,7 +469,7 @@
+ 			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+ 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+ 			        b.adults, b.children, b.babies, b.participant_names,
+-			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
++			        b.status, b.payment_gateway, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+ 			        t.name_es as tour_name_es, t.name_en as tour_name_en, b.price_option_label_es, b.price_option_label_en,
+ 			        r.name_es as room_name_es, r.name_en as room_name_en,
+ 			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+@@ -503,7 +503,7 @@
+ 			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+ 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+ 			        b.adults, b.children, b.babies, b.participant_names,
+-			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
++			        b.status, b.payment_gateway, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+ 			        t.name_es as tour_name_es, t.name_en as tour_name_en, b.price_option_label_es, b.price_option_label_en,
+ 			        r.name_es as room_name_es, r.name_en as room_name_en,
+ 			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+@@ -537,7 +537,7 @@
+ 			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+ 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+ 			        b.adults, b.children, b.babies, b.participant_names,
+-			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
++			        b.status, b.payment_gateway, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+ 			        t.name_es as tour_name_es, t.name_en as tour_name_en, b.price_option_label_es, b.price_option_label_en,
+ 			        r.name_es as room_name_es, r.name_en as room_name_en,
+ 			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+@@ -570,7 +570,7 @@
+ 			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+ 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+ 			        b.adults, b.children, b.babies, b.participant_names,
+-			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
++			        b.status, b.payment_gateway, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+ 			        t.name_es as tour_name_es, t.name_en as tour_name_en, b.price_option_label_es, b.price_option_label_en,
+ 			        r.name_es as room_name_es, r.name_en as room_name_en,
+ 			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+@@ -798,7 +798,7 @@
+ 			: ( $b->tour_name_es ?: $b->room_name_es ?: $b->booking_ref );
+ 		$activity .= \AmirBooking\Core\PricingEngine::option_suffix( $b, $lang === 'en' );
+
+-		$pending_balance = $b->status === 'confirmed' && ( $b->item_type ?? 'tour' ) === 'tour'
++		$pending_balance = ( $b->payment_gateway ?? '' ) !== 'bank_transfer' && $b->status === 'confirmed' && ( $b->item_type ?? 'tour' ) === 'tour'
+ 			&& (int) ( $b->deposit_pct ?? 0 ) > 0 && empty( $b->balance_paid_at );
+ 		$has_deposit = (int) ( $b->deposit_pct ?? 0 ) > 0;
+
 --- a/includes/panel/class-tours-section.php
 +++ b/includes/panel/class-tours-section.php
 @@ -215,7 +215,9 @@
@@ -558,6 +1259,125 @@
  			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( self::tt( $lang, 'Tour guardado.', 'Tour saved.' ) ) . '</p></div>';
  		}
 
+--- /dev/null
++++ b/includes/panel/class-transfer-section.php
+@@ -0,0 +1,116 @@
++<?php
++namespace TourFlow\Panel;
++
++use AmirBooking\Core\{BankTransfers, PendingExpiry};
++
++defined( 'ABSPATH' ) || exit;
++
++final class TransferSection {
++    public static function render(): void {
++        global $wpdb;
++        if ( ! BankTransfers::allowed() ) {
++            wp_die( 'Acceso restringido.', '', [ 'response' => 403 ] );
++        }
++        $notice = '';
++        if ( 'POST' === ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
++            check_admin_referer( 'tf_bank' );
++            $data = wp_unslash( $_POST );
++            try {
++                if ( isset( $data['configure'] ) ) {
++                    BankTransfers::configure( $data );
++                    $notice = 'Configuración guardada.';
++                } else {
++                    $sent = BankTransfers::record( (int) ( $data['booking_id'] ?? 0 ), $data );
++                    $notice = $sent ? 'Ingreso registrado.' : 'Ingreso registrado. Falló el envío del recibo.';
++                }
++            } catch ( \RuntimeException $error ) {
++                $notice = $error->getMessage();
++            }
++        }
++        $config = get_option( BankTransfers::OPTION, [] );
++        $p = $wpdb->prefix;
++        $ref = sanitize_text_field( wp_unslash( $_GET['ref'] ?? '' ) );
++        ?>
++        <style>
++        .tf-bank{max-width:48rem;margin:auto;overflow-wrap:anywhere;color:#193e42}
++        .tf-bank article,.tf-bank details,.tf-bank form{background:white;border-radius:14px;padding:1rem;margin:1rem 0;border:1px solid #d5e4e6}
++        .tf-bank form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
++        .tf-bank label,.tf-bank summary{display:block;font-weight:600;cursor:pointer;min-width:0}
++        .tf-bank input:not([type=checkbox]),.tf-bank button{display:block;box-sizing:border-box;min-height:44px;width:100%;min-width:0;border:1px solid #adc6c7;border-radius:8px;font-size:16px;padding:.5rem}
++        .tf-bank button{background:#086a62;color:white;align-self:end;cursor:pointer}
++        .tf-bank .wide{grid-column:1/-1}.tf-bank [role=status]{background:#fff3ce;padding:1rem}
++        </style>
++        <section class="tf-bank"><h1>Transferencias</h1>
++        <?php if ( $notice ) : ?><p role="status"><?php echo esc_html( $notice ); ?></p><?php endif; ?>
++        <p><?php echo empty( $config['enabled'] ) ? 'Nuevas transferencias desactivadas.' : 'Aceptando transferencias en los tours seleccionados.'; ?></p>
++        <?php if ( current_user_can( 'manage_options' ) ) : ?>
++        <details><summary>Configurar cuenta y tours ▾</summary>
++        <form method="post">
++            <?php wp_nonce_field( 'tf_bank' ); ?>
++            <input type="hidden" name="configure" value="1">
++            <label class="wide"><input type="checkbox" name="enabled" value="1" <?php checked( ! empty( $config['enabled'] ) ); ?>> Permitir nuevas reservas por transferencia en EUR</label>
++            <?php foreach ( [ 'holder' => 'Titular', 'bank' => 'Banco', 'iban' => 'IBAN' ] as $key => $label ) : ?>
++                <label><?php echo esc_html( $label ); ?><input name="<?php echo esc_attr( $key ); ?>" value="<?php echo esc_attr( $config[$key] ?? '' ); ?>"></label>
++            <?php endforeach; ?>
++            <label>Plazo en días<input type="number" min="1" max="30" name="days" value="<?php echo (int) ( $config['days'] ?? 3 ); ?>"></label>
++            <div class="wide">Tours directos habilitados</div>
++            <?php foreach ( $wpdb->get_results( "SELECT id,name_es FROM {$p}amir_tours WHERE status='active' AND COALESCE(provider_id,0)=0 AND request_only=0 AND custom_quote=0 ORDER BY name_es" ) as $tour ) : ?>
++                <label><input type="checkbox" name="tours[]" value="<?php echo (int) $tour->id; ?>" <?php checked( in_array( (int) $tour->id, $config['tours'] ?? [], true ) ); ?>> <?php echo esc_html( $tour->name_es ); ?></label>
++            <?php endforeach; ?>
++            <button class="wide">Guardar configuración</button>
++        </form></details>
++        <?php endif;
++        if ( ! $config ) {
++            echo '</section>';
++            return;
++        }
++        PendingExpiry::release();
++        $filter = $ref ? $wpdb->prepare( 'b.booking_ref=%s', $ref ) : "b.status IN ('pending','confirmed') AND b.balance_paid_at IS NULL";
++        $page = max( 1, (int) ( $_GET['pg'] ?? 1 ) );
++        $offset = ( $page - 1 ) * 20;
++        $rows = $wpdb->get_results(
++            "SELECT b.id,b.booking_ref,b.status,b.customer_name,b.total_mxn,b.tour_date,t.*
++             FROM {$p}tf_transfers t JOIN {$p}amir_bookings b ON b.id=t.booking_id
++             WHERE $filter ORDER BY t.deadline, b.id LIMIT 21 OFFSET $offset"
++        );
++        ?>
++        <form method="get" action="<?php echo esc_url( site_url( '/index.php' ) ); ?>">
++            <input type="hidden" name="<?php echo esc_attr( ManagerPanel::QUERY_VAR ); ?>" value="transferencias">
++            <label>Referencia de reserva<input name="ref" value="<?php echo esc_attr( $ref ); ?>" placeholder="Vacío para ver pendientes"></label>
++            <button>Buscar</button>
++        </form>
++        <?php if ( ! $rows ) echo '<p>Sin reservas para esta búsqueda.</p>';
++        foreach ( array_slice( $rows, 0, 20 ) as $row ) {
++            $remaining = round( $row->total_mxn * 100 ) - $row->paid_cents;
++            $pending = $row->status === 'pending';
++            $late = $pending && $row->deadline <= time();
++            ?>
++            <article>
++                <h2><?php echo esc_html( $row->booking_ref . ' · ' . $row->customer_name ); ?></h2>
++                <p>Salida <?php echo esc_html( $row->tour_date ); ?> · <?php echo esc_html( $pending ? 'Pendiente de señal' : ( $row->status === 'confirmed' ? 'Confirmada' : $row->status ) ); ?></p>
++                <strong><?php echo esc_html( sprintf( 'Recibido %.2f € · Saldo %.2f €', $row->paid_cents / 100, $remaining / 100 ) ); ?></strong>
++                <?php if ( $pending ) : ?>
++                    <p><?php echo esc_html( sprintf( 'Faltan %.2f € para confirmar · Plazo %s', ( $row->due_cents - $row->paid_cents ) / 100, wp_date( 'd/m/Y H:i T', $row->deadline ) ) ); ?></p>
++                    <?php if ( $late ) echo '<p role="status">Plazo vencido. Revisar el abono parcial y el cupo retenido.</p>'; ?>
++                <?php endif;
++                foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$p}tf_receipts WHERE booking_id=%d ORDER BY recorded_at,reference", $row->id ) ) as $entry ) {
++                    echo '<p>' . esc_html( sprintf( '%s · %.2f € · %s · Usuario #%d · %s · %s', $entry->received, $entry->cents / 100, $entry->reference, $entry->operator_id, $entry->recorded_at, $entry->note ) ) . '</p>';
++                }
++                if ( $remaining > 0 && ( $pending || $row->status === 'confirmed' ) ) : ?>
++                    <form method="post">
++                        <?php wp_nonce_field( 'tf_bank' ); ?>
++                        <input type="hidden" name="booking_id" value="<?php echo (int) $row->id; ?>">
++                        <label>Ingreso en EUR<input inputmode="decimal" name="amount" required></label>
++                        <label>Fecha de ingreso<input type="date" name="received" value="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>" required></label>
++                        <label>Referencia bancaria única<input name="reference" maxlength="80" required></label>
++                        <label>Nota interna<input name="note"></label>
++                        <button class="wide">Registrar ingreso verificado</button>
++                    </form>
++                <?php endif; ?>
++            </article>
++        <?php }
++        if ( $page > 1 ) echo '<a href="' . esc_url( add_query_arg( 'pg', $page - 1 ) ) . '">Anterior</a> ';
++        if ( count( $rows ) > 20 ) echo '<a href="' . esc_url( add_query_arg( 'pg', $page + 1 ) ) . '">Siguiente</a>';
++        echo '</section>';
++    }
++}
 --- a/includes/rooms/class-room-booking-manager.php
 +++ b/includes/rooms/class-room-booking-manager.php
 @@ -15,6 +15,9 @@

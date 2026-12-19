@@ -1,8 +1,15 @@
 # Roadmap de TourFlow para turismo activo
 
-**Pausa de funcionalidad nueva.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.
+**[Relevo RC2 · Travel Motion y siguiente prioridad de marketplaces](RELEVO-RC2.md)** · Candidata aislada para pruebas. El desarrollo de la candidata no autoriza cambios en producción.
+
+
+**Producción en estabilización.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.
 
 Punto de partida verificable en esta entrega — TourFlow 5.13.28. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
+
+## Orden actual
+
+Primero cerrar el brief de Travel Motion en la candidata aislada, con el hotel como información. Después priorizar las conexiones de marketplaces y el inventario compartido de alquileres y salidas para La Herradura. La facturación española, WhatsApp y nuevas ampliaciones de personal quedan para etapas posteriores.
 
 ## 1. Integraciones directas · en curso
 

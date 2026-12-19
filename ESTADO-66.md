@@ -1,5 +1,8 @@
 # TourFlow · Estado sobre 5.13.66
 
+**[Relevo RC2 · Travel Motion y siguiente prioridad de marketplaces](RELEVO-RC2.md)** · Candidata aislada para pruebas. El desarrollo de la candidata no autoriza cambios en producción.
+
+
 Se recuperó la [release privada 5.13.66 Pro Max](https://github.com/johelp/tourflow-builds/releases/tag/v5.13.66-pro_max). SHA-256 del original `9c6825a51e52bc7a1a72d32a57799f2389a16434aee75977f72b81e4dc340818`. La base comercial declara DB 1.47.0 y contiene fixed_options. Operaciones mantiene su núcleo 5.13.28, DB 1.48.0. No hay fusión entre las líneas. El parche para el ZIP se mantiene separado del plugin raíz. No instalar una línea encima de la otra.
 
 ## Qué se comprobó
@@ -16,7 +19,7 @@ Administrador → /gestor → Módulos. Cada sitio conserva de inicio los módul
 
 Para Travel Motion desactivar Habitaciones y la venta de Rooms si se usa Pro Max. El hotel es contenido de la salida y las opciones doble y cuádruple son paquetes de viaje. En Caliafarm mantener Rooms según su operación. No se cambió la configuración de ningún cliente.
 
-## Reproducir la candidata
+## Reproducir la candidata histórica RC1
 
 Desde la rama tourflow/operaciones con acceso al repositorio de builds, usar una carpeta temporal vacía. El parche contiene las modificaciones completas de la candidata, incluidos los archivos nuevos.
 
@@ -25,7 +28,7 @@ dir=$(mktemp -d)
 gh release download v5.13.66-pro_max -R johelp/tourflow-builds -p 'tourflow-v5.13.66-pro_max.zip' -D "$dir"
 echo "9c6825a51e52bc7a1a72d32a57799f2389a16434aee75977f72b81e4dc340818  $dir/tourflow-v5.13.66-pro_max.zip" | sha256sum -c - || exit 1
 unzip -q "$dir/tourflow-v5.13.66-pro_max.zip" -d "$dir"
-patch -d "$dir/amir-booking" -p1 < tools/rc66/changes.diff || exit 1
+git show fbaf401:tools/rc66/changes.diff | patch -d "$dir/amir-booking" -p1 || exit 1
 (cd "$dir" && zip -qr tourflow-v5.13.66.1-rc1-pro_max.zip amir-booking)
 ```
 
