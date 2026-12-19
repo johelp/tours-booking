@@ -1,5 +1,8 @@
 # Continuar TourFlow desde otro equipo
 
+**[Connect 0.8.0 · Laboratorio de inventario y canales](RELEVO-CONNECT-080.md)** · [Estado de las API de proveedores](tourflow-connect/PLATAFORMAS.md). Usar el núcleo de operaciones DB 1.48.0 en un sitio de pruebas independiente de RC3.
+
+
 La entrega 5.13.28 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.
 
 ## Primera copia para desarrollo

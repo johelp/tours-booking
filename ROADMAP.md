@@ -1,5 +1,8 @@
 # Roadmap de TourFlow para turismo activo
 
+**[Connect 0.8.0 · Laboratorio de inventario y canales](RELEVO-CONNECT-080.md)** · [Estado de las API de proveedores](tourflow-connect/PLATAFORMAS.md). Usar el núcleo de operaciones DB 1.48.0 en un sitio de pruebas independiente de RC3.
+
+
 **[RC3 · Estado y pruebas del plugin](RELEVO-RC3.md)** · [Contrato de reservas para webs y aplicaciones](API-RESERVAS-RC3.md). La guía de RC2 se conserva como historial.
 
 
@@ -16,7 +19,7 @@ Primero cerrar el brief de Travel Motion en la candidata aislada, con el hotel c
 
 ## 1. Integraciones directas · en curso
 
-El laboratorio 0.7.1 permite vincular opciones y horarios desde /gestor y admite consultas de cupo y estado, retenciones, confirmación, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. Se continúa en paralelo con los módulos locales mientras se obtiene acceso a los proveedores.
+El laboratorio 0.8.0 permite vincular opciones y horarios desde /gestor y admite consultas de cupo y estado, retenciones, confirmación, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. Se continúa en paralelo con los módulos locales mientras se obtiene acceso a los proveedores.
 
 - Priorizar alta técnica y pruebas con Viator y GetYourGuide. Confirmar con cada operador si la distribución en Tripadvisor depende de Viator. Evitar contabilizar dos veces una venta.
 - Validar producto, opción, zona horaria, fecha, franja y tarifas. Contrastar con cada proveedor el bloqueo temporal, la caducidad, la confirmación, la cancelación y los reintentos. Implementar conciliación. Separar pagos de canal de cobros directos.
@@ -28,7 +31,7 @@ El [protocolo de validación](tourflow-connect/SANDBOX.md) distingue la comparac
 
 ## 2. Inventario compartido de material
 
-Disponible desde 5.13.25 el [inventario por demanda](MATERIAL.md) con lotes compartidos, foto por URL, vigencia de proveedor, preparación y mantenimiento. Connect 0.7.1 impide usar estos lotes en las pruebas externas.
+Disponible desde 5.13.25 el [inventario por demanda](MATERIAL.md) con lotes compartidos, foto por URL, vigencia de proveedor, preparación y mantenimiento. Connect 0.8.0 permite vincular opciones de laboratorio a los lotes. La venta en canales externos sigue pendiente de validación.
 
 5.13.26 permite elegir unidades de varios lotes alternativos en el widget individual, el alta manual y la API de reservas. Los equipos obligatorios siguen limitando el grupo.
 

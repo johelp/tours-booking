@@ -1,6 +1,7 @@
 <?php
 namespace TourFlowConnect;
 defined( 'ABSPATH' ) || exit;
+$lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 ?>
 <?php require __DIR__.'/styles.php'; ?>
 <section class="tfc">
@@ -26,9 +27,12 @@ defined( 'ABSPATH' ) || exit;
       <label class="wide">Material<select name="equipment">
         <option value="required">Requiere material o está por verificar</option>
         <option value="none" <?php selected(($editing['requires_equipment']??true)===false); ?>>No necesita material</option>
+        <?php foreach ($lots as $lotId=>$lot) : ?>
+          <option value="lot:<?php echo esc_attr($lotId); ?>" <?php selected($editing['inventory']['lot']??'', $lotId); ?>><?php echo esc_html($lot['name'].' · '.$lot['seats'].' plazas/unidad · '.substr($lotId,0,6)); ?></option>
+        <?php endforeach; ?>
       </select></label>
     </div>
-    <p>Si la salida necesita material, las reservas de prueba quedan bloqueadas hasta verificar el inventario.</p>
+    <p>Elige un lote vinculado a la actividad. Si hay alternativas, selecciona la que vende esta opción. Se aplican también los lotes obligatorios.</p>
     <div class="actions"><button class="primary" name="action" value="save"><?php echo $editing ? 'Guardar cambios' : 'Crear vínculo'; ?></button>
     <?php if ($editing) : ?><a href="<?php echo esc_url($url); ?>">Cancelar</a><?php endif; ?></div>
     <?php else : ?><p>Sin horarios compatibles. Activa un horario de una actividad propia con reserva directa.</p><?php endif; ?>
@@ -42,13 +46,16 @@ defined( 'ABSPATH' ) || exit;
       $managed = is_string($id);
       $slot = $slots[$row['schedule_id']??0] ?? null;
       $valid = $slot && $slot['tour_id']===(int)($row['tour_id']??0);
+      $lotId = $row['inventory']['lot'] ?? '';
+      $bound = $valid && $lotId && inventory_binding($lots, $slot['tour_id'], $lotId) === $row['inventory'];
       $state = !empty($row['paused']) ? 'En pausa' : (!$valid ? 'Revisar horario' :
-          (($row['requires_equipment']??true)!==false ? 'Material sin verificar' : 'Listo para pruebas'));
+          (!$bound && (($row['requires_equipment']??true)!==false || (class_exists(\AmirBooking\Core\Equipment::class) && \AmirBooking\Core\Equipment::linked((int)$row['tour_id']))) ? 'Material sin verificar' : 'Listo para pruebas'));
       ?>
     <article class="box">
       <div class="line"><h3><?php echo esc_html(CHANNELS[$row['channel']??'']??'Canal externo'); ?></h3>
         <span class="chip <?php echo $state==='Listo para pruebas'?'':'warn'; ?>"><?php echo esc_html($state); ?></span>
       </div>
+      <?php if ($bound) : ?><p>Material · <?php echo esc_html($lots[$lotId]['name']); ?></p><?php endif; ?>
       <p>Producto <code><?php echo esc_html($row['product']??''); ?></code> · Opción <code><?php echo esc_html($row['option']??''); ?></code></p>
       <strong><?php echo esc_html($valid ? $slot['label'] : 'Horario no disponible'); ?></strong>
       <?php if ($managed) : ?>

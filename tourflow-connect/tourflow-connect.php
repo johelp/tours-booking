@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.7.1
+ * Version: 0.8.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -12,14 +12,15 @@ use AmirBooking\Core\{AvailabilityEngine, BookingManager, PricingEngine, Pending
 
 defined( 'ABSPATH' ) || exit;
 
+require_once __DIR__ . '/inventory.php';
 require_once __DIR__ . '/mappings.php';
 require_once __DIR__ . '/events.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
         && defined( 'TOURFLOW_CONNECT_LAB' ) && TOURFLOW_CONNECT_LAB === true
-        && defined( 'AMIR_VERSION' ) && version_compare( AMIR_VERSION, '5.13.23', '>=' )
-        && version_compare( get_option( 'amir_db_version', '0' ), '1.46.0', '>=' );
+        && defined( 'AMIR_VERSION' ) && version_compare( AMIR_VERSION, '5.13.28', '>=' )
+        && inventory_supported();
 }
 
 add_action( 'rest_api_init', static function () {
@@ -122,9 +123,11 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
     }
     $committed = false;
     try {
-        $scope = $by_reference ? $wpdb->prepare( 'booking_ref=%s', $ref ) : $wpdb->prepare( 'tour_date=%s', $day );
+        $scope = $by_reference ? $wpdb->prepare( 'booking_ref=%s', $ref ) : $wpdb->prepare( 'tour_date BETWEEN DATE_SUB(%s, INTERVAL 2 DAY) AND DATE_ADD(%s, INTERVAL 2 DAY)', $day, $day );
         if ( ! expire_holds( $table, $scope ) ) return failure( 'retry', 503 );
         if ( false === $wpdb->query( 'START TRANSACTION' ) ) return failure( 'storage_error', 503 );
+        $items = $by_reference ? [] : locked_inventory();
+        if ($items === null) return failure('retry', 503);
         $old = $wpdb->get_row( $wpdb->prepare(
             "SELECT * FROM {$table} WHERE booking_ref=%s FOR UPDATE", $ref
         ) );
@@ -168,11 +171,7 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             $map = $maps[0];
             $context['mapping']=mapping_key($map);
             if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
-            if ( ($map['requires_equipment'] ?? true) !== false ) return failure( 'equipment_unverified' );
             $tour = (int) ($map['tour_id'] ?? 0);
-            if (class_exists(\AmirBooking\Core\Equipment::class) && \AmirBooking\Core\Equipment::linked($tour)) {
-                return failure('equipment_unverified');
-            }
             $slot = (int) ($map['schedule_id'] ?? 0);
             $t = $wpdb->get_row( $wpdb->prepare(
                 "SELECT t.* FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
@@ -183,6 +182,9 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             $size = array_sum($party);
             if ( ( ! $t->allow_children && $party['children'] ) || ( ! $t->allow_babies && $party['babies'] ) ||
                 $size < $t->min_passengers ) return failure( 'party_restricted' );
+            $inventory = inventory_capacity($map, $items, $tour, $slot, $day, $size);
+            if (is_wp_error($inventory)) return $inventory;
+            [$ceiling, $selection] = $inventory;
             $used = $wpdb->get_var( $wpdb->prepare(
                 "SELECT COALESCE(SUM(adults+children+babies),0) FROM {$table}
                  WHERE tour_id=%d AND schedule_id=%d AND tour_date=%s AND status IN ('pending','confirmed','cancellation_requested') FOR UPDATE",
@@ -191,13 +193,14 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             if ( $used === null || $wpdb->last_error ) return failure( 'retry', 503 );
             $avail = (new AvailabilityEngine())->check( $tour, $day, $slot );
             $private = $t->price_model === 'group';
-            $fits = $avail->available && ( $private ? (int)$used === 0 :
+            $fits = $size <= $ceiling && $avail->available && ( $private ? (int)$used === 0 :
                 ( (int)$t->max_capacity === 0 || (int)$used + $size <= (int)$t->max_capacity ) );
             $price = (new PricingEngine())->quote( $tour, $slot, $day, ...array_values($party) );
             if ( ! $price->is_valid() ) return failure( 'no_rate' );
             if ( $op === 'availability' ) {
                 if ( $private && ($observed ?? 0) > 1 ) return failure('invalid_observation',400);
                 $remaining = $private ? (int)$fits : ( (int)$t->max_capacity > 0 ? max(0,(int)$t->max_capacity-(int)$used) : null );
+                if (!$private && $ceiling < PHP_INT_MAX) $remaining = min($remaining ?? PHP_INT_MAX, $ceiling);
                 if ( ! $avail->available ) $remaining = 0;
                 $comparison = !isset($observed) || $remaining === null ? 'unknown' :
                     ($remaining === $observed ? 'match' : 'mismatch');
@@ -207,6 +210,7 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             if ( ! $fits ) return failure( 'sold_out' );
             $status = $op === 'hold' ? 'pending' : 'confirmed';
             $created = current_time('mysql');
+            if ($selection !== null) $party['equipment_selection'] = $selection;
             $insert = $wpdb->insert( $table, $party + [
                 'tour_id' => $tour, 'schedule_id' => $slot, 'tour_date' => $day, 'status' => $status,
                 'booking_source' => $channel, 'booking_ref' => $ref, 'access_token' => BookingManager::generate_access_token(),

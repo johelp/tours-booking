@@ -1,6 +1,6 @@
-# TourFlow Connect 0.7.1 · Laboratorio
+# TourFlow Connect 0.8.0 · Laboratorio
 
-Plugin de ensayo privado para TourFlow 5.13.25. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
+Plugin de ensayo privado para TourFlow 5.13.28. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
 
 ## Entorno
 
@@ -10,11 +10,11 @@ Instala el núcleo y este satélite. Configura WP_ENVIRONMENT_TYPE como local, d
 
 ## Vincular productos desde el móvil
 
-Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.25 del núcleo.
+Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.28 del núcleo.
 
 1. Elige Viator, GetYourGuide o Tripadvisor. Introduce los códigos del producto y de la opción de prueba. Se distinguen mayúsculas y minúsculas. Se admiten letras ASCII, números, punto, dos puntos, guion y guion bajo, hasta 80 caracteres.
 2. Elige la actividad y el horario conjunto. Solo aparecen actividades directas activas, con horarios activos, sin proveedor externo, petición previa ni presupuesto a medida.
-3. Por defecto queda pendiente la verificación de material. Selecciona «No necesita material» únicamente si corresponde. Pulsa «Crear vínculo».
+3. Si hay material, selecciona el lote vinculado a la actividad. Cuando existan alternativas, elige la que corresponde a la opción externa. Por defecto queda pendiente la verificación de material. Selecciona «No necesita material» únicamente si corresponde. Pulsa «Crear vínculo».
 4. Usa el buscador por canal, producto, opción o actividad. Editar conserva la pausa. Pausar impide las nuevas consultas de cupo, altas y retenciones de esa opción. Las operaciones sobre referencias ya creadas, incluida la confirmación de una retención, siguen disponibles. Eliminar un vínculo conserva las reservas.
 5. Cada combinación de canal, producto y opción debe ser única. Si cambia la lista en otro dispositivo, revisa el nuevo estado antes de guardar. «Listo para pruebas» solo indica que hay un horario vinculado sin bloqueo por material. La disponibilidad se comprueba por fecha y grupo con la API local.
 
@@ -69,7 +69,7 @@ Con WP_ROOT apuntando a la instalación local desechable y TF_TEST_DISPOSABLE=ye
 
 Pendiente de contrastar autenticación, retención temporal, identificadores, plazos, errores, reintentos, cancelaciones anticipadas, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
 
-Con el núcleo 5.13.25, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
+Con el núcleo 5.13.28, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
 
 ## Monitor de canales
 
@@ -79,4 +79,12 @@ Ejecuta también `php tests/connect-monitor.php` en la instalación local desech
 
 Solo en `availability` se admite `observed_remaining` opcional, entero de 0 a 65535 o 0/1 para salida privada. La respuesta incluye `remaining` (null sin límite), `capacity_unit` (person o group) y `comparison` (match, mismatch o unknown). `available` indica si cabe el grupo solicitado. La observación no modifica el inventario.
 
-En 0.7.1, con TourFlow 5.13.25, el laboratorio rechaza actividades vinculadas a inventario incluso si un vínculo anterior indicaba que no necesitaban material. Las pruebas de material se hacen en el núcleo. El alta desde un marketplace queda pendiente.
+## Inventario compartido en 0.8.0
+
+Requiere el núcleo de operaciones 5.13.28 corregido con DB 1.48.0 y tablas de opciones y reservas InnoDB. Los ZIP originales DB 1.47.0 y la candidata comercial 5.13.66.1-rc3 son incompatibles. Mantener sitios de prueba separados.
+
+Al guardar un vínculo con material, se fija el lote, las plazas por unidad y los lotes obligatorios. Un cambio incompatible obliga a revisar el vínculo. Cambios de existencias, preparación, mantenimiento y préstamos afectan al cálculo en cada consulta. Las opciones sin verificar y los vínculos antiguos sin material asociados a actividades con equipo se bloquean.
+
+El canal de laboratorio indica personas. Una opción de dobles para cinco consume tres unidades aunque queden plazas sueltas en el último kayak. No se mezclan alternativas. El cupo restante se expresa en personas, o en grupos para productos privados. No se admiten cantidades de equipos impuestas por el llamante. Al confirmar una retención se conserva su asignación. La venta por unidad independiente de pasajeros, la asignación mixta por canal y la publicación externa siguen pendientes.
+
+Ver [matriz de proveedores](PLATAFORMAS.md) y [prueba reproducible](SANDBOX.md).

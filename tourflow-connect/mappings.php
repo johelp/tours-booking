@@ -95,6 +95,14 @@ function save_mapping( array $input ) {
                 'requires_equipment' => ($input['equipment'] ?? '') !== 'none',
                 'paused' => $rows[$id]['paused'] ?? false,
             ];
+            $choice = $input['equipment'] ?? '';
+            if (is_string($choice) && str_starts_with($choice, 'lot:')) {
+                $binding = inventory_supported() ? inventory_binding(
+                    \AmirBooking\Core\Equipment::catalog(), $schedule['tour_id'], substr($choice, 4)
+                ) : null;
+                if (!$binding) return failure('equipment_unverified');
+                $row['inventory'] = $binding;
+            }
             $rows[$id ?: wp_generate_uuid4()] = $row;
         } else {
             return failure('invalid');
@@ -117,6 +125,7 @@ function panel(): void {
             exit;
         }
         $error = [
+            'equipment_unverified' => 'Elige un lote de esta actividad. Si tiene alternativas, indica cuál se vende.',
             'duplicate' => 'Ya existe esa combinación de canal, producto y opción.',
             'stale' => 'Otra persona modificó la lista. Revisa los cambios antes de guardar.',
             'invalid' => 'Revisa los códigos y selecciona un horario activo.',

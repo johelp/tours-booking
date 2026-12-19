@@ -46,6 +46,7 @@ function mapping_key( array $row ): string {
     return hash('sha256',wp_json_encode([
         $row['channel'] ?? '', $row['product'] ?? '', $row['option'] ?? '',
         (int)($row['tour_id'] ?? 0), (int)($row['schedule_id'] ?? 0),
+        ...(isset($row['inventory']) ? [$row['inventory']] : []),
     ]));
 }
 
@@ -199,6 +200,7 @@ function sandbox_checks(): array {
         'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s',$table));
     return [
         'Laboratorio habilitado'=>enabled(),
+        'Inventario compartido con bloqueo transaccional'=>inventory_supported() && inventory_transactional(),
         'Reservas con InnoDB'=>$engine==='InnoDB',
         'Registro disponible'=>events_table()===$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s',$wpdb->esc_like(events_table()))),
         'URL del sitio con HTTPS'=>wp_parse_url(home_url(),PHP_URL_SCHEME)==='https',
@@ -218,8 +220,8 @@ function diagnostics(): void {
     $checks = [
         'Entorno permitido · '.$environment => in_array($environment, ['local','development','staging'], true),
         'TOURFLOW_CONNECT_LAB activado' => defined('TOURFLOW_CONNECT_LAB') && TOURFLOW_CONNECT_LAB === true,
-        'TourFlow 5.13.24 o posterior para el panel' => defined('AMIR_VERSION') && version_compare(AMIR_VERSION,'5.13.24','>='),
-        'Esquema de datos 1.46.0 o posterior' => version_compare(get_option('amir_db_version','0'),'1.46.0','>='),
+        'TourFlow 5.13.28 o posterior para el panel' => defined('AMIR_VERSION') && version_compare(AMIR_VERSION,'5.13.28','>='),
+        'Esquema de datos 1.48.0 o posterior' => version_compare(get_option('amir_db_version','0'),'1.48.0','>='),
     ] + sandbox_checks();
     echo '<div class="wrap"><h1>TourFlow Connect · Diagnóstico</h1>';
     echo '<p>Solo pruebas locales. Ningún marketplace conectado. Comprueba por separado que estén desactivados los correos, pagos y envíos externos.</p>';
