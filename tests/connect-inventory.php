@@ -4,10 +4,17 @@ use const TourFlowConnect\MAPS;
 use function TourFlowConnect\{revision, save_mapping};
 if (PHP_SAPI !== 'cli' || getenv('TF_TEST_DISPOSABLE') !== 'yes') exit(1);
 define('TOURFLOW_CONNECT_LAB', true);
+define('TFC_GYG_TEST', true);
+define('TFC_GYG_USER','fixture');
+define('TFC_GYG_PASSWORD', bin2hex(random_bytes(24)));
+define('TFC_GYG_PRODUCTS',['KAYAK-DOBLE','KAYAK-INDIVIDUAL']);
+$_SERVER['HTTPS']='on';
 $_SERVER['HTTP_HOST']='example.invalid';
 $_SERVER['REQUEST_METHOD']='GET';
 require getenv('WP_ROOT').'/wp-load.php';
 if (wp_get_environment_type() !== 'local' || !TourFlowConnect\enabled() || is_multisite()) exit(2);
+add_filter('pre_option_timezone_string',static fn()=>'Europe/Madrid');
+add_filter('pre_option_amir_currency',static fn()=>'EUR');
 wp_set_current_user(1);
 add_filter('pre_wp_mail','__return_true');
 add_filter('pre_http_request',static fn()=>new WP_Error('disabled'));
@@ -37,6 +44,7 @@ if (get_option(Equipment::KEY,null)!==null || get_option(MAPS,null)!==null) exit
 $p=$wpdb->prefix.'amir_';
 $ids=[];
 register_shutdown_function(static function()use(&$ids,$wpdb,$p){
+    delete_transient('amir_rl_'.md5('tfc_gyg_availability'));
     delete_option(MAPS);
     delete_option(Equipment::KEY);
     foreach ($ids as $id) {
@@ -61,15 +69,32 @@ foreach ([['Doble',4,2,true],['Individual',6,1,true],['Chalecos',20,1,false]] as
 }
 [$double,$single,$vest]=array_keys($items);
 update_option(Equipment::KEY,$items,false);
+function product_for($option){
+    return match ($option) {
+        'Tour'=>'AMANECER',
+        'Single'=>'KAYAK-INDIVIDUAL',
+        default=>'KAYAK-DOBLE',
+    };
+}
+function vacancies_for($product,$day){
+    $request=new WP_REST_Request('GET','/tourflow-gyg/1/get-availabilities/');
+    $request->set_header('Authorization','Basic '.base64_encode(TFC_GYG_USER.':'.TFC_GYG_PASSWORD));
+    $request->set_query_params(['productId'=>$product,
+        'fromDateTime'=>(new DateTimeImmutable($day.' 00:00',wp_timezone()))->format(DATE_ATOM),
+        'toDateTime'=>(new DateTimeImmutable($day.' 23:59',wp_timezone()))->format(DATE_ATOM)]);
+    $res=json_decode(wp_json_encode(rest_do_request($request)->get_data()),true);
+    if(!isset($res['data']['availabilities'])) throw new Exception(wp_json_encode($res));
+    return array_column($res['data']['availabilities'],'vacancies');
+}
 function link_lot($channel,$option,$slot,$lot){
     return save_mapping(['nonce'=>wp_create_nonce('tf-connect-edit'),'revision'=>revision(get_option(MAPS,[])),
-        'action'=>'save','product'=>'DEMO','channel'=>$channel,'option'=>$option,'slot'=>(string)$slot,'equipment'=>'lot:'.$lot]);
+        'action'=>'save','product'=>product_for($option),'channel'=>$channel,'option'=>$option,'slot'=>(string)$slot,'equipment'=>'lot:'.$lot]);
 }
 stock_check(is_wp_error(link_lot('viator','Bad',$slots[0],$vest)),'mandatory lot cannot replace a choice');
 foreach (['Tour','Rental','Buffer','After','Single'] as $i=>$option) {
     $channel=$i===0?'viator':'getyourguide';
     stock_check(link_lot($channel,$option,$slots[$i===4?1:$i],$i===4?$single:$double)===true,"link $option");
-    $bodies[$i]=compact('channel','option')+['product'=>'DEMO','adults'=>1,'date'=>$day];
+    $bodies[$i]=compact('channel','option')+['product'=>product_for($option),'adults'=>1,'date'=>$day];
 }
 ob_start();
 TourFlowConnect\panel();
@@ -82,6 +107,9 @@ if (getenv("TF_RENDER_PANEL")) {
 }
 $read=static fn($i,$n=1)=>channel_call('availability',['adults'=>$n]+$bodies[$i]);
 stock_check($read(0)['remaining']===8,'four doubles cap ten places at eight');
+stock_check(vacancies_for('KAYAK-DOBLE',$day)===[8,8,8],'GYG three fixed starts at eight passengers');
+$quote=(new AmirBooking\Core\PricingEngine())->quote($ids[1],$slots[1],$day,5);
+stock_check($quote->is_valid() && $quote->total_mxn==150,'five passengers charged per person at 30 EUR');
 $ref='DEMO-'.wp_generate_uuid4();
 $hold=['adults'=>5,'reference'=>$ref]+$bodies[0];
 $ticket=['channel'=>'viator','reference'=>$ref];
@@ -90,6 +118,8 @@ stock_check(($r['status']??'')==='pending','hold five passengers '.wp_json_encod
 $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$p}bookings WHERE booking_ref=%s",$r['booking_ref']));
 $selection=json_decode($row->equipment_selection,true);
 stock_check($selection[$double]===3 && $selection[$single]===0,'three doubles, zero singles');
+stock_check(vacancies_for('KAYAK-DOBLE',$day)===[2,2,8],'GYG double stock respects overlap and preparation');
+stock_check(vacancies_for('KAYAK-INDIVIDUAL',$day)===[6],'GYG single stock unchanged');
 stock_check($read(1)['remaining']===2 && $read(4)['remaining']===6,'other channel sees remaining stock by option');
 stock_check($read(2)['remaining']===2 && $read(3)['remaining']===8,'turnaround buffer and exclusive end');
 stock_check(!$read(1,3)['available'] && $read(1,3)['remaining']===2,'party too large still reports absolute capacity');
@@ -97,6 +127,7 @@ stock_check(channel_call('book',['reference'=>'sold-'.$ref,'adults'=>3]+$bodies[
 stock_check(channel_call('hold',$hold)['replayed'] && $read(1)['remaining']===2,'replay does not consume stock');
 stock_check(channel_call('confirm',$ticket)['status']==='confirmed' && channel_call('confirm',$ticket)['replayed'] && $read(1)['remaining']===2,'confirm once');
 stock_check(channel_call('cancel',$ticket)['status']==='cancelled_client' && channel_call('cancel',$ticket)['replayed'] && $read(1)['remaining']===8,'cancel once');
+stock_check(vacancies_for('KAYAK-DOBLE',$day)===[8,8,8],'GYG double stock restored when cancelled');
 // Internal GetYourGuide lifecycle. Never contact an external API.
 $gyg=['channel'=>'getyourguide','reference'=>'gyg-'.$ref];
 $reserve=$gyg+['adults'=>3]+$bodies[1];

@@ -36,6 +36,7 @@ if (isset($argv[1])) {
     echo json_encode(call_lab($op,$p));
     exit;
 }
+verify_lab(!isset(rest_get_server()->get_routes()['/tourflow-gyg/1/get-availabilities/?']), 'external adapter disabled by default');
 $day=current_datetime()->modify('+4 days')->format('Y-m-d');
 $slug='lab-'.bin2hex(random_bytes(6));
 $base=['channel'=>'viator','product'=>'route','option'=>'am','date'=>$day,'adults'=>1];

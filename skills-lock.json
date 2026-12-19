@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "gyg-integration": {
+      "computedHash": "25e50db758c17bace577117e89474c320a618e0a562578841d601903489e9a29",
+      "skillPath": "SKILL.md",
+      "source": "https://integrator.getyourguide.com/agent-skills/gyg-integration/SKILL.md",
+      "sourceType": "download",
+      "sourceUrl": "https://integrator.getyourguide.com/agent-skills/gyg-integration/SKILL.md"
+    }
+  },
+  "version": 2
+}

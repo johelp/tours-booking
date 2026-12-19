@@ -1,12 +1,12 @@
-# TourFlow Connect 0.8.0 · Laboratorio
+# TourFlow Connect 0.9.0 · Laboratorio
 
-Plugin de ensayo privado para TourFlow 5.13.28. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
+Plugin de ensayo privado para TourFlow 5.13.28. Añade la consulta de disponibilidad de GetYourGuide con activación independiente y HTTP Basic. Consulta [configuración y límites](PLATAFORMAS.md). Las escrituras siguen siendo simulaciones locales.
 
 ## Entorno
 
 Utiliza una instalación desechable con tablas InnoDB, sin notificaciones ni integraciones de producción. Las reservas se escriben en la tabla de TourFlow y consumen cupo real de esa instalación. Aparecen en el calendario y pueden alterar informes y activar tareas en segundo plano. No lo habilites en una copia que envíe correos o publique cupos.
 
-Instala el núcleo y este satélite. Configura WP_ENVIRONMENT_TYPE como local, development o staging y define TOURFLOW_CONNECT_LAB con el booleano true en wp-config.php. Solo se registran rutas con estas condiciones y un esquema de datos actualizado. Se exige un administrador autenticado con manage_options.
+Instala el núcleo y este satélite. Configura WP_ENVIRONMENT_TYPE como local, development o staging y define TOURFLOW_CONNECT_LAB con el booleano true en wp-config.php. Solo se registran rutas con estas condiciones y un esquema de datos actualizado. Para las rutas internas se exige un administrador autenticado con manage_options.
 
 ## Vincular productos desde el móvil
 
@@ -67,7 +67,7 @@ Estas operaciones solo usan datos ficticios. Falta validar el plazo, la respuest
 
 Con WP_ROOT apuntando a la instalación local desechable y TF_TEST_DISPOSABLE=yes, ejecutar desde el repositorio `php tests/connect-upgrade.php` y `php tests/connect-lab.php`. El segundo crea una actividad temporal y comprueba dos solicitudes simultáneas mediante procesos PHP distintos. Los ficheros de pruebas se incluyen en el ZIP de documentación.
 
-Pendiente de contrastar autenticación, retención temporal, identificadores, plazos, errores, reintentos, cancelaciones anticipadas, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
+Pendiente de validar con los proveedores el ciclo de compra completo, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
 
 Con el núcleo 5.13.28, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
 
