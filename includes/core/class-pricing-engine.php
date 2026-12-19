@@ -402,6 +402,16 @@ class PricingEngine {
      * Obtiene los precios vigentes para un tour/horario/fecha.
      * Prioriza filas con valid_from/valid_until más específicas.
      */
+    /** Only customer-visible amounts, ordered exactly like the server quote. */
+    public function public_rates(int $tour, int $slot, string $date): array {
+        return array_map(static fn($r)=>[
+            'person_type'=>$r->person_type,
+            'group_min'=>(int)$r->group_min,
+            'group_max'=>(int)$r->group_max,
+            'price_mxn'=>(float)$r->price_mxn,
+        ],$this->get_prices_for($tour,$slot,$date));
+    }
+
     private function get_prices_for( int $tour_id, int $schedule_id, string $date ): array {
         global $wpdb;
 

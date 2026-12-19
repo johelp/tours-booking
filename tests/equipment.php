@@ -71,6 +71,41 @@ $data=['date'=>$day,'adults'=>3,'customer_name'=>'Demo','customer_email'=>'examp
 $booking=$manager->create_manual(['tour_id'=>$a,'schedule_id'=>$slots[0]]+$data);
 remove_all_actions('shutdown'); // Skip voucher rendering in this isolated inventory fixture.
 verify_stock($booking->success,'manual booking '.$booking->error);
+$today=current_time('Y-m-d');
+$now=current_time('timestamp');
+$loanId=$booking->booking_id;
+$ref=['item'=>$key,'booking'=>(string)$loanId];
+verify_stock(!submit_stock(['op'=>'issue']+$ref),'no early issue on future date');
+$wpdb->update($prefix.'bookings',['tour_date'=>$today],['id'=>$loanId]);
+$wpdb->update($prefix.'tour_schedules',['time_start'=>gmdate('H:i:s',$now),'time_end'=>gmdate('H:i:s',$now+3600)],['id'=>$slots[0]]);
+verify_stock(submit_stock(['op'=>'issue']+$ref),'issue confirmed booking');
+verify_stock(!submit_stock(['op'=>'issue']+$ref),'duplicate issue rejected');
+$peakNow=fn()=>Equipment::peak(Equipment::usage(Equipment::catalog()[$key],$today),$now,$now+60);
+verify_stock($peakNow()===2 && $stock(1)===8,'no double count during loan');
+verify_stock(!submit_stock(['op'=>'return','qty'=>'3']+$ref),'over-return rejected');
+$stale=wp_create_nonce('tf-stock-'.md5(serialize(Equipment::catalog())));
+verify_stock(submit_stock(['op'=>'return','qty'=>'1']+$ref),'partial return');
+verify_stock(!submit_stock(['op'=>'return','qty'=>'1','token'=>$stale]+$ref),'stale double tap ignored');
+$catalog=Equipment::catalog();
+$catalog[$key]['loans'][$loanId]['due']=$now-60;
+update_option(Equipment::KEY,$catalog,false);
+verify_stock($stock(1)===6,'overdue unit held beyond scheduled day');
+verify_stock(!submit_stock(['op'=>'return','qty'=>'1','damage'=>'1']+$ref),'require damage reason');
+verify_stock(submit_stock(['op'=>'return','qty'=>'1','damage'=>'1','note'=>'Asiento roto']+$ref),'return damaged equipment');
+verify_stock($stock(1)===6 && $peakNow()===2,'damage continues without double counting');
+if (getenv('TF_RENDER_RETURN')) {
+    $_GET['day']=$today;
+    $_COOKIE[ManagerAuth::COOKIE_NAME]=ManagerAuth::issue_token(1);
+    $GLOBALS['wp_query']->set(ManagerPanel::QUERY_VAR,'tf-equipment');
+    ManagerPanel::maybe_render();
+}
+verify_stock(submit_stock(['op'=>'repair','entry'=>'1']+$ref) && $stock(1)===8,'repair releases future stock');
+verify_stock(!submit_stock(['op'=>'repair','entry'=>'1']+$ref),'duplicate repair rejected');
+$wpdb->update($prefix.'bookings',['tour_date'=>$day],['id'=>$loanId]);
+$wpdb->update($prefix.'tour_schedules',['time_start'=>'07:00','time_end'=>'10:00'],['id'=>$slots[0]]);
+$catalog=Equipment::catalog();
+$catalog[$key]['loans']=[];
+update_option(Equipment::KEY,$catalog,false);
 verify_stock($stock(1)===4,'three guests use two doubles');
 verify_stock($stock(2)===4 && $stock(3)===8,'preparation and exact end');
 verify_stock(!(new BookingManager())->create_manual(['tour_id'=>$b,'schedule_id'=>$slots[1],'adults'=>5]+$data)->success,'reject overbooking');

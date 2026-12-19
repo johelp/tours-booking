@@ -25,6 +25,12 @@ final class EquipmentSection {
         if ($id && !isset($items[$id])) return 'Material desconocido.';
         $op = $p['op'] ?? '';
         if ($op === 'save') {
+            foreach ($items[$id]['loans'] ?? [] as $loan) {
+                if ($loan['out']) return 'Devuelve primero el material en uso.';
+                foreach ($loan['returns'] as $entry) {
+                    if ($entry['damage'] && !isset($entry['repaired'])) return 'Cierra las incidencias antes de editar el lote.';
+                }
+            }
             $name = sanitize_text_field($p['name'] ?? '');
             if (!$name) return 'Indica el nombre del material.';
             foreach (['stock'=>9999,'seats'=>100,'buffer'=>720] as $key=>$max) {
@@ -46,7 +52,10 @@ final class EquipmentSection {
                 'stock'=>(int)$p['stock'], 'seats'=>(int)$p['seats'], 'buffer'=>(int)$p['buffer'],
                 'from'=>$from, 'until'=>$until, 'tours'=>array_unique($links),
                 'blocks'=>$items[$id]['blocks'] ?? [],
+                'loans'=>$items[$id]['loans'] ?? [],
             ];
+        } elseif ($id && in_array($op,['issue','return','repair'],true)) {
+            return self::movement($items,$id,$p);
         } elseif ($op === 'block' && $id) {
             foreach (['start','end'] as $key) {
                 $v = $p[$key] ?? '';
@@ -74,6 +83,65 @@ final class EquipmentSection {
             wp_cache_delete(Equipment::KEY,'options');
         }
         return $ok ? 'Material actualizado.' : 'No se guardó. Recarga y revisa los cambios.';
+    }
+
+    private static function movement(array $items, string $id, array $p): string {
+        global $wpdb;
+        if ($wpdb->query('START TRANSACTION') === false) return 'Error de base de datos.';
+        try {
+            $raw=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s FOR UPDATE", Equipment::KEY));
+            if ($raw !== maybe_serialize($items)) return 'El inventario cambió. Recarga la agenda.';
+            $item=&$items[$id];
+            $booking=(int)($p['booking'] ?? 0);
+            $now=current_time('timestamp');
+            if ($p['op']==='issue') {
+                if (!$booking || isset($item['loans'][$booking])) return 'Entrega no válida.';
+                $day=$wpdb->get_var($wpdb->prepare("SELECT tour_date FROM {$wpdb->prefix}amir_bookings WHERE id=%d AND status='confirmed' FOR UPDATE",$booking));
+                if (!$day || $day !== current_time('Y-m-d')) return 'Solo reservas confirmadas de hoy.';
+                $rows=Equipment::usage($item,$day);
+                foreach ($rows ?? [] as $row) {
+                    if (($row['booking'] ?? 0)===$booking) $target=$row;
+                }
+                if (!isset($target)) return 'Revisa la reserva y el horario.';
+                $due=$target['end']-$item['buffer']*60;
+                $start=min($now,$target['start']);
+                if ($now >= $due || ($item['from'] && $day<$item['from']) ||
+                    ($item['until'] && gmdate('Y-m-d',$target['end']-1)>$item['until'])) return 'Fuera del periodo de entrega.';
+                $others=array_filter($rows,static fn($r)=>($r['booking'] ?? 0)!==$booking);
+                if (Equipment::peak($others,$start,$target['end'])+$target['units']>$item['stock']) return 'Sin unidades para entregar ahora.';
+                $item['loans'][$booking]=[
+                    'start'=>$start,'end'=>$target['end'],'due'=>$due,'issued'=>$now,
+                    'operator'=>get_current_user_id(),'label'=>$target['label'],'out'=>$target['units'],
+                    'returns'=>[], 'buffer'=>$item['buffer'],
+                ];
+            } elseif ($p['op']==='return') {
+                if (!isset($item['loans'][$booking])) return 'Entrega desconocida.';
+                $loan=&$item['loans'][$booking];
+                if (!ctype_digit($p['qty'] ?? '') || $p['qty']<1 || $p['qty']>$loan['out']) return 'Revisa las unidades pendientes.';
+                $qty=(int)$p['qty'];
+                $loan['out']-=$qty;
+                $end=max($loan['end'],$now+$loan['buffer']*60);
+                $damage=$p['damage'] ?? '0';
+                $note=sanitize_text_field($p['note'] ?? '');
+                if (!ctype_digit($damage) || $damage>$qty || ((int)$damage && !$note)) return 'Indica las unidades dañadas y describe la incidencia.';
+                $loan['returns'][]=['units'=>$qty,'at'=>$now,'end'=>$end,'operator'=>get_current_user_id(),
+                    'damage'=>(int)$damage,'note'=>$note];
+            } elseif ($p['op']==='repair') {
+                $idx=$p['entry'] ?? '';
+                if (!ctype_digit($idx) || empty($item['loans'][$booking]['returns'][$idx]['damage'])) return 'Incidencia desconocida.';
+                $entry=&$item['loans'][$booking]['returns'][$idx];
+                if (isset($entry['repaired'])) return 'Incidencia ya cerrada.';
+                $entry['repaired']=$now;
+                $entry['technician']=get_current_user_id();
+            } else return 'Operación no disponible.';
+            if (1 !== $wpdb->update($wpdb->options,['option_value'=>maybe_serialize($items)],['option_name'=>Equipment::KEY])) return 'No se pudo guardar.';
+            if (false === $wpdb->query('COMMIT')) return 'Revisa el estado de la entrega.';
+            $committed=true;
+            wp_cache_delete(Equipment::KEY,'options');
+            return 'Material actualizado.';
+        } finally {
+            if (empty($committed)) $wpdb->query('ROLLBACK');
+        }
     }
 
     public static function render(): void {

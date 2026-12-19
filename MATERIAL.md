@@ -1,4 +1,4 @@
-# Material y agenda diaria · TourFlow 5.13.26
+# Material y agenda diaria · TourFlow 5.13.27
 
 ## Ensayo de La Herradura
 
@@ -19,6 +19,10 @@
 
 Solo existe un conjunto de alternativas por actividad. No mezcles cascos y kayaks como alternativas entre sí. Otros flujos sin selector, como clientes que envían reservas por API sin el campo equipment, reciben asignación automática en el alta ordinaria. Las reservas anteriores sin cantidades guardadas siguen consumiendo por persona en cada lote vinculado. Revisa las salidas vendidas antes de cambiar reglas. No hay conversión retroactiva de esas reservas a combinaciones.
 
+## Entregas y devoluciones
+
+Consulta el [procedimiento de entrega por lote, devolución parcial y reparación](OPERACIONES.md). Registra siempre la devolución. Un retraso puede bloquear plazas de salidas posteriores.
+
 ## Planning
 
 Los filtros se aplican antes de dividir la agenda en páginas de 24 horarios. La hora se refiere al inicio local de cada salida. El origen selecciona salidas con alguna reserva de ese canal y muestra también las demás reservas de la misma salida. El detalle inferior conserva todas las reservas del día. Al cambiar de día se mantienen los filtros. Usa **Limpiar** para volver a la agenda completa.
@@ -37,7 +41,7 @@ El calendario mensual suma plazas por horario. Si las franjas se solapan, no int
 
 - Editar reglas, horarios o vínculos recalcula también las reservas anteriores. Antes de retirar un vínculo revisa las salidas vendidas. Un bloqueo o reducción de stock puede generar faltantes. La agenda los señala sin cancelar reservas.
 - Se trabaja en hora local del sitio, con horarios de menos de 24 horas y hasta 720 minutos de preparación posterior. Evita las horas ambiguas del cambio de horario estacional. Si la preparación termina fuera de vigencia, no se acepta la solicitud.
-- La agenda es por lote. Quedan pendientes seguimiento por unidad, entrega y devolución, asignaciones fijas por salida y sincronización externa. No publicar cupos condicionados por equipos en marketplaces.
+- La agenda es por lote. Quedan pendientes seguimiento por unidad, asignaciones fijas por salida y sincronización externa. No publicar cupos condicionados por equipos en marketplaces.
 - El laboratorio Connect 0.7.1 bloquea las altas y consultas de cupo para tours vinculados a material. No desactives la protección para probar canales.
 - Validar en un entorno de pruebas los flujos propios de pago, importación y modificaciones externas. Las escrituras directas a la base de datos no pasan por los controles del gestor.
 

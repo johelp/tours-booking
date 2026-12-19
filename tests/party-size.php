@@ -6,6 +6,8 @@ namespace AmirBooking\Core {
 namespace {
     if (isset($_SERVER['REQUEST_METHOD'])) exit;
     define('ABSPATH', __DIR__);
+    function get_option($key,$default=false){return $default;}
+    require __DIR__.'/../includes/core/class-equipment.php';
     require __DIR__.'/../includes/core/class-availability-engine.php';
     require __DIR__.'/../includes/core/class-pricing-engine.php';
     require __DIR__.'/../includes/api/class-availability-controller.php';

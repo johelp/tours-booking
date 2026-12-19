@@ -47,11 +47,29 @@ final class Equipment {
     public static function usage(array $item, string $day, int $exclude = 0): ?array {
         global $wpdb;
         $rows = $item['blocks'];
+        // Once issued, physical custody replaces the reservation, even after cancellation.
+        $now = current_time('timestamp');
+        foreach ($item['loans'] ?? [] as $loan) {
+            if ($loan['out']) {
+                $rows[] = [
+                    'start'=>$loan['start'], 'end'=>$now >= $loan['due'] ? PHP_INT_MAX : $loan['end'],
+                    'units'=>$loan['out'], 'label'=>$loan['label'].' · '.($now >= $loan['due'] ? 'Retraso' : 'Entregado'),
+                ];
+            }
+            foreach ($loan['returns'] as $entry) {
+                $rows[] = ['start'=>$loan['start'],'end'=>$entry['end'],'units'=>$entry['units'],
+                    'label'=>$loan['label'].' · Devuelto'];
+                if (!empty($entry['damage']) && ($entry['repaired'] ?? PHP_INT_MAX)>$entry['end']) {
+                    $rows[]=['start'=>$entry['end'],'end'=>$entry['repaired'] ?? PHP_INT_MAX,
+                        'units'=>$entry['damage'],'label'=>'En reparación · '.$loan['label']];
+                }
+            }
+        }
         if (!$item['tours']) return $rows;
         $ids = implode(',', array_map('intval', $item['tours']));
         // Trips last under 24 hours with at most 12 hours of turnaround.
         $sql = $wpdb->prepare(
-            "SELECT b.tour_date, b.booking_ref, b.equipment_selection, b.adults+b.children+b.babies AS pax,
+            "SELECT b.id,b.status,b.tour_date, b.booking_ref, b.equipment_selection, b.adults+b.children+b.babies AS pax,
                     s.time_start, s.time_end
              FROM {$wpdb->prefix}amir_bookings b
              LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id=b.schedule_id AND s.tour_id=b.tour_id
@@ -62,6 +80,7 @@ final class Equipment {
         $bookings = $wpdb->get_results($sql);
         if ($wpdb->last_error || !is_array($bookings)) return null;
         foreach ($bookings as $b) {
+            if (isset($item['loans'][$b->id])) continue;
             $explicit = null;
             if (!empty($b->equipment_selection) && isset($item['id'])) {
                 $saved = json_decode($b->equipment_selection,true);
@@ -73,6 +92,7 @@ final class Equipment {
             if (!$interval) return null;
             $rows[] = [
                 'start'=>$interval[0], 'end'=>$interval[1], 'label'=>$b->booking_ref,
+                'booking'=>(int)$b->id, 'status'=>$b->status,
                 'units'=>$explicit ?? max(1, (int)ceil($b->pax / $item['seats'])),
             ];
         }
@@ -122,6 +142,11 @@ final class Equipment {
             if (!is_array($items = maybe_unserialize($raw))) return 0;
         } else {
             $items = self::catalog();
+        }
+        if ($lock && $exclude) {
+            foreach ($items as $item) {
+                if (isset($item['loans'][$exclude])) return 0;
+            }
         }
         $limit = PHP_INT_MAX;
         $choices = [];

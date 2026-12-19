@@ -114,6 +114,7 @@ class AvailabilityController {
                 'label_en'       => $schedule->label_en,
                 'available'      => $check->available,
                 'capacity_unit'  => $unit,
+                'rates'          => $pricing->public_rates($tour_id,(int)$schedule->id,$date),
                 'equipment'      => \AmirBooking\Core\Equipment::choices($tour_id,$date,(int)$schedule->id),
                 'fits_party'     => $check->available && ( $unit === 'group'
                     ? \AmirBooking\Core\Equipment::limit($tour_id, $date, (int)$schedule->id) >= $party_size && $pricing->has_group_rate( $tour_id, (int) $schedule->id, $date, $party_size )

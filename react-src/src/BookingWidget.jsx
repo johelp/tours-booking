@@ -622,9 +622,15 @@ function RequestDateBanner({ tour, form, lang, t }) {
   );
 }
 
+function formatBookingPrice(amount, lang) {
+  const configured = window.amirBooking?.currency || 'MXN';
+  const currency = /^[A-Z]{3}$/i.test(configured) ? configured : 'MXN';
+  return new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'es-ES', {style:'currency',currency}).format(amount);
+}
+
 function StepPeople({ tour, schedules, form, patchForm, lang, t, goNext, goBack, quote, quoteError }) {
   const isGroup     = tour.price_model === 'group';
-  const prices      = tour.prices ?? [];
+  const prices = schedules?.find(s => Number(s.id) === Number(resolveScheduleId(form,schedules,tour.schedules)))?.rates ?? tour.prices ?? [];
   const maxCapacity = tour.max_capacity || 99;
 
   const getPrice = ( type ) => {
@@ -651,9 +657,7 @@ function StepPeople({ tour, schedules, form, patchForm, lang, t, goNext, goBack,
   const minPax = Math.max( 1, parseInt( tour.min_passengers, 10 ) || 1 );
   const belowMinPax = total < minPax;
 
-  const fmtMXN = ( n ) => n === 0
-    ? t('free')
-    : `$${n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+  const fmtMXN = n => n === 0 ? t('free') : formatBookingPrice(n, lang);
 
   // Bug real 2026-08-12: antes se podía seguir a Resumen/Pago aunque la
   // cotización hubiera fallado (ej. precio mal configurado a $0) — Resumen
@@ -738,7 +742,7 @@ function StepPeople({ tour, schedules, form, patchForm, lang, t, goNext, goBack,
   const rows = [
     { key:'adults',   label: t('adults'),   sub: t('adults_age'),   price: getPrice('adult'), min:1, max:maxCapacity },
     allowChildren && { key:'children', label: t('children'), sub: `${minAgeChild}–12 ${t('years') || 'años'}`, price: getPrice('child'), min:0, max:maxCapacity },
-    allowBabies   && { key:'babies',   label: t('babies'),   sub: t('babies_age'),  price: 0, min:0, max:5, free:true },
+    allowBabies   && { key:'babies',   label: t('babies'),   sub: t('babies_age'),  price: getPrice('baby') ?? 0, min:0, max:5, free:!getPrice('baby') },
   ].filter( Boolean ).filter( r => r.price !== null || r.free || tour.custom_quote );
 
   return (
@@ -757,7 +761,7 @@ function StepPeople({ tour, schedules, form, patchForm, lang, t, goNext, goBack,
             </div>
             {! tour.custom_quote && (
               <div className="ab-people-price">
-                {r.free ? <span style={{color:'var(--ab-teal)'}}>{t('free')}</span> : `$${r.price?.toLocaleString('es-MX')} ${t('per_person')}`}
+                {r.free ? <span style={{color:'var(--ab-teal)'}}>{t('free')}</span> : `${fmtMXN(r.price)} ${t('per_person')}`}
               </div>
             )}
             <Counter
@@ -803,12 +807,10 @@ function StepPeople({ tour, schedules, form, patchForm, lang, t, goNext, goBack,
 }
 
 // ── Step: Servicios extra (add-ons) ─────────────────────────────────────────
-function StepExtras({ tour, form, patchForm, t, goNext, goBack }) {
+function StepExtras({ tour, form, patchForm, lang, t, goNext, goBack }) {
   const addons    = tour.addons ?? [];
   const peopleCap = form.adults + form.children;
-  const currency  = ( typeof window !== 'undefined' && window.amirBooking?.currency ) || 'MXN';
-
-  const fmt = ( n ) => `$${n.toLocaleString('es-MX')} ${currency}`;
+  const fmt = n => formatBookingPrice(n, lang);
 
   const setQty = ( addonId, qty ) => {
     patchForm({ selectedAddons: { ...form.selectedAddons, [addonId]: qty } });
@@ -1204,7 +1206,7 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
                  `${b.qty} × ${t('babies')}`}
               </span>
               <span className="ab-summary-row-value">
-                ${b.total_mxn.toLocaleString('es-MX')} {window.amirBooking?.currency ?? 'MXN'}
+                {formatBookingPrice(b.total_mxn, lang)}
               </span>
             </div>
           ))}
@@ -1216,7 +1218,7 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
           ) : (() => {
             // Calcular total localmente si el quote no llegó aún
             const totalMxn = quote?.total_mxn ?? ( () => {
-              const prices = tour.prices ?? [];
+              const prices = schedules?.find(s => Number(s.id) === Number(resolveScheduleId(form,schedules,tour.schedules)))?.rates ?? tour.prices ?? [];
               const adultP = prices.find(p => p.person_type === 'adult')?.price_mxn ?? 0;
               const childP = prices.find(p => p.person_type === 'child')?.price_mxn ?? 0;
               const babyP  = prices.find(p => p.person_type === 'baby')?.price_mxn  ?? 0;
@@ -1237,7 +1239,7 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
                     {hasDeposit ? t('deposit_label') : t('total')}
                   </span>
                   <span className="ab-summary-row-value" style={{fontSize:17}}>
-                    ${(hasDeposit ? quote.deposit_mxn : totalMxn).toLocaleString('es-MX')} {window.amirBooking?.currency ?? 'MXN'}
+                    {formatBookingPrice((hasDeposit ? quote.deposit_mxn : totalMxn), lang)}
                     {usdRef > 0 && !hasDeposit && (
                       <span style={{display:'block', fontSize:11, fontWeight:400, color:'var(--ab-muted)'}}>
                         {t('usd_ref', { amount: usdRef.toFixed(0) })}
@@ -1247,7 +1249,7 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
                 </div>
                 {hasDeposit && (
                   <div className="ab-summary-row" style={{fontSize:12,color:'var(--ab-muted)',marginTop:2}}>
-                    <span>{t('deposit_balance_note', { amount: `$${quote.remaining_mxn.toLocaleString('es-MX')} ${window.amirBooking?.currency ?? 'MXN'}` })}</span>
+                    <span>{t('deposit_balance_note', { amount: formatBookingPrice(quote.remaining_mxn, lang) })}</span>
                   </div>
                 )}
               </>
@@ -1269,7 +1271,7 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
         />
         {quote?.coupon_code && (
           <p style={{fontSize:12,color:'var(--ab-teal-dark)',marginTop:4,fontWeight:600}}>
-            ✓ {t('coupon_applied')} -${(quote.discount_mxn ?? 0).toLocaleString('es-MX')} {window.amirBooking?.currency ?? 'MXN'}
+            ✓ {t('coupon_applied')} -{formatBookingPrice((quote.discount_mxn ?? 0), lang)}
           </p>
         )}
         {quote?.coupon_error && <p className="ab-field-error">{quote.coupon_error}</p>}
@@ -1719,7 +1721,7 @@ function StepConfirm({ tour, form, bookingRef, t, lang, finalTotalMxn, quote }) 
         <div className="ab-policy-box" style={{textAlign:'left', marginBottom:16, borderLeftColor:'#BA7517'}}>
           <div className="ab-policy-title">💰 {t('balance_pending')}</div>
           <div className="ab-policy-line">
-            {t('deposit_balance_note', { amount: `$${quote.remaining_mxn.toLocaleString('es-MX')} ${window.amirBooking?.currency ?? 'MXN'}` })}
+            {t('deposit_balance_note', { amount: formatBookingPrice(quote.remaining_mxn, lang) })}
           </div>
         </div>
       )}

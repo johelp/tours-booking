@@ -8,25 +8,7 @@ $fields = static function ($id, $op) use ($token) {
     }
 };
 ?>
-<style>
-.tfe{max-width:980px;margin:auto;color:#163738;overflow-wrap:anywhere}
-.tfe .row,.tfe nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.tfe nav{justify-content:space-between}
-.tfe article,.tfe details{background:white;border:1px solid #d6e5e3;border-radius:16px;padding:14px;margin:12px 0}
-.tfe summary,.tfe button,.tfe nav a{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:650;color:#086456}
-.tfe button,.tfe nav a{padding:10px 14px;border:0;border-radius:12px;background:#e3f3ec;text-decoration:none}
-.tfe button.save{background:#086456;color:white}
-.tfe label{display:grid;gap:5px;font-weight:600;min-width:0}
-.tfe input:not([type=hidden]){min-width:0;width:100%;max-width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px;min-height:46px;border:1px solid #abc7bf;border-radius:9px}
-.tfe .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:12px 0}
-.tfe .links{max-height:220px;overflow:auto}
-.tfe .links label{display:flex;align-items:center;min-height:46px}
-.tfe .links input[type=checkbox]{width:22px;height:22px;min-height:22px;flex-shrink:0;accent-color:#086456}
-.tfe img{width:64px;height:64px;object-fit:cover;border-radius:12px}
-.tfe .event{padding:12px 0;border-top:1px solid #d6e5e3;justify-content:space-between}
-.tfe .alert{color:#982f16;font-weight:bold}
-.tfe progress{width:100%;accent-color:#087760;height:14px}
-</style>
+<?php require __DIR__.'/operations-styles.php'; ?>
 <section class="tfe">
 <h1>Material · Agenda diaria</h1>
 <p>Ocupación por reservas y mantenimiento. Las horas incluyen la preparación tras cada uso.</p>
@@ -68,10 +50,41 @@ foreach ($rows as $key=>$r):
 <div class="row event">
 <strong><?php echo esc_html(($r['start']<$start?'00:00':gmdate('H:i',$r['start'])).' – '.($r['end']>=$start+86400?'24:00':gmdate('H:i',$r['end']))); ?></strong>
 <span><?php echo esc_html($r['label'].' × '.$r['units']); ?></span>
+<?php if (($r['status'] ?? '')==='confirmed' && $day===current_time('Y-m-d') && current_time('timestamp')<$r['end']-$item['buffer']*60): ?>
+<form method="post"><?php $fields($id,'issue'); ?><button name="booking" value="<?php echo (int)$r['booking']; ?>">Entregar × <?php echo (int)$r['units']; ?></button></form>
+<?php endif; ?>
 <?php if (isset($item['blocks'][$key])): ?>
 <form method="post"><?php $fields($id,'release'); ?><button name="block" value="<?php echo esc_attr($key); ?>">Quitar bloqueo</button></form>
 <?php endif; ?></div>
 <?php endforeach; endif; ?>
+<?php foreach ($item['loans'] ?? [] as $booking=>$loan):
+    if (!$loan['out']) continue; ?>
+<details open><summary><?php echo esc_html($loan['label'].' · Pendientes '.$loan['out']); ?></summary>
+<p class="<?php echo current_time('timestamp') >= $loan['due'] ? 'alert':''; ?>">Devolución prevista · <?php echo esc_html(gmdate('d/m H:i',$loan['due'])); ?></p>
+<form method="post"><?php $fields($id,'return'); ?>
+<input type="hidden" name="booking" value="<?php echo (int)$booking; ?>">
+<label>Unidades devueltas<input name="qty" type="number" min="1" max="<?php echo (int)$loan['out']; ?>" value="<?php echo (int)$loan['out']; ?>" required></label>
+<div class="grid"><label>De ellas, dañadas<input type="number" name="damage" min="0" max="<?php echo (int)$loan['out']; ?>" value="0" required></label>
+<label>Incidencia<input name="note" maxlength="160" placeholder="Ej. remo roto"></label></div>
+<button class="save">Registrar devolución</button>
+</form></details>
+<?php endforeach; ?>
+<?php foreach ($item['loans'] ?? [] as $booking=>$loan):
+    foreach ($loan['returns'] as $idx=>$entry):
+        if (!$entry['damage'] || isset($entry['repaired'])) continue; ?>
+<form method="post"><?php $fields($id,'repair'); ?>
+<input type="hidden" name="booking" value="<?php echo (int)$booking; ?>">
+<p class="alert"><?php echo esc_html($loan['label'].' · En reparación × '.$entry['damage'].' · '.$entry['note']); ?></p>
+<button name="entry" value="<?php echo (int)$idx; ?>">Marcar como reparado</button></form>
+<?php endforeach; endforeach; ?>
+<?php if (!empty($item['loans'])): ?>
+<details><summary>Historial de entregas</summary>
+<?php foreach (array_reverse($item['loans']) as $loan): ?>
+<p><strong><?php echo esc_html($loan['label'].' · '.gmdate('d/m/Y H:i',$loan['issued'])); ?></strong></p>
+<?php foreach ($loan['returns'] as $entry): ?>
+<p><?php echo esc_html(gmdate('d/m H:i',$entry['at']).' · Devueltas '.$entry['units'].($entry['damage']?' · '.$entry['note'].(isset($entry['repaired'])?' · Reparado':' · En reparación'):'')); ?></p>
+<?php endforeach; endforeach; ?></details>
+<?php endif; ?>
 <details><summary>Bloquear unidades</summary>
 <form method="post"><?php $fields($id,'block'); ?>
 <div class="grid">

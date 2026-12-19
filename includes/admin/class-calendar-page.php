@@ -208,7 +208,7 @@ class CalendarPage {
 
     private function filters(): array {
         $out = [];
-        foreach (['plan_tour'=>'/^\d{1,10}$/D', 'plan_source'=>'/^[a-z0-9_-]{1,40}$/D',
+        foreach (['plan_monitor'=>'/^(none|[a-f0-9-]{36})$/D','plan_tour'=>'/^\d{1,10}$/D', 'plan_source'=>'/^[a-z0-9_-]{1,40}$/D',
                   'plan_time'=>'/^(am|pm|night)$/D','plan_stock'=>'/^(linked|alert)$/D'] as $name=>$pattern) {
             $value = $_GET[$name] ?? '';
             if (is_string($value) && preg_match($pattern, $value)) $out[$name] = $value;
@@ -252,6 +252,8 @@ class CalendarPage {
         $matches = [];
         $stock = [];
         $catalog = \AmirBooking\Core\Equipment::catalog();
+        $team = class_exists(\TourFlow\Panel\TeamSection::class) ? \TourFlow\Panel\TeamSection::roster() : [];
+        $assigned = [];
         $usage = [];
         foreach ($all as $slot) {
             $tours[$slot->tour_id] = $this->lang()==='en' && $slot->name_en ? $slot->name_en : $slot->name_es;
@@ -261,6 +263,11 @@ class CalendarPage {
             if (isset($filters['plan_time']) && $period !== $filters['plan_time']) continue;
             $booked = $sources[$slot->tour_id . ':' . $slot->id] ?? [];
             if (isset($filters['plan_source']) && !in_array($filters['plan_source'],array_column($booked,'booking_source'),true)) continue;
+            $assigned[$slot->id]=$team ? \TourFlow\Panel\TeamSection::assigned($team,$slot,$day) : [];
+            if (isset($filters['plan_monitor'])) {
+                $who=$filters['plan_monitor'];
+                if ($who==='none' ? !empty($assigned[$slot->id]) : !isset($assigned[$slot->id][$who])) continue;
+            }
             $alert = false;
             foreach ($catalog as $key=>$item) {
                 if (!in_array((int)$slot->tour_id,$item['tours'],true)) continue;
@@ -284,6 +291,7 @@ class CalendarPage {
             'plan_source'=>[$this->tt('Origen de reservas','Booking source'),$origins],
             'plan_stock'=>[$this->tt('Material','Equipment'),['linked'=>$this->tt('Con material','Linked equipment'),'alert'=>$this->tt('Agotado o por revisar','Full or needs review')]],
         ];
+        if ($team) $controls['plan_monitor']=[$this->tt('Monitor','Guide'),['none'=>$this->tt('Sin asignar','Unassigned')]+array_map(static fn($p)=>$p['name'],$team)];
         $base = $this->base_url();
         parse_str(parse_url($base,PHP_URL_QUERY) ?: '',$hidden);
         $hidden['month'] = substr($day,0,7);
@@ -312,6 +320,9 @@ class CalendarPage {
               <strong><?php echo esc_html( substr( $slot->time_start, 0, 5 ) . ' – ' . substr( (string) $slot->time_end, 0, 5 ) ); ?></strong>
               <h3><?php echo esc_html( $name ); ?></h3>
               <span class="<?php echo $check->available ? 'tf-open' : 'tf-closed'; ?>"><?php echo esc_html( $check->available ? $label : ( $check->reason ?: $this->tt('No disponible','Unavailable') ) ); ?></span>
+              <?php if ($team): ?>
+                <a class="tf-plan-source" href="<?php echo esc_url(\TourFlow\Panel\ManagerPanel::url('tf-team',['day'=>$day,'slot'=>$slot->id])); ?>"><?php echo esc_html($assigned[$slot->id] ? implode(' · ',$assigned[$slot->id]) : $this->tt('Sin monitor · Asignar','No guide · Assign')); ?></a>
+              <?php endif; ?>
               <?php foreach ($stock[$slot->id] ?? [] as [$label,$free]):
                   $text = match(true) {
                       $free === null => $this->tt('Revisar horario o vigencia','Check times or dates'),

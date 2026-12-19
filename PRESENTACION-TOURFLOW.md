@@ -131,3 +131,7 @@ En **/gestor → Monitor de canales** puedes revisar incidencias y comparar el c
 ## TourFlow 5.13.26 · Material y planificación
 
 En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. Puedes combinar equipos en una misma reserva en el widget individual y en el formulario manual de Reservas. El planning filtra salidas por actividad, hora de inicio, origen y estado del material. Las alertas distinguen entre ocupación completa, faltantes y horarios o vigencia por revisar.
+
+## TourFlow 5.13.27 · Operaciones desde /gestor
+
+Registra entregas y devoluciones parciales, aparta equipos dañados y asigna monitores a salidas. En Tarifas puedes publicar y simular importes por temporada, horario y rango de grupo. La cobertura de monitores es informativa. Consulta la [guía de operaciones](OPERACIONES.md) antes de usar los módulos.
