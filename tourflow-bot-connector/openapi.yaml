@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TourFlow Bot Connector
-  version: 0.3.0
+  version: 0.4.0
   description: >
     Catálogo, disponibilidad, cotización y reserva pendiente de TourFlow para agentes/bots.
     Nunca cobra ni recibe datos de tarjeta: /book devuelve un payment_url donde el cliente paga.
@@ -13,6 +13,10 @@ components:
   securitySchemes:
     apiKey: { type: apiKey, in: header, name: X-TFBC-Api-Key }
   schemas:
+    Equipment:
+      type: object
+      description: Cantidades por identificador de equipment del horario elegido. Requiere schedule_id.
+      additionalProperties: { type: integer, minimum: 0, maximum: 9999 }
     Addons:
       type: array
       items:
@@ -27,6 +31,7 @@ components:
       required: [tour_id, date, adults, customer_name, customer_email, policy_accepted, terms_accepted]
       properties:
         tour_id: { type: integer }
+        equipment: { $ref: '#/components/schemas/Equipment' }
         addons: { $ref: '#/components/schemas/Addons' }
         schedule_id: { type: integer }
         date: { type: string, format: date }
@@ -76,7 +81,7 @@ paths:
       summary: Cotiza un tour con el motor de precios real
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [tour_id, date, adults], properties: { addons: { $ref: '#/components/schemas/Addons' }, tour_id: { type: integer }, schedule_id: { type: integer }, date: { type: string, format: date }, adults: { type: integer }, children: { type: integer }, babies: { type: integer }, coupon_code: { type: string }, lang: { type: string } } } } }
+        content: { application/json: { schema: { type: object, required: [tour_id, date, adults], properties: { equipment: { $ref: '#/components/schemas/Equipment' }, addons: { $ref: '#/components/schemas/Addons' }, tour_id: { type: integer }, schedule_id: { type: integer }, date: { type: string, format: date }, adults: { type: integer }, children: { type: integer }, babies: { type: integer }, coupon_code: { type: string }, lang: { type: string } } } } }
       responses: { "200": { description: Cotización }, "422": { description: No cotizable } }
   /book:
     post:

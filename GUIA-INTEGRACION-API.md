@@ -412,8 +412,12 @@ En `POST /wp-json/amir/v1/bookings` añade el campo del siguiente ejemplo al cue
 
 Para cinco personas, la combinación suma cinco plazas y tres unidades. El servidor comprueba de nuevo las cantidades dentro de la transacción. Si faltan plazas, sobran unidades respecto al número de participantes o se pide una opción desconocida, la creación ordinaria se rechaza. Si omites el campo o envías un objeto vacío, la asignación automática prioriza los equipos de más plazas. La cotización sigue usando las tarifas de la actividad. La selección de material no crea cargos extra.
 
-## TourFlow 5.13.27 · Operaciones desde /gestor
+## TourFlow 5.13.28 · Operaciones desde /gestor
 
-Registra entregas y devoluciones parciales, aparta equipos dañados y asigna monitores a salidas. En Tarifas puedes publicar y simular importes por temporada, horario y rango de grupo. La cobertura de monitores es informativa. Consulta la [guía de operaciones](OPERACIONES.md) antes de usar los módulos.
+Registra entregas y devoluciones parciales, aparta equipos dañados y asigna monitores a salidas. En Tarifas puedes publicar y simular importes por temporada, horario y rango de grupo. Puedes limitar las ventas por plazas por monitor. Desde el inicio del gestor revisa retrasos, reparaciones y salidas con personal insuficiente. Las etiquetas QR identifican cada unidad al entregarla o devolverla. Consulta la [guía de operaciones](OPERACIONES.md) antes de usar los módulos.
 
 En availability/day y availability/schedules cada horario incluye rates con las tarifas aplicables en orden de prioridad. Cada fila contiene person_type, group_min, group_max y price_mxn. El nombre histórico del campo se mantiene para compatibilidad. Utiliza la moneda configurada y confirma el total mediante POST /wp-json/amir/v1/bookings/quote. Los costes internos, las incidencias y las fichas del personal no forman parte de rates.
+
+## Resumen privado de operaciones
+
+`GET /wp-json/amir/v1/operations/today` requiere autenticación WordPress y permiso `manage_amir_booking` o `manage_options`. En el gestor usa sesión y nonce REST. Evita la caché pública. La respuesta incluye la fecha local `date`, unidades entregadas aún fuera `out`, las que ya debían haber vuelto `overdue`, unidades en reparación `repair` y salidas de hoy con reservas que superan la cobertura `understaffed`. Los retrasos ya están incluidos en las unidades fuera.

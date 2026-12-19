@@ -1,4 +1,4 @@
-# TourFlow 5.13.27 · Guía de operaciones
+# TourFlow 5.13.28 · Guía de operaciones
 
 Entra en /gestor con permiso de gestión de reservas o de administración. La agenda usa la fecha y hora configuradas en WordPress. En La Herradura conviene usar Europe/Madrid. Ensaya primero con reservas ficticias y salidas con hora de inicio y fin.
 
@@ -12,7 +12,7 @@ Entra en /gestor con permiso de gestión de reservas o de administración. La ag
 
 **Ejemplo.** Se entregan dos kayaks a las 07:00 con fin a las 10:00 y 30 minutos de preparación. Si vuelven a las 09:45, siguen ocupados hasta las 10:30. Si uno vuelve a las 10:20, queda ocupado hasta las 10:50. Desde las 10:00, cualquier unidad aún pendiente se descuenta también de las salidas futuras hasta que se registre su devolución. La cancelación administrativa de la reserva no devuelve físicamente el material.
 
-La trazabilidad es por lote y referencia. No identifica cada embarcación por número de serie. El historial se guarda con el inventario local. No hay archivo automático de movimientos antiguos. Revisa la política de conservación y el rendimiento antes de usarlo con grandes volúmenes.
+En Material, asigna un código único por unidad del lote y guarda antes de imprimir las etiquetas QR. Usa hasta 32 caracteres por código con letras A–Z, números, punto, guion o guion bajo. Para probar, etiqueta dos bicicletas como BICI-01 y BICI-02. Escanea una con el móvil y entra en el gestor. Comprueba el código seleccionado antes de confirmar la entrega o devolución. Escanear solo abre la ficha. Si cambias el dominio o el código, vuelve a imprimir y probar la etiqueta. El historial se guarda con el inventario local. No hay archivo automático de movimientos antiguos. Revisa la política de conservación y el rendimiento antes de usarlo con grandes volúmenes.
 
 ## Monitores
 
@@ -21,7 +21,7 @@ La trazabilidad es por lote y referencia. No identifica cada embarcación por n�
 3. En Ausencias y descansos introduce los dos extremos del intervalo. Si existe una asignación afectada, desasigna o cambia al responsable antes de registrar la ausencia.
 4. En Calendario filtra por nombre o Sin asignar. Si ves Revisar tras cambiar un horario, desasigna la salida antigua y vuelve a asignarla con las horas actualizadas.
 
-El control usa horarios activos y fechas fijas. Confirma la apertura real en Calendario, especialmente cuando haya reglas semanales o cierres excepcionales. El estado de personal es informativo. No impone ratios, no bloquea la venta por falta de monitor y no valida documentos de titulación. Las asignaciones son por salida fechada. No hay turnos recurrentes ni asignación individual por reserva.
+El control usa horarios activos y fechas fijas. Confirma la apertura real en Calendario, especialmente cuando haya reglas semanales o cierres excepcionales. En Monitores, deja Plazas por monitor en cero para recibir avisos sin limitar ventas. Si indicas cinco, cada monitor habilitado y asignado cubre cinco personas, incluidos bebés. En una salida de diez con cuatro reservas individuales y un monitor, queda una plaza si hay material. Retirar al monitor cierra las nuevas ventas y mantiene las reservas existentes. Revisa las alertas del inicio y reasigna al equipo desde el calendario. Verifica los documentos de titulación manualmente. Las asignaciones son por salida fechada. No hay turnos recurrentes ni asignación individual por reserva.
 
 ## Tarifas
 

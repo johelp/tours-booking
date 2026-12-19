@@ -424,6 +424,7 @@ class ManagerPanel {
 				</div>
 
 
+				' . Operations::cards() . '
 				<style>' . $day_list_css . '</style>
 
 				<div class="tfp-card">

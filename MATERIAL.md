@@ -1,4 +1,8 @@
-# Material y agenda diaria · TourFlow 5.13.27
+# Material y agenda diaria · TourFlow 5.13.28
+
+## Etiquetas individuales
+
+En Material, asigna un código único por unidad del lote y guarda antes de imprimir las etiquetas QR. Usa hasta 32 caracteres por código con letras A–Z, números, punto, guion o guion bajo. Para probar, etiqueta dos bicicletas como BICI-01 y BICI-02. Escanea una con el móvil y entra en el gestor. Comprueba el código seleccionado antes de confirmar la entrega o devolución. Escanear solo abre la ficha. Si cambias el dominio o el código, vuelve a imprimir y probar la etiqueta.
 
 ## Ensayo de La Herradura
 
@@ -42,7 +46,7 @@ El calendario mensual suma plazas por horario. Si las franjas se solapan, no int
 - Editar reglas, horarios o vínculos recalcula también las reservas anteriores. Antes de retirar un vínculo revisa las salidas vendidas. Un bloqueo o reducción de stock puede generar faltantes. La agenda los señala sin cancelar reservas.
 - Se trabaja en hora local del sitio, con horarios de menos de 24 horas y hasta 720 minutos de preparación posterior. Evita las horas ambiguas del cambio de horario estacional. Si la preparación termina fuera de vigencia, no se acepta la solicitud.
 - La agenda es por lote. Quedan pendientes seguimiento por unidad, asignaciones fijas por salida y sincronización externa. No publicar cupos condicionados por equipos en marketplaces.
-- El laboratorio Connect 0.7.1 bloquea las altas y consultas de cupo para tours vinculados a material. No desactives la protección para probar canales.
+- El laboratorio Connect 0.7.1 bloquea las altas y consultas de cupo para tours vinculados a material o con plazas por monitor obligatorias. No desactives la protección para probar canales.
 - Validar en un entorno de pruebas los flujos propios de pago, importación y modificaciones externas. Las escrituras directas a la base de datos no pasan por los controles del gestor.
 
 ## Verificación técnica

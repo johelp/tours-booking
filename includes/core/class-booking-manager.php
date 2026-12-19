@@ -201,7 +201,7 @@ class BookingManager {
         if ($pax > Equipment::limit((int)$data['tour_id'], $data['date'], (int)$data['schedule_id'], true, 0,
             $pax, $data['equipment'] ?? [], $allocation)) {
             $wpdb->query('ROLLBACK');
-            return BookingResult::error('Material insuficiente para esta salida.');
+            return BookingResult::error('Material o cobertura de monitores insuficiente.');
         }
         // Re-leer cupos ocupados con bloqueo exclusivo (FOR UPDATE)
         // Esto garantiza que dos peticiones simultáneas no pasen la misma validación
@@ -773,7 +773,7 @@ class BookingManager {
         if ($pax > Equipment::limit($tour_id, $date, $schedule_id, true, 0, $pax,
             $selection, $allocation)) {
             $wpdb->query('ROLLBACK');
-            return BookingResult::error('Material insuficiente para esta salida.');
+            return BookingResult::error('Material o cobertura de monitores insuficiente.');
         }
 
 
@@ -1683,7 +1683,7 @@ class BookingManager {
             if ($pax > Equipment::limit((int)$booking->tour_id, $new_date, $new_schedule_id, true, $booking_id,
                 $pax, json_decode($booking->equipment_selection ?? '[]',true))) {
                 $wpdb->query('ROLLBACK');
-                return BookingResult::error('Material insuficiente para el cambio.');
+                return BookingResult::error('Material o cobertura de monitores insuficiente para el cambio.');
             }
         }
         $updated = $wpdb->update(

@@ -70,6 +70,7 @@ class Rest {
 			'permission_callback' => [ Auth::class, 'permission_callback' ],
 			'args'                => [
 				'addons' => self::addon_schema(),
+                'equipment' => ['type'=>'object','additionalProperties'=>['type'=>'integer','minimum'=>0,'maximum'=>9999]],
 				'children' => [ 'type' => 'integer', 'minimum' => 0 ],
 				'babies' => [ 'type' => 'integer', 'minimum' => 0 ],
 				'tour_id' => [ 'required' => true, 'type' => 'integer', 'minimum' => 1 ],
@@ -84,6 +85,7 @@ class Rest {
 			'permission_callback' => [ Auth::class, 'permission_callback' ],
 			'args'                => [
 				'addons' => self::addon_schema(),
+                'equipment' => ['type'=>'object','additionalProperties'=>['type'=>'integer','minimum'=>0,'maximum'=>9999]],
 				'children' => [ 'type' => 'integer', 'minimum' => 0 ],
 				'babies' => [ 'type' => 'integer', 'minimum' => 0 ],
 				'tour_id'         => [ 'required' => true, 'type' => 'integer', 'minimum' => 1 ],
@@ -121,7 +123,7 @@ class Rest {
 	}
 
 	private static function clean_params( \WP_REST_Request $r ): array {
-		$out = [ 'addons' => [] ];
+		$out = [ 'addons' => [], 'equipment'=>(array)($r->get_param('equipment') ?? []) ];
 		foreach ( (array) $r->get_param( 'addons' ) as $item ) {
 			$out['addons'][] = [ 'id' => (int) $item['id'], 'qty' => (int) $item['qty'] ];
 		}

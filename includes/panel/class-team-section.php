@@ -52,16 +52,74 @@ final class TeamSection {
         return '';
     }
 
-    public static function assigned(array $team,object $slot,string $day): array {
+    public static function assigned(array $team,object $slot,string $day,bool $validOnly=false): array {
         $names=[];
         foreach ($team as $id=>$person) {
             $job=$person['jobs'][$day.'-'.$slot->id] ?? null;
             if (!$job) continue;
             $changed=self::bounds($slot,$day,$person['buffer'])!==[$job['start'],$job['end']]
                 || (int)$slot->tour_id!==$job['tour'];
-            $names[$id]=$person['name'].($changed || self::conflict($person,$slot,$day) ? ' · Revisar':'');
+            $review=$changed || self::conflict($person,$slot,$day);
+            if ($validOnly && $review) continue;
+            $names[$id]=$person['name'].($review ? ' · Revisar':'');
         }
         return $names;
+    }
+
+    public const RATIOS='tf_team_ratios';
+
+    public static function ratio(int $tour): int {
+        return (int)(get_option(self::RATIOS,[])[$tour] ?? 0);
+    }
+
+    /** Signed remaining participant capacity. No staff identities leave this calculation. */
+    public static function remaining(int $tour,string $day,int $slot,bool $lock=false,int $exclude=0): int {
+        global $wpdb;
+        if ($lock) {
+            $read=static function($key) use ($wpdb) {
+                $raw=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s FOR UPDATE",$key));
+                if ($wpdb->last_error) return null;
+                return $raw===null ? [] : maybe_unserialize($raw);
+            };
+            $ratios=$read(self::RATIOS);
+            if (!is_array($ratios)) return 0;
+            $ratio=(int)($ratios[$tour] ?? 0);
+        } else $ratio=self::ratio($tour);
+        if (!$ratio) return PHP_INT_MAX;
+        $team=$lock?$read(self::KEY):self::roster();
+        if (!is_array($team)) return 0;
+        $s=$wpdb->get_row($wpdb->prepare("SELECT id,tour_id,time_start,time_end FROM {$wpdb->prefix}amir_tour_schedules WHERE tour_id=%d AND id=%d AND active=1",$tour,$slot));
+        if (!$s) return 0;
+        $covered=count(self::assigned($team,$s,$day,true))*$ratio;
+        $used=$wpdb->get_var($wpdb->prepare(
+            "SELECT COALESCE(SUM(adults+children+babies),0) FROM {$wpdb->prefix}amir_bookings
+             WHERE tour_id=%d AND schedule_id=%d AND tour_date=%s AND id<>%d
+             AND status IN ('pending','confirmed','awaiting_payment','cancellation_requested')",
+            $tour,$slot,$day,$exclude));
+        return $used===null || $wpdb->last_error ? 0 : $covered-(int)$used;
+    }
+
+    public static function ratioAction(array $ratios): string {
+        return 'tf-ratios-'.md5(serialize($ratios));
+    }
+
+    private static function saveRatio(array $tours): string {
+        global $wpdb;
+        $p=array_filter(wp_unslash($_POST),'is_string');
+        $old=get_option(self::RATIOS,[]);
+        if (!wp_verify_nonce($p['token'] ?? '',self::ratioAction($old))) return 'Recarga las reglas antes de guardar.';
+        $id=$p['tour'] ?? '';
+        if (!isset($tours[$id]) || !ctype_digit($p['ratio'] ?? '') || $p['ratio']>255) return 'Revisa la actividad y el ratio.';
+        $new=$old;
+        $new[$id]=(int)$p['ratio'];
+        if ($new===$old) return 'Sin cambios.';
+        if (!$old) $ok=add_option(self::RATIOS,$new,'',false);
+        else {
+            $ok=$wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+                maybe_serialize($new),self::RATIOS,maybe_serialize($old)));
+            wp_cache_delete(self::RATIOS,'options');
+        }
+        return $ok?'Ratio actualizado.':'Revisa los cambios de otro gestor.';
     }
 
     private static function save(array $team,array $tours,array $slots,string $day): string {
@@ -162,7 +220,7 @@ final class TeamSection {
         $team=self::roster();
         $message='';
         if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
-            $message=self::save($team,$tours,$slots,$day);
+            $message=($_POST['act'] ?? '')==='ratio' ? self::saveRatio($tours) : self::save($team,$tours,$slots,$day);
             $team=self::roster();
         }
         $token=self::token($team,$day);

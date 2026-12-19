@@ -11,6 +11,7 @@ final class Equipment {
     }
 
     public static function linked(int $tour): bool {
+        if (class_exists(\TourFlow\Panel\TeamSection::class) && \TourFlow\Panel\TeamSection::ratio($tour)>0) return true;
         foreach (self::catalog() as $item) {
             if (in_array($tour, $item['tours'], true)) return true;
         }
@@ -138,8 +139,8 @@ final class Equipment {
                 "SELECT option_value FROM {$wpdb->options} WHERE option_name=%s FOR UPDATE", self::KEY
             ));
             if ($wpdb->last_error) return 0;
-            if ($raw === null) return $requested ? 0 : PHP_INT_MAX;
-            if (!is_array($items = maybe_unserialize($raw))) return 0;
+            $items = $raw===null ? [] : maybe_unserialize($raw);
+            if (!is_array($items)) return 0;
         } else {
             $items = self::catalog();
         }
@@ -148,7 +149,8 @@ final class Equipment {
                 if (isset($item['loans'][$exclude])) return 0;
             }
         }
-        $limit = PHP_INT_MAX;
+        $limit = class_exists(\TourFlow\Panel\TeamSection::class)
+            ? max(0,\TourFlow\Panel\TeamSection::remaining($tour,$day,$slot,$lock,$exclude)) : PHP_INT_MAX;
         $choices = [];
         foreach ($items as $id=>$item) {
             if (!in_array($tour, $item['tours'], true)) continue;

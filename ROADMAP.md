@@ -1,6 +1,6 @@
 # Roadmap de TourFlow para turismo activo
 
-Punto de partida verificable en esta entrega — TourFlow 5.13.27. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
+Punto de partida verificable en esta entrega — TourFlow 5.13.28. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
 
 ## 1. Integraciones directas · en curso
 
@@ -38,14 +38,25 @@ El editor móvil 5.13.27 permite copiar y publicar tarifas por temporada, horari
 
 ## 5. Monitores en la planificación
 
-En 5.13.27 hay fichas propias y externas, actividades habilitadas, idiomas, titulación y vigencia, ausencias, traslado, asignación a salidas y filtros de calendario. La cobertura no condiciona las ventas.
+En 5.13.27 hay fichas propias y externas, actividades habilitadas, idiomas, titulación y vigencia, ausencias, traslado, asignación a salidas y filtros de calendario. Desde 5.13.28 la cobertura puede limitar ventas por actividad.
 
 - Ampliar a turnos recurrentes y varias titulaciones. Limitar los datos personales al equipo autorizado.
 - Separar la plantilla propuesta de un tour de las asignaciones efectivas. Asignar uno o varios monitores a una salida fechada o a una reserva específica, por ejemplo una clase privada. Una asignación compartida de la salida se cuenta una sola vez.
 - Desde móvil, mostrar salida, participantes, material, responsables y plazas. Reasignar con historial y detectar solapes incluyendo traslados y preparación.
-- Configurar ratio por actividad y titulación. Permitir modo de aviso o requisito obligatorio de personal. Si es obligatorio, el cupo ofertable debe respetar simultáneamente aforo, equipos compatibles y personal disponible. Con grupos privados y material doble hay que calcular combinaciones válidas antes de ofrecer plazas.
-- Caso de aceptación propuesto. En una salida de 10 plazas con ratio de 5 por monitor, uno habilitado permite vender 5 y dos permiten vender 10 si hay material. Con 4 plazas vendidas y un monitor queda una. Si se retira el monitor, detener nuevas ventas y alertar sobre las cuatro existentes sin cancelarlas automáticamente.
+- Ampliar la regla por actividad para distinguir titulaciones. Permitir modo de aviso o requisito obligatorio de personal. Si es obligatorio, el cupo ofertable debe respetar simultáneamente aforo, equipos compatibles y personal disponible. Con grupos privados y material doble hay que calcular combinaciones válidas antes de ofrecer plazas.
+- Caso comprobado en WordPress local. En una salida de 10 plazas con ratio de 5 por monitor, uno habilitado permite vender 5 y dos permiten vender 10 si hay material. Con 4 plazas vendidas y un monitor queda una. Si se retira el monitor, detener nuevas ventas y alertar sobre las cuatro existentes sin cancelarlas automáticamente.
 - Revalidar y bloquear los recursos juntos al reservar, reprogramar o cancelar. Probar dos canales concurrentes solicitando la última plaza, ausencias, vencimiento de titulaciones y liberación tras una cancelación. Los canales reciben disponibilidad sin nombres ni datos de los monitores.
+
+### Pasos 41 a 46 · comprobados en local
+
+41. Plazas por monitor combinadas con aforo y material.
+42. Etiquetas QR por unidad y registro de entregas y devoluciones.
+43. Resumen diario para el equipo en /gestor.
+44. API privada de operaciones y selección de equipos en Bot Connector 0.4.0.
+45. Ensayo local de avisos de WhatsApp, sin envío.
+46. Revisión en Chromium de 320 a 1280 píxeles y lectura de QR en captura. Pendiente probar etiquetas impresas en el punto de alquiler.
+
+Connect mantiene bloqueados los tours con material o límite de personal hasta validar el flujo del proveedor. Siguen pendientes las pruebas de extremo a extremo con los marketplaces.
 
 ## 6. Automatización de WhatsApp · alcance por definir
 

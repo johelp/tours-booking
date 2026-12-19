@@ -30,3 +30,13 @@ await call('quote_tour',{addons});
 await call('create_pending_booking',{addons,terms_accepted:true,policy_accepted:true});
 await call('check_availability',{party_size:4});
 assert.equal(calls,4);
+const equipment = {'demo-double':2,'demo-single':1};
+global.fetch = async (url, init) => {
+  assert.deepEqual(JSON.parse(init.body).equipment,equipment);
+  assert.equal(JSON.parse(init.body).schedule_id,12);
+  return Response.json({});
+};
+for (const tool of ['quote_tour','create_pending_booking']) {
+  const response=await call(tool,{equipment,schedule_id:12,terms_accepted:true,policy_accepted:true});
+  assert.equal((await response.json()).result.isError,false);
+}

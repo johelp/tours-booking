@@ -1,5 +1,7 @@
 # TourFlow (Amir Booking) — Guía de instalación y despliegue
 
+[Sincronizar desde otro equipo y preparar WordPress](SINCRONIZAR.md) · TourFlow 5.13.28 · Bot Connector 0.4.0
+
 ## Requisitos del servidor
 
 | Requisito | Mínimo | Recomendado |
@@ -280,8 +282,8 @@ Haz una copia de seguridad. Prueba primero en WordPress aislado con InnoDB. Si u
 
 5.13.26 añade la columna nullable equipment_selection a la tabla de reservas. Haz copia de archivos y base de datos. Actualiza primero en pruebas y comprueba la versión de esquema 1.47.0 y los permisos ALTER de la instalación. Vacía la caché del widget tras actualizar. Antes de convertir lotes en alternativas revisa las reservas existentes siguiendo [Material](MATERIAL.md).
 
-## TourFlow 5.13.27 · Operaciones desde /gestor
+## TourFlow 5.13.28 · Operaciones desde /gestor
 
-Registra entregas y devoluciones parciales, aparta equipos dañados y asigna monitores a salidas. En Tarifas puedes publicar y simular importes por temporada, horario y rango de grupo. La cobertura de monitores es informativa. Consulta la [guía de operaciones](OPERACIONES.md) antes de usar los módulos.
+Registra entregas y devoluciones parciales, aparta equipos dañados y asigna monitores a salidas. En Tarifas puedes publicar y simular importes por temporada, horario y rango de grupo. Puedes limitar las ventas por plazas por monitor. Desde el inicio del gestor revisa retrasos, reparaciones y salidas con personal insuficiente. Las etiquetas QR identifican cada unidad al entregarla o devolverla. Consulta la [guía de operaciones](OPERACIONES.md) antes de usar los módulos.
 
 Conserva una copia de archivos y base de datos. Actualiza primero en pruebas y vacía las cachés del widget. Esta entrega mantiene el esquema 1.47.0 y utiliza opciones del sitio para fichas y movimientos. No cambia la configuración de los marketplaces.

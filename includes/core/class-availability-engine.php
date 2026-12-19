@@ -60,7 +60,7 @@ class AvailabilityEngine {
         }
 
         $equipment = Equipment::limit($tour_id, $date, $schedule_id, false, $exclude_equipment_booking);
-        if (!$equipment) return AvailabilityResult::unavailable('Material no disponible', 0);
+        if (!$equipment) return AvailabilityResult::unavailable('Sin material o cobertura de monitores', 0);
 
         // 3. Si no hay schedule_id, verificar solo capacidad máxima global
         if ( $schedule_id === 0 ) {

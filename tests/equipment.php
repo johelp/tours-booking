@@ -3,6 +3,7 @@ use AmirBooking\Core\{Equipment,AvailabilityEngine,BookingManager};
 use TourFlow\Panel\{ManagerPanel,ManagerAuth,EquipmentSection};
 if (PHP_SAPI!=='cli'||getenv('TF_TEST_DISPOSABLE')!=='yes') exit(1);
 define('TOURFLOW_CONNECT_LAB',true);
+define('TOURFLOW_WHATSAPP_LAB',true);
 $_SERVER['HTTP_HOST']='example.invalid';
 $_SERVER['REQUEST_METHOD']='GET';
 require getenv('WP_ROOT').'/wp-load.php';
@@ -19,7 +20,12 @@ if (isset($argv[1])) {
     echo $result->success?'yes':$result->error;
     exit;
 }
-if (get_option(Equipment::KEY,null)!==null) exit(2);
+if (get_option(Equipment::KEY,null)!==null || get_option('tfbc_whatsapp_previews',null)!==null) exit(2);
+if (!class_exists(TourFlowBotConnector\Catalog::class)) {
+    $bot=getenv("WP_ROOT")."/wp-content/plugins/tourflow-bot-connector/tourflow-bot-connector.php";
+    require is_file($bot) ? $bot : dirname(__DIR__)."/tourflow-bot-connector/tourflow-bot-connector.php";
+}
+register_shutdown_function(static fn()=>delete_option('tfbc_whatsapp_previews'));
 add_filter('pre_wp_mail','__return_true');
 add_filter('pre_http_request',static fn()=>new WP_Error('disabled'));
 function verify_stock($ok,$msg) {
@@ -78,6 +84,38 @@ $ref=['item'=>$key,'booking'=>(string)$loanId];
 verify_stock(!submit_stock(['op'=>'issue']+$ref),'no early issue on future date');
 $wpdb->update($prefix.'bookings',['tour_date'=>$today],['id'=>$loanId]);
 $wpdb->update($prefix.'tour_schedules',['time_start'=>gmdate('H:i:s',$now),'time_end'=>gmdate('H:i:s',$now+3600)],['id'=>$slots[0]]);
+$original=Equipment::catalog();
+verify_stock(!submit_stock(['item'=>$key,'serials'=>"D-1\nD-1\nD-3\nD-4"]+$form),'reject duplicate codes');
+verify_stock(submit_stock(['item'=>$key,'serials'=>"D-1\nD-2\nD-3\nD-4"]+$form),'label each unit');
+$_GET['labels']=$key;
+if (getenv('TF_RENDER_LABELS')) {
+    $_COOKIE[ManagerAuth::COOKIE_NAME]=ManagerAuth::issue_token(1);
+    $GLOBALS['wp_query']->set(ManagerPanel::QUERY_VAR,'tf-equipment');
+    ManagerPanel::maybe_render();
+}
+ob_start();
+EquipmentSection::render();
+$labels=ob_get_clean();
+unset($_GET['labels']);
+verify_stock(substr_count($labels,'data:image/svg+xml')===4 && !str_contains($labels,$booking->booking_ref),'four private labels without reference');
+verify_stock(!submit_stock(['op'=>'issue','codes'=>['D-1','D-1']]+$ref),'reject duplicate unit');
+verify_stock(submit_stock(['op'=>'issue','codes'=>['D-1','D-2']]+$ref),'two labelled units issued');
+verify_stock(!submit_stock(['op'=>'return','qty'=>'1','code'=>'D-3']+$ref),'wrong unit rejected');
+verify_stock(submit_stock(['op'=>'return','qty'=>'1','code'=>'D-2','damage'=>'1','note'=>'Grieta']+$ref),'labelled damage');
+$states=EquipmentSection::unitStates(Equipment::catalog()[$key],$now);
+$stats=rest_do_request(new WP_REST_Request('GET','/amir/v1/operations/today'))->get_data();
+verify_stock($stats['out']===1 && $stats['repair']===1 && !str_contains(json_encode($stats),'Grieta'),'private operations aggregate');
+wp_set_current_user(0);
+verify_stock(rest_do_request(new WP_REST_Request('GET','/amir/v1/operations/today'))->get_status()===401,'anonymous operations blocked');
+wp_set_current_user(1);
+if (getenv('TF_RENDER_HOME')) {
+    add_filter('locale',static fn()=>'es_ES');
+    $_COOKIE[ManagerAuth::COOKIE_NAME]=ManagerAuth::issue_token(1);
+    $GLOBALS['wp_query']->set(ManagerPanel::QUERY_VAR,'dashboard');
+    ManagerPanel::maybe_render();
+}
+verify_stock($states['D-2']==='En reparación' && $states['D-1']==='En uso','distinct unit states');
+update_option(Equipment::KEY,$original,false);
 verify_stock(submit_stock(['op'=>'issue']+$ref),'issue confirmed booking');
 verify_stock(!submit_stock(['op'=>'issue']+$ref),'duplicate issue rejected');
 $peakNow=fn()=>Equipment::peak(Equipment::usage(Equipment::catalog()[$key],$today),$now,$now+60);
@@ -189,9 +227,27 @@ foreach ([[$key=>1],[$key=>3,$single=>3],['other'=>5],[$key=>-1],[$key=>'2.5'],[
     verify_stock(!(new BookingManager())->create_manual(['equipment'=>$invalid]+$mix)->success,'reject invalid selection');
 }
 $selection=[$key=>2,$single=>1];
+$botParams=['policy_accepted'=>true,'terms_accepted'=>true,'children'=>0,'babies'=>0,'lang'=>'es']+$mix;
+verify_stock(TourFlowBotConnector\Catalog::quote(['equipment'=>$selection,'schedule_id'=>0]+$botParams)['status']===400,'bot requires a slot for equipment');
+$resp=TourFlowBotConnector\Catalog::quote(['equipment'=>[$key=>1]]+$botParams);
+verify_stock($resp['ok'] && !$resp['data']['available'],'bot checks selected equipment');
+$botRequest=new WP_REST_Request('POST','/tfbc/v1/book');
+$botRequest->set_body_params(['equipment'=>$selection]+$botParams);
+$botResult=TourFlowBotConnector\Rest::post_book($botRequest);
+verify_stock($botResult->get_status()===201 && $stock(1)===2,'bot booking with mixed equipment');
+$wpdb->update($prefix.'bookings',['status'=>'cancelled_client'],['tour_id'=>$a,'status'=>'pending']);
 $confirmed=(new BookingManager())->create_manual(['equipment'=>$selection]+$mix);
 remove_all_actions('shutdown');
 verify_stock($confirmed->success,'mixed manual booking');
+delete_option('tfbc_whatsapp_previews');
+foreach (TourFlowBotConnector\Previews::EVENTS as $event=>$label) {
+    verify_stock(has_action($event)!==false,'preview hook registered');
+    TourFlowBotConnector\Previews::record($event,$confirmed->booking_id);
+    TourFlowBotConnector\Previews::record($event,$confirmed->booking_id);
+}
+$previews=get_option('tfbc_whatsapp_previews');
+verify_stock(count($previews)===3 && !str_contains(json_encode($previews),$confirmed->booking_ref) &&
+    !str_contains(json_encode($previews),'example.invalid'),'preview dedup and minimization');
 $saved=$wpdb->get_var("SELECT equipment_selection FROM {$prefix}bookings WHERE id=".(int)$confirmed->booking_id);
 verify_stock(json_decode($saved,true)===$selection,'saved exact quantities');
 $remaining=Equipment::choices($b,$day,$slots[1]);
@@ -243,5 +299,5 @@ foreach ($jobs as [$job,$pipe]) {
     verify_stock(proc_close($job)===0,'worker finished');
 }
 sort($results);
-verify_stock($results===['Material insuficiente para esta salida.','yes'],'one winner across two activities '.json_encode($results));
+verify_stock($results===['Material o cobertura de monitores insuficiente.','yes'],'one winner across two activities '.json_encode($results));
 verify_stock($stock(1)===0,'no units left');

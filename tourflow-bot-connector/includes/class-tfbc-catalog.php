@@ -214,6 +214,9 @@ class Catalog {
 
 	/** Cotización real del motor de precios del núcleo (misma ruta que usa el widget). Solo tours. */
 	public static function quote( array $p ): array {
+        if (!empty($p['equipment']) && (!defined('AMIR_VERSION') || version_compare(AMIR_VERSION,'5.13.26','<') || (int)($p['schedule_id'] ?? 0)<=0)) {
+            return ['ok'=>false,'status'=>400,'data'=>['message'=>'Selecciona un horario con TourFlow 5.13.26 o posterior.']];
+        }
 		$request = new \WP_REST_Request( 'POST', '/amir/v1/bookings/quote' );
 		foreach ( [ 'tour_id', 'schedule_id', 'date', 'adults', 'children', 'babies', 'addons', 'coupon_code', 'lang' ] as $k ) {
 			if ( isset( $p[ $k ] ) ) {
@@ -253,7 +256,12 @@ class Catalog {
 			$q['available'] = false;
 			foreach ( $slots as $slot ) {
 				if ( ( $slot['fits_party'] ?? $slot['available'] ?? false ) && ( $schedule_id === 0 || (int) ( $slot['id'] ?? 0 ) === $schedule_id ) ) {
-					$q['available'] = true;
+                    if (!empty($p['equipment'])) {
+                        if (!class_exists(\AmirBooking\Core\Equipment::class)) continue;
+                        $n=(int)$p['adults']+(int)($p['children']??0)+(int)($p['babies']??0);
+                        if ($n>\AmirBooking\Core\Equipment::limit((int)$p['tour_id'],$p['date'],(int)$slot['id'],false,0,$n,$p['equipment'])) continue;
+                    }
+                    $q['available'] = true;
 					break;
 				}
 			}
@@ -271,7 +279,10 @@ class Catalog {
 	 * El cupo queda retenido hasta `amir_pending_expire_mins`.
 	 */
 	public static function book( array $p ): array {
-		$manager = new \AmirBooking\Core\BookingManager();
+        if (!empty($p['equipment']) && (!defined('AMIR_VERSION') || version_compare(AMIR_VERSION,'5.13.26','<') || empty($p['schedule_id']))) {
+            return ['success'=>false,'error'=>'Selecciona un horario con TourFlow 5.13.26 o posterior.'];
+        }
+        $manager = new \AmirBooking\Core\BookingManager();
 		$result  = $manager->create_pending( [
 			'tour_id'           => (int) $p['tour_id'],
 			'schedule_id'       => (int) ( $p['schedule_id'] ?? 0 ),
@@ -285,6 +296,7 @@ class Catalog {
 			'lang'              => $p['lang'] ?? 'es',
 			'special_requests'  => $p['special_requests'] ?? '',
 			'addons'            => $p['addons'] ?? [],
+            'equipment'         => $p['equipment'] ?? [],
 			'coupon_code'       => $p['coupon_code'] ?? '',
 			'participant_names' => is_array( $p['participant_names'] ?? null ) ? $p['participant_names'] : [],
 			'policy_accepted'   => ! empty( $p['policy_accepted'] ),

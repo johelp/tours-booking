@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  TourFlow
  * Description:  Sistema de reservas y gestión de tours para operadoras. Sin WooCommerce. Multisite ready.
- * Version:      5.13.27
+ * Version:      5.13.28
  * Author:       TourFlow
  * Text Domain:  amir-booking
  * Domain Path:  /languages
@@ -14,7 +14,7 @@
 defined( 'ABSPATH' ) || exit;
 
 // ── Constantes ────────────────────────────────────────────────────────────────
-define( 'AMIR_VERSION',     '5.13.27' );
+define( 'AMIR_VERSION',     '5.13.28' );
 define( 'AMIR_PLUGIN_FILE', __FILE__ );
 define( 'AMIR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'AMIR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
@@ -69,6 +69,7 @@ spl_autoload_register( function ( string $class ): void {
 add_filter('tourflow_manager_sections', [\TourFlow\Panel\EquipmentSection::class, 'register']);
 add_filter('tourflow_manager_sections', [\TourFlow\Panel\TeamSection::class, 'register']);
 add_filter('tourflow_manager_sections', [\TourFlow\Panel\RatesSection::class, 'register']);
+add_action('rest_api_init', [\TourFlow\Panel\Operations::class, 'register']);
 
 // ── Activación ────────────────────────────────────────────────────────────────
 // $network_wide = true cuando se activa desde Network Admin para toda la red.

@@ -5,7 +5,7 @@ if (PHP_SAPI!=='cli'||getenv('TF_TEST_DISPOSABLE')!=='yes') exit(1);
 $_SERVER['HTTP_HOST']='example.invalid';
 $_SERVER['REQUEST_METHOD']='GET';
 require getenv('WP_ROOT').'/wp-load.php';
-if (wp_get_environment_type()!=='local'||get_option(TeamSection::KEY,null)!==null) exit(2);
+if (wp_get_environment_type()!=='local'||get_option(TeamSection::RATIOS,null)!==null||get_option(TeamSection::KEY,null)!==null) exit(2);
 wp_set_current_user(1);
 add_filter('locale',static fn()=>'es_ES');
 function check_op($ok,$msg) {
@@ -20,7 +20,8 @@ $tour=(int)$wpdb->insert_id;
 check_op($tour>0,'temporary tour');
 register_shutdown_function(static function()use($wpdb,$prefix,$tour){
     delete_option(TeamSection::KEY);
-    foreach(['prices','tour_schedules'] as $table) $wpdb->delete($prefix.$table,['tour_id'=>$tour]);
+    delete_option(TeamSection::RATIOS);
+    foreach(['bookings','prices','tour_schedules'] as $table) $wpdb->delete($prefix.$table,['tour_id'=>$tour]);
     $wpdb->delete($prefix.'tours',['id'=>$tour]);
 });
 foreach ([['07:00','10:00'],['09:30','11:00'],['10:15','11:00'],['10:30','12:00'],['22:00','01:00']] as [$start,$end]) {
@@ -73,6 +74,38 @@ $changed=TeamSection::assigned(TeamSection::roster(),TeamSection::shifts($day)[$
 check_op(str_contains($changed[$id],'Revisar'),'timetable change flagged');
 check_op(!team_post(['person'=>$second,'slot'=>$slots[3]]+$assign),'stale timetable cannot double-book guide');
 $wpdb->update($prefix.'tour_schedules',['time_end'=>'10:00'],['id'=>$slots[0]]);
+function ratio_post($count) {
+    global $tour;
+    $_SERVER['REQUEST_METHOD']='POST';
+    $_POST=['act'=>'ratio','tour'=>(string)$tour,'ratio'=>(string)$count,'token'=>wp_create_nonce(TeamSection::ratioAction(get_option(TeamSection::RATIOS,[])))];
+    ob_start();
+    TeamSection::render();
+    $html=ob_get_clean();
+    $_SERVER['REQUEST_METHOD']='GET';
+    $_POST=[];
+    return str_contains($html,'Ratio actualizado.');
+}
+check_op(ratio_post(5),'enable 1:5 staffing');
+$remaining=fn($i)=>TeamSection::remaining($tour,$day,(int)$slots[$i]);
+check_op($remaining(0)===10 && $remaining(1)===0,'two guides vs unstaffed');
+check_op(team_post(['person'=>$second,'act'=>'jobs','key'=>$day.'-'.$slots[0]]),'unassign second');
+check_op($remaining(0)===5,'one guide five guests');
+add_filter('pre_wp_mail','__return_true');
+add_filter('pre_http_request',static fn()=>new WP_Error('disabled'));
+$manual=fn($n)=>(new AmirBooking\Core\BookingManager())->create_manual(['tour_id'=>$tour,'schedule_id'=>$slots[0],'date'=>$day,'customer_email'=>'example@example.invalid','customer_name'=>'Demo','total_mxn'=>90,'adults'=>$n]);
+check_op(!$manual(6)->success,'cannot exceed ratio');
+$sale=$manual(4);
+remove_all_actions('shutdown');
+check_op($sale->success && $remaining(0)===1,'four consume four of five');
+$r=new WP_REST_Request('GET','/amir/v1/availability/day');
+$r->set_query_params(['tour_id'=>$tour,'date'=>$day,'party_size'=>2]);
+$public=rest_do_request($r)->get_data();
+check_op(!$public[0]['fits_party'] && $public[0]['slots_remaining']===1 && !str_contains(json_encode($public),'Ana Demo'),'public limit without names');
+check_op(team_post(['person'=>$id,'act'=>'jobs','key'=>$day.'-'.$slots[0]]) && $remaining(0)===-4,'uncovered bookings flagged');
+check_op(!$manual(1)->success,'cannot sell without staff');
+$wpdb->delete($prefix.'bookings',['id'=>$sale->booking_id]);
+check_op(ratio_post(0),'return to advisory');
+check_op(team_post(['slot'=>$slots[0]]+$assign),'restore guide');
 if (getenv('TF_RENDER_TEAM')) screen_op('tf-team');
 check_op(team_post(['act'=>'jobs','person'=>$id,'key'=>$day.'-'.$slots[0]]),'unassign guide');
 check_op(team_post(['person'=>$id,'tours'=>[]]+$profile),'remove qualification');

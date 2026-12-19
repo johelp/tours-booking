@@ -320,6 +320,10 @@ class CalendarPage {
               <strong><?php echo esc_html( substr( $slot->time_start, 0, 5 ) . ' – ' . substr( (string) $slot->time_end, 0, 5 ) ); ?></strong>
               <h3><?php echo esc_html( $name ); ?></h3>
               <span class="<?php echo $check->available ? 'tf-open' : 'tf-closed'; ?>"><?php echo esc_html( $check->available ? $label : ( $check->reason ?: $this->tt('No disponible','Unavailable') ) ); ?></span>
+              <?php if (class_exists(\TourFlow\Panel\TeamSection::class) && ($ratio=\TourFlow\Panel\TeamSection::ratio((int)$slot->tour_id))):
+                  $left=\TourFlow\Panel\TeamSection::remaining((int)$slot->tour_id,$day,(int)$slot->id); ?>
+                  <small class="<?php echo $left<=0?'tf-issue':''; ?>"><?php echo esc_html('1 monitor / '.$ratio.' · '.($left<0?'Sin cobertura para '.(-$left).' personas':'Margen '.$left.' plazas')); ?></small>
+              <?php endif; ?>
               <?php if ($team): ?>
                 <a class="tf-plan-source" href="<?php echo esc_url(\TourFlow\Panel\ManagerPanel::url('tf-team',['day'=>$day,'slot'=>$slot->id])); ?>"><?php echo esc_html($assigned[$slot->id] ? implode(' · ',$assigned[$slot->id]) : $this->tt('Sin monitor · Asignar','No guide · Assign')); ?></a>
               <?php endif; ?>

@@ -1,6 +1,12 @@
 # Guía de integración — TourFlow Bot Connector (chatbots y n8n)
 
-Versión del conector: **0.3.0**. Estado: **sin probar en un WordPress real** (pruebas locales con datos simulados). Antes de usarlo con clientes, correr el checklist del § 9.
+Versión 0.4.0. Selección de material probada en WordPress local con reservas ficticias. Antes de usarlo con clientes, completa el checklist del § 9.
+
+En `POST /wp-json/tfbc/v1/quote` y `POST /wp-json/tfbc/v1/book` indica el mismo `schedule_id` y el objeto `equipment` con los identificadores de variantes de disponibilidad y sus cantidades enteras. Para cinco personas usa dos unidades dobles y una individual. Comprueba `available` antes de reservar. La cotización no retiene material.
+
+### Ensayo de WhatsApp
+
+En local, development o staging añade `define('TOURFLOW_WHATSAPP_LAB', true);` en wp-config.php antes de cargar wp-settings.php. Confirma, reprograma o cancela una reserva ficticia. En /gestor → WhatsApp · Ensayo revisa las últimas 30 vistas previas con referencia de prueba. Este módulo no envía mensajes. Retira la constante al terminar.
 
 ## 1. Qué es y qué no es
 
