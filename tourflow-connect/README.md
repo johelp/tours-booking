@@ -1,4 +1,4 @@
-# TourFlow Connect 0.6.0 · Laboratorio
+# TourFlow Connect 0.7.0 · Laboratorio
 
 Plugin de ensayo privado para TourFlow 5.13.24. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
 
@@ -70,3 +70,11 @@ Con WP_ROOT apuntando a la instalación local desechable y TF_TEST_DISPOSABLE=ye
 Pendiente de contrastar autenticación, retención temporal, identificadores, plazos, errores, reintentos, cancelaciones anticipadas, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
 
 Con el núcleo 5.13.24, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
+
+## Monitor de canales
+
+Consulta la [guía de pruebas](SANDBOX.md). En /gestor las tarjetas resumen las operaciones registradas durante 24 horas. Las altas excluyen reintentos. Las pendientes vigentes y confirmadas corresponden a fechas de servicio desde hoy. El historial muestra hasta 40 resultados. La tabla tfc_lab_events conserva hasta 2000 operaciones y purga las de más de 30 días al registrar otra operación. En periodos de alto volumen las cifras pueden ser parciales. El historial usa la referencia local. La reserva conserva la referencia externa de prueba.
+
+Ejecuta también `php tests/connect-monitor.php` en la instalación local desechable.
+
+Solo en `availability` se admite `observed_remaining` opcional, entero de 0 a 65535 o 0/1 para salida privada. La respuesta incluye `remaining` (null sin límite), `capacity_unit` (person o group) y `comparison` (match, mismatch o unknown). `available` indica si cabe el grupo solicitado. La observación no modifica el inventario.

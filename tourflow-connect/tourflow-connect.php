@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.6.0
+ * Version: 0.7.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -13,6 +13,7 @@ use AmirBooking\Core\{AvailabilityEngine, BookingManager, PricingEngine, Pending
 defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/mappings.php';
+require_once __DIR__ . '/events.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
@@ -67,7 +68,7 @@ function expire_holds( string $table, string $condition ): bool {
     return true;
 }
 
-function receive( \WP_REST_Request $request ) {
+function execute_operation( \WP_REST_Request $request, array &$context ) {
     global $wpdb;
     $op = $request->get_url_params()['operation'];
     $p = $request->get_json_params();
@@ -99,6 +100,17 @@ function receive( \WP_REST_Request $request ) {
         }
         $fingerprint = hash( 'sha256', wp_json_encode( [ $p['product'], $p['option'], $day, $party ] ) );
     }
+    if ( $op === 'availability' && array_key_exists( 'observed_remaining', $p ) ) {
+        $observed = $p['observed_remaining'];
+        if ( ! is_int($observed) || $observed < 0 || $observed > 65535 ) return failure('invalid_observation',400);
+        $keys[]='observed_remaining';
+        $context['observed']=$observed;
+    }
+    if ( isset($p['reference']) ) $context['ref']=$ref;
+    if ( ! $by_reference ) {
+        $context['day']=$day;
+        $context['party']=implode(',', $party);
+    }
     if ( array_diff( array_keys($p), array_merge( ['channel'], $keys, $by_reference ? [] : ['date','adults','children','babies'] ) ) ) {
         return failure( 'unsupported_fields', 400 );
     }
@@ -124,6 +136,7 @@ function receive( \WP_REST_Request $request ) {
             if ( ! $by_reference && $old->gateway_charge_id !== $fingerprint ) return failure( 'reference_conflict' );
             $tour = (int) $old->tour_id;
             $day = $old->tour_date;
+            $context['day']=$day;
             $status = $old->status;
             if ( $status === 'pending' && current_time('timestamp') >= PendingExpiry::hold_deadline( $old ) ) {
                 // A hold can cross its deadline while waiting on a database lock.
@@ -153,6 +166,7 @@ function receive( \WP_REST_Request $request ) {
                     && ($m['option'] ?? null) === $p['option'] ) );
             if ( count($maps) !== 1 ) return failure( 'mapping_missing_or_ambiguous' );
             $map = $maps[0];
+            $context['mapping']=mapping_key($map);
             if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
             if ( ($map['requires_equipment'] ?? true) !== false ) return failure( 'equipment_unverified' );
             $tour = (int) ($map['tour_id'] ?? 0);
@@ -178,7 +192,15 @@ function receive( \WP_REST_Request $request ) {
                 ( (int)$t->max_capacity === 0 || (int)$used + $size <= (int)$t->max_capacity ) );
             $price = (new PricingEngine())->quote( $tour, $slot, $day, ...array_values($party) );
             if ( ! $price->is_valid() ) return failure( 'no_rate' );
-            if ( $op === 'availability' ) return [ 'available' => $fits, 'schedule_id' => $slot, 'capacity_unit' => $private ? 'group' : 'person' ];
+            if ( $op === 'availability' ) {
+                if ( $private && ($observed ?? 0) > 1 ) return failure('invalid_observation',400);
+                $remaining = $private ? (int)$fits : ( (int)$t->max_capacity > 0 ? max(0,(int)$t->max_capacity-(int)$used) : null );
+                if ( ! $avail->available ) $remaining = 0;
+                $comparison = !isset($observed) || $remaining === null ? 'unknown' :
+                    ($remaining === $observed ? 'match' : 'mismatch');
+                return [ 'available' => $fits, 'schedule_id' => $slot, 'capacity_unit' => $private ? 'group' : 'person',
+                    'remaining' => $remaining, 'comparison' => $comparison ];
+            }
             if ( ! $fits ) return failure( 'sold_out' );
             $status = $op === 'hold' ? 'pending' : 'confirmed';
             $created = current_time('mysql');

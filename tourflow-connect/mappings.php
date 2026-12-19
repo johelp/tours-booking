@@ -14,6 +14,7 @@ function can_manage(): bool {
 
 add_filter( 'tourflow_manager_sections', static function ( $sections ) {
     if ( can_manage() ) {
+        $sections['tf-monitor'] = [ 'label' => 'Monitor de canales', 'icon' => '◷', 'render' => __NAMESPACE__ . '\\monitor' ];
         $sections['tf-connect'] = [ 'label' => 'Canales', 'icon' => '⇄', 'render' => __NAMESPACE__ . '\\panel' ];
     }
     return $sections;

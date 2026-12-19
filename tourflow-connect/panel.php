@@ -2,38 +2,13 @@
 namespace TourFlowConnect;
 defined( 'ABSPATH' ) || exit;
 ?>
-<style>
-.tfc{max-width:980px;margin:auto;color:#163536;overflow-wrap:anywhere}
-.tfc *{box-sizing:border-box}
-.tfc h1,.tfc h2,.tfc p{margin:0;line-height:1.4}
-.tfc h1{font-size:28px;letter-spacing:-.6px}
-.tfc h2{font-size:18px}
-.tfc p,.tfc small{color:#516565;font-size:14px}
-.tfc .head,.tfc .line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.tfc .box{padding:18px;margin:14px 0;border-radius:16px;background:white;border:1px solid #d5e5e2}
-.tfc .chip{display:inline-block;font-size:12px;font-weight:700;border-radius:10px;padding:6px 10px;background:#d7f6e8;color:#10563f}
-.tfc .warn{background:#fff0d9;color:#794115}
-.tfc .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin:14px 0}
-.tfc .grid label{display:grid;gap:6px;min-width:0;font-size:14px;font-weight:600}
-.tfc .grid .wide{grid-column:1/-1}
-.tfc .grid :is(input,select),.tfc input[type=search]{border:1px solid #bacfcd;border-radius:9px;font-size:16px;min-height:46px;padding:8px 10px;width:100%;max-width:100%;min-width:0;background-color:white;color:inherit}
-.tfc input[type=search]{margin:12px 0 0}
-.tfc .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0 0}
-.tfc .actions :is(button,a){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;border:1px solid #b6d6d1;color:#075b4c;background:white;text-decoration:none;border-radius:10px;font-size:14px;font-weight:650;cursor:pointer}
-.tfc .actions .primary{background:#075b4c;color:white;border-color:#075b4c}
-.tfc .actions .remove{color:#9e342b}
-.tfc article h3{margin:0;font-size:17px}
-.tfc article p{margin:10px 0}
-.tfc article code{white-space:normal;font-size:14px;background:#eef5f4;border-radius:5px;padding:2px 4px}
-.tfc #tfc-form{scroll-margin-top:70px}
-.tfc article[hidden]{display:none}
-@media(max-width:520px){.tfc .box{padding:14px}.tfc .actions>*{flex:1}.tfc .actions .primary{flex-basis:100%}}
-</style>
+<?php require __DIR__.'/styles.php'; ?>
 <section class="tfc">
   <div class="head"><h1>Canales</h1><span class="chip warn">Laboratorio</span></div>
   <p>Vincula cada opción externa a una salida de TourFlow. Las pruebas usan el cupo local y no se envían a los marketplaces.</p>
   <?php if ($error) : ?><p role="alert" class="box warn"><?php echo esc_html($error); ?></p>
   <?php elseif (isset($_GET['saved'])) : ?><p role="status" class="box">Cambios guardados.</p><?php endif; ?>
+  <div class="actions"><a href="<?php echo esc_url(\TourFlow\Panel\ManagerPanel::url('tf-monitor')); ?>">Actividad de canales →</a></div>
   <form class="box" id="tfc-form" method="post" action="<?php echo esc_url($url); ?>">
     <h2><?php echo $editing ? 'Editar vínculo' : 'Nuevo vínculo'; ?></h2>
     <?php $fields($editing ? $edit : ''); ?>
