@@ -1,5 +1,7 @@
 # TourFlow · Revisión de estabilización y esquema 1.48.0
 
+Actualización posterior · [Paquetes derivados de 5.13.60](PAQUETES-60.md) y [auditoría de Travel Motion](TRAVEL-MOTION-AUDITORIA.md). La referencia de producción recuperada se verificó por separado.
+
 **Recomendación de despliegue. Mantener la pausa.** El cambio afecta solo a `tourflow/operaciones` sobre `9fb922b` (5.13.28). No se preparó una versión comercial ni se hizo una fusión. Los ZIP 5.13.28 anteriores carecen de este ajuste.
 
 ## Qué contiene GitHub
