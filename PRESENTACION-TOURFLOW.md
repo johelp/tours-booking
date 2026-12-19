@@ -4,6 +4,28 @@
 
 ---
 
+## Cuatro formas de gestionar una reserva
+
+Ejemplos de configuración para una demostración comercial.
+
+### Caliafarm · Alojamiento propio
+
+Una familia elige tres noches. El equipo consulta qué habitación está libre durante toda la estancia y prepara la llegada desde el calendario de Rooms. La disponibilidad se gestiona por noche.
+
+### Visit Sicily · Excursiones en una web propia
+
+Una pareja descubre una excursión en la web de la agencia, consulta horarios y reserva dos plazas. La web conserva su diseño y consulta el catálogo, los precios y el cupo de TourFlow por API.
+
+### Travel Motion · Un viaje con hotel incluido
+
+Para la salida de esquí a Baqueira, el viajero elige paquete doble o cuádruple y añade extras. El hotel se describe en la ficha. El equipo controla el cupo por paquete y puede ocultar Rooms. La conciliación por transferencia está en pruebas.
+
+### Kayak en La Herradura · Alquileres y salidas guiadas
+
+Si salen tres kayaks dobles al amanecer, quedan tres menos para alquilar durante esas horas. Este escenario se prueba con inventario compartido. El siguiente paso es sincronizar el cupo con Viator y GetYourGuide, pendiente de validación externa.
+
+---
+
 ## ¿Qué es TourFlow?
 
 TourFlow es una plataforma de reservas online pensada para operadores de tours y experiencias — buceo, snorkel, caminatas, city tours, aventura, gastronomía, retiros con alojamiento, y cualquier actividad que se venda por cupo y por fecha.
