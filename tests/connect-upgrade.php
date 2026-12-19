@@ -5,7 +5,7 @@ use AmirBooking\Core\Installer;
 if ( PHP_SAPI !== 'cli' || getenv( 'TF_TEST_DISPOSABLE' ) !== 'yes' ) exit(1);
 $_SERVER['HTTP_HOST'] = 'example.invalid';
 require getenv( 'WP_ROOT' ) . '/wp-load.php';
-if ( wp_get_environment_type() !== 'local' || is_multisite() || AMIR_DB_VERSION !== '1.48.0' ) exit(2);
+if ( wp_get_environment_type() !== 'local' || is_multisite() || AMIR_DB_VERSION !== '1.49.0' ) exit(2);
 
 function check_schema( bool $ok, string $message ): void {
     if ( ! $ok ) throw new RuntimeException( $message );
@@ -41,7 +41,7 @@ $wpdb->prefix = $prefix;
 try {
     Installer::activate_for_blog( get_current_blog_id() );
     $expected = $columns();
-    check_schema( count( $expected ) === 17 && $version === '1.48.0', 'Fresh activation' );
+    check_schema( count( $expected ) === 17 && $version === '1.49.0', 'Fresh activation' );
     check_schema( in_array( 'equipment_selection', $expected[$bookings], true )
         && in_array( 'option_stock', $expected[$prices], true ), 'Fresh columns' );
     echo "OK fresh activation (17 tables)\n";
@@ -57,8 +57,10 @@ try {
         'prices'     => [ '1.46.0', false, false, false ],
         'production' => [ '1.47.0', false, true,  false ],
         'operations' => [ '1.47.0', true,  false, true ],
-        'incomplete' => [ '1.48.0', false, false, false ],
+        'equipment' => [ '1.48.0', true, true, true ],
+        'incomplete' => [ '1.49.0', false, false, false ],
     ] as $case => [ $version, $viator, $stock, $equipment ] ) {
+        $sql( "ALTER TABLE {$bookings} DROP COLUMN hold_until_utc" );
         $source = "'direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request','custom'";
         if ( $viator ) $source .= ",'viator'";
         $sql( "ALTER TABLE {$bookings} MODIFY booking_source ENUM({$source}) NOT NULL DEFAULT 'direct'" );
@@ -71,7 +73,7 @@ try {
             $sql( "ALTER TABLE {$tours} MODIFY price_model ENUM('percapita','group','fixed_options') NOT NULL DEFAULT 'percapita'" );
         }
         Installer::maybe_update();
-        check_schema( $version === '1.48.0' && $columns() === $expected, $case . ' migration' );
+        check_schema( $version === '1.49.0' && $columns() === $expected, $case . ' migration' );
         $ddl = [];
         $capture = static function ( $query ) use ( &$ddl ) {
             if ( preg_match( '/^ALTER TABLE/i', trim( $query ) ) ) $ddl[] = $query;
@@ -102,7 +104,7 @@ try {
     remove_filter( 'query', $block );
     check_schema( $version === '1.47.0', 'Wrong version after failed ALTER' );
     Installer::maybe_update();
-    check_schema( $version === '1.48.0' && $columns() === $expected, 'Retry failed' );
+    check_schema( $version === '1.49.0' && $columns() === $expected, 'Retry failed' );
     echo "OK failed ALTER and retry\n";
 } finally {
     $wpdb->prefix = $original;

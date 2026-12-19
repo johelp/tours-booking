@@ -402,6 +402,7 @@ class Installer {
             special_requests         TEXT,
             participant_names        TEXT,
             equipment_selection      TEXT NULL,
+            hold_until_utc           BIGINT UNSIGNED DEFAULT NULL,
             internal_notes           TEXT,
             custom_email_note        TEXT,
             review_email_sent_at     DATETIME,
@@ -1631,6 +1632,7 @@ class Installer {
         foreach ( [
             [ 'amir_prices', 'option_stock', 'SMALLINT UNSIGNED DEFAULT NULL' ],
             [ 'amir_bookings', 'equipment_selection', 'TEXT NULL' ],
+            [ 'amir_bookings', 'hold_until_utc', 'BIGINT UNSIGNED DEFAULT NULL' ],
         ] as [ $suffix, $column, $definition ] ) {
             $table = $wpdb->prefix . $suffix;
             $columns = $wpdb->get_col( "DESCRIBE {$table}" );

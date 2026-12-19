@@ -51,6 +51,11 @@ final class PendingExpiry {
 	 * @param object $row Necesita created_at, payment_failed_at y tour_date.
 	 */
 	public static function hold_deadline( object $row ): int {
+		// Explicit channel deadlines are Unix timestamps. Convert only for callers
+		// comparing against the legacy WordPress local timestamp.
+		if ( isset( $row->hold_until_utc ) ) {
+			return (int) $row->hold_until_utc + ( current_time( 'timestamp' ) - time() );
+		}
 		$normal = (int) strtotime( (string) $row->created_at ) + ( self::expire_mins() * 60 );
 
 		$failed_at = (string) ( $row->payment_failed_at ?? '' );
@@ -83,18 +88,20 @@ final class PendingExpiry {
 		$cutoff = date( 'Y-m-d H:i:s', $now - ( self::expire_mins() * 60 ) );
 
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT id, coupon_code, created_at, payment_failed_at, tour_date FROM {$wpdb->prefix}amir_bookings
-			 WHERE status = 'pending' AND created_at < %s
+			"SELECT id, coupon_code, hold_until_utc, created_at, payment_failed_at, tour_date FROM {$wpdb->prefix}amir_bookings
+			 WHERE status = 'pending' AND (
+			     (hold_until_utc IS NULL AND created_at < %s) OR hold_until_utc <= %d
+			 )
 			 ORDER BY created_at ASC
 			 LIMIT 500",
-			$cutoff
+			$cutoff, time()
 		) );
 
 		$released = 0;
 		foreach ( (array) $rows as $row ) {
 			// Reserva con un pago rechazado dentro de su plazo de gracia: sigue
 			// reteniendo el cupo hasta hold_deadline().
-			if ( $now < self::hold_deadline( $row ) ) {
+			if ( ! isset( $row->hold_until_utc ) && $now < self::hold_deadline( $row ) ) {
 				continue;
 			}
 
