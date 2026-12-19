@@ -108,7 +108,7 @@ final class Plugin {
 
             // Habitaciones (Pro Max, CONTRIBUTING.md § 16) — namespace REST
             // nuevo flow/v1, no-op si AMIR_EDITION !== 'pro_max'.
-            if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomBookingController::class ) ) {
+            if ( AMIR_EDITION === 'pro_max' && \TourFlow\Panel\ManagerModules::enabled( 'room-sales' ) && class_exists( \TourFlow\Rooms\RoomBookingController::class ) ) {
                 ( new \TourFlow\Rooms\RoomBookingController() )->register_routes();
             }
             if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Cart\CartController::class ) ) {
@@ -181,8 +181,13 @@ final class Plugin {
         // Pro Max: buscador de habitaciones (§ 16 CONTRIBUTING.md) — sin
         // alias amir_*, es feature nueva, no hay contenido viejo que migrar.
         if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomShortcodes::class ) ) {
-            add_shortcode( 'flow_room_search', [ \TourFlow\Rooms\RoomShortcodes::class, 'room_search' ] );
-            add_shortcode( 'flow_room_list',   [ \TourFlow\Rooms\RoomShortcodes::class, 'room_list'   ] );
+            if ( ! \TourFlow\Panel\ManagerModules::enabled( 'room-sales' ) ) {
+                add_shortcode( 'flow_room_search', '__return_empty_string' );
+                add_shortcode( 'flow_room_list', '__return_empty_string' );
+            } else {
+                add_shortcode( 'flow_room_search', [ \TourFlow\Rooms\RoomShortcodes::class, 'room_search' ] );
+                add_shortcode( 'flow_room_list',   [ \TourFlow\Rooms\RoomShortcodes::class, 'room_list'   ] );
+            }
         }
 
         // Pro Max: flujo continuo de descubrimiento (§ 16.15 CONTRIBUTING.md).

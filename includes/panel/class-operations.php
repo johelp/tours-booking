@@ -47,6 +47,7 @@ final class Operations {
         $html='<div class="tfp-stats tf-operations">';
         foreach (['out'=>['Por devolver','Out on loan'],'overdue'=>['Con retraso','Overdue'],
             'repair'=>['En reparación','In repair'],'understaffed'=>['Salidas sin cobertura','Understaffed trips']] as $key=>$labels) {
+            if ( ! ManagerModules::enabled( $key === 'understaffed' ? 'tf-team' : 'tf-equipment' ) ) continue;
             $url=ManagerPanel::url($key==='understaffed'?'calendario':'tf-equipment');
             $style=$data[$key] && $key!=='out' ? 'border:2px solid #c76831;' : '';
             $html.='<a class="tfp-stat" style="text-decoration:none;'.$style.'" href="'.esc_url($url).'"><span>'.

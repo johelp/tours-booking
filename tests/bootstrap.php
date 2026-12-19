@@ -218,6 +218,7 @@ require_once __DIR__ . '/../includes/payments/class-payment-status-result.php';
 require_once __DIR__ . '/../includes/payments/class-mercado-pago-gateway.php';
 require_once __DIR__ . '/../includes/rooms/class-room-availability.php';
 require_once __DIR__ . '/../includes/rooms/class-room-booking-result.php';
+require_once __DIR__ . '/../includes/panel/class-manager-modules.php';
 require_once __DIR__ . '/../includes/rooms/class-room-booking-manager.php';
 require_once __DIR__ . '/../includes/core/class-tour-importer.php';
 require_once __DIR__ . '/../includes/core/class-quick-panel-role.php';

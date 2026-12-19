@@ -1,0 +1,417 @@
+--- a/includes/api/class-booking-controller.php
++++ b/includes/api/class-booking-controller.php
+@@ -167,6 +167,7 @@
+             // price_model='fixed_options' (pedido 2026-11-18) — id de la
+             // opción elegida; ignorado por BookingManager para cualquier
+             // otro modelo de precio.
++            'participant_names' => $request->get_param( 'participant_names' ) ?? [],
+             'option_id'        => $request->get_param( 'option_id' ) ?? 0,
+             'source'           => 'direct',
+         ] );
+@@ -1154,6 +1155,10 @@
+             'policy_accepted'  => [ 'required' => false, 'type' => 'boolean' ],
+             'terms_accepted'   => [ 'required' => false, 'type' => 'boolean' ],
+             'addons'           => [ 'required' => false, 'type' => 'array' ],
++            'participant_names' => [
++                'required' => false, 'type' => 'array', 'maxItems' => 40,
++                'items' => [ 'type' => 'string', 'maxLength' => 160 ],
++            ],
+             'option_id'        => [ 'required' => false, 'type' => 'integer', 'minimum' => 0 ],
+         ];
+     }
+--- a/includes/core/class-booking-manager.php
++++ b/includes/core/class-booking-manager.php
+@@ -260,6 +260,10 @@
+                 "SELECT option_stock FROM {$wpdb->prefix}amir_prices WHERE id = %d AND tour_id = %d AND person_type = 'option' FOR UPDATE",
+                 $option_id, (int) $data['tour_id']
+             ) );
++            if ( ! $option_row && ( $tour_row->price_model ?? '' ) === 'fixed_options' ) {
++                $wpdb->query( 'ROLLBACK' );
++                return BookingResult::error( 'La opción ya no está disponible. Actualiza el viaje.' );
++            }
+             if ( $option_row && $option_row->option_stock !== null ) {
+                 $option_booked = (int) $wpdb->get_var( $wpdb->prepare(
+                     "SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings
+--- a/includes/core/class-plugin.php
++++ b/includes/core/class-plugin.php
+@@ -113,7 +113,7 @@
+
+             // Habitaciones (Pro Max, CONTRIBUTING.md § 16) — namespace REST
+             // nuevo flow/v1, no-op si AMIR_EDITION !== 'pro_max'.
+-            if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomBookingController::class ) ) {
++            if ( AMIR_EDITION === 'pro_max' && \TourFlow\Panel\ManagerModules::enabled( 'room-sales' ) && class_exists( \TourFlow\Rooms\RoomBookingController::class ) ) {
+                 ( new \TourFlow\Rooms\RoomBookingController() )->register_routes();
+             }
+             if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Cart\CartController::class ) ) {
+@@ -186,8 +186,13 @@
+         // Pro Max: buscador de habitaciones (§ 16 CONTRIBUTING.md) — sin
+         // alias amir_*, es feature nueva, no hay contenido viejo que migrar.
+         if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomShortcodes::class ) ) {
+-            add_shortcode( 'flow_room_search', [ \TourFlow\Rooms\RoomShortcodes::class, 'room_search' ] );
+-            add_shortcode( 'flow_room_list',   [ \TourFlow\Rooms\RoomShortcodes::class, 'room_list'   ] );
++            if ( ! \TourFlow\Panel\ManagerModules::enabled( 'room-sales' ) ) {
++                add_shortcode( 'flow_room_search', '__return_empty_string' );
++                add_shortcode( 'flow_room_list', '__return_empty_string' );
++            } else {
++                add_shortcode( 'flow_room_search', [ \TourFlow\Rooms\RoomShortcodes::class, 'room_search' ] );
++                add_shortcode( 'flow_room_list',   [ \TourFlow\Rooms\RoomShortcodes::class, 'room_list'   ] );
++            }
+         }
+
+         // Pro Max: flujo continuo de descubrimiento (§ 16.15 CONTRIBUTING.md).
+--- /dev/null
++++ b/includes/cpt/class-price-options.php
+@@ -0,0 +1,93 @@
++<?php
++namespace AmirBooking\CPT;
++
++defined( 'ABSPATH' ) || exit;
++
++/** Generic fixed options only. Never rewrite a season or a schedule rate. */
++final class PriceOptions {
++    private const GENERIC = "schedule_id IS NULL AND valid_from IS NULL AND valid_until IS NULL";
++
++    public static function revision( array $rows ): string {
++        $snapshot = [];
++        foreach ( $rows as $row ) {
++            $snapshot[(int) $row->id] = (array) $row;
++        }
++        ksort( $snapshot );
++        return hash( 'sha256', serialize( $snapshot ) );
++    }
++
++    public static function save( int $tour, string $json, string $revision ): void {
++        global $wpdb;
++        $table = $wpdb->prefix . 'amir_prices';
++        $where = $wpdb->prepare( 'tour_id = %d AND ' . self::GENERIC, $tour );
++        $invalid = 'Opciones incompletas. Revisa nombres, precios y cupos antes de guardar.';
++        $failure = 'No se pudieron guardar las tarifas. Vuelve a cargar el tour.';
++        $options = json_decode( $json );
++        if ( ! is_array( $options ) || ! $options ) {
++            throw new \RuntimeException( $invalid );
++        }
++        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
++            throw new \RuntimeException( $failure );
++        }
++        try {
++            $rows = $wpdb->get_results( "SELECT * FROM {$table} WHERE {$where} FOR UPDATE", OBJECT_K );
++            if ( $wpdb->last_error || ! is_array( $rows ) ) {
++                throw new \RuntimeException( $failure );
++            }
++            $existing = array_filter( $rows, static fn( $row ) => $row->person_type === 'option' );
++            if ( ! hash_equals( self::revision( $existing ), $revision ) ) {
++                throw new \RuntimeException( 'Las opciones han cambiado. Recarga el tour antes de editar.' );
++            }
++            foreach ( $options as $option ) {
++                if ( ! is_object( $option ) || ! is_int( $option->id ?? null ) || $option->id < 0
++                    || ! property_exists( $option, 'stock' ) || ! is_numeric( $option->price ?? null )
++                    || $option->price <= 0 || $option->price > 99999999.99
++                    || ( $option->stock !== null && ( ! is_int( $option->stock ) || $option->stock < 0 || $option->stock > 65535 ) ) ) {
++                    throw new \RuntimeException( $invalid );
++                }
++                $data = [ 'price_mxn' => round( (float) $option->price, 2 ), 'option_stock' => $option->stock ];
++                foreach ( [ 'name_es', 'name_en', 'desc_es', 'desc_en' ] as $key ) {
++                    if ( ! is_string( $option->$key ?? null ) ) {
++                        throw new \RuntimeException( $invalid );
++                    }
++                    $data['option_' . $key] = str_starts_with( $key, 'desc' )
++                        ? sanitize_textarea_field( $option->$key ) : sanitize_text_field( $option->$key );
++                }
++                if ( $data['price_mxn'] <= 0 || ( $data['option_name_es'] === '' && $data['option_name_en'] === '' ) ) {
++                    throw new \RuntimeException( $invalid );
++                }
++                if ( $option->id ) {
++                    if ( ! isset( $existing[$option->id] ) ) {
++                        throw new \RuntimeException( $invalid );
++                    }
++                    unset( $existing[$option->id] );
++                    $result = $wpdb->update( $table, $data, [ 'tour_id' => $tour, 'id' => $option->id ] );
++                } else {
++                    $result = $wpdb->insert( $table, $data + [ 'tour_id' => $tour, 'person_type' => 'option' ] );
++                }
++                if ( false === $result ) {
++                    throw new \RuntimeException( $failure );
++                }
++            }
++            foreach ( $existing as $id => $row ) {
++                $sold = $wpdb->get_var( $wpdb->prepare(
++                    "SELECT id FROM {$wpdb->prefix}amir_bookings WHERE tour_id=%d AND price_option_id=%d LIMIT 1 FOR UPDATE",
++                    $tour, $id
++                ) );
++                if ( $wpdb->last_error || $sold ) {
++                    throw new \RuntimeException( 'No se puede retirar esta opción. Si tiene reservas, conserva la fila y usa cupo 0.' );
++                }
++                if ( 1 !== $wpdb->delete( $table, [ 'tour_id' => $tour, 'id' => $id ] ) ) {
++                    throw new \RuntimeException( $failure );
++                }
++            }
++            if ( false === $wpdb->query( "DELETE FROM {$table} WHERE {$where} AND person_type <> 'option'" )
++                || false === $wpdb->query( 'COMMIT' ) ) {
++                throw new \RuntimeException( $failure );
++            }
++        } catch ( \Throwable $e ) {
++            $wpdb->query( 'ROLLBACK' );
++            throw $e;
++        }
++    }
++}
+--- a/includes/cpt/class-tour-post-type.php
++++ b/includes/cpt/class-tour-post-type.php
+@@ -1230,7 +1230,7 @@
+
+           // Serializa todas las filas a un único JSON justo antes de enviar
+           // el form del post — ver comentario más arriba (bug real 2026-08-20).
+-          var postForm = document.getElementById('post');
++          var postForm = document.getElementById('amir-stops-json').closest('form');
+           if ( postForm ) {
+             postForm.addEventListener('submit', function(){
+               var stops = [];
+@@ -1342,7 +1342,7 @@
+             document.getElementById('amir-faq-wrap').insertAdjacentHTML('beforeend', faqRowHtml());
+           });
+
+-          var postForm = document.getElementById('post');
++          var postForm = document.getElementById('amir-faq-json').closest('form');
+           if ( postForm ) {
+             postForm.addEventListener('submit', function(){
+               var items = [];
+@@ -1640,7 +1640,8 @@
+              adultos/niños/bebés del paso siguiente del widget sigue
+              preguntándose para el manifiesto, nunca para calcular el total. -->
+         <?php
+-        $option_rows = array_values( array_filter( $prices, fn( $p ) => $p->person_type === 'option' ) );
++        $option_rows = array_values( array_filter( $prices, fn( $p ) => $p->person_type === 'option'
++            && $p->schedule_id === null && $p->valid_from === null && $p->valid_until === null ) );
+         usort( $option_rows, fn( $a, $b ) => $a->id <=> $b->id );
+         $t_opt_name_es = __( 'Nombre de la opción (ES) — ej. "Ulivo"', 'amir-booking' );
+         $t_opt_name_en = __( 'Option name (EN) — e.g. "Ulivo"', 'amir-booking' );
+@@ -1663,7 +1664,7 @@
+                 $price   = $o ? (float) $o->price_mxn : '';
+                 $stock   = ( $o && $o->option_stock !== null ) ? (int) $o->option_stock : '';
+                 ?>
+-                <div class="amir-price-option-row" style="border:1px solid #e1f5ee;border-radius:8px;padding:14px;margin-bottom:10px;">
++                <div class="amir-price-option-row" data-id="<?php echo (int) ( $o->id ?? 0 ); ?>" style="border:1px solid #e1f5ee;border-radius:8px;padding:14px;margin-bottom:10px;">
+                   <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+                     <button type="button" onclick="this.closest('.amir-price-option-row').remove()"
+                             style="background:#fef2f2;color:#e24b4a;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;">✕</button>
+@@ -1702,6 +1703,7 @@
+             + <?php _e( 'Agregar opción', 'amir-booking' ); ?>
+           </button>
+
++          <input type="hidden" name="amir_options_revision" value="<?php echo esc_attr( PriceOptions::revision( $option_rows ) ); ?>" />
+           <input type="hidden" id="amir-price-options-json" name="amir_price_options_json" value="" />
+
+           <script>
+@@ -1734,16 +1736,17 @@
+               document.getElementById('amir-price-options-wrap').insertAdjacentHTML('beforeend', optionRowHtml());
+             });
+
+-            var postForm = document.getElementById('post');
++            var postForm = document.getElementById('amir-price-options-json').closest('form');
+             if ( postForm ) {
+               postForm.addEventListener('submit', function(){
+                 var opts = [];
+                 document.querySelectorAll('#amir-price-options-wrap .amir-price-option-row').forEach(function(row){
+                   var nameEs = row.querySelector('.amir-opt-name-es').value.trim();
+                   var nameEn = row.querySelector('.amir-opt-name-en').value.trim();
+-                  if ( ! nameEs && ! nameEn ) return;
++                  if ( ! nameEs && ! nameEn && !Number(row.dataset.id) ) return;
+                   var stockVal = row.querySelector('.amir-opt-stock').value.trim();
+                   opts.push({
++                    id: Number(row.dataset.id || 0),
+                     name_es: nameEs,
+                     name_en: nameEn,
+                     desc_es: row.querySelector('.amir-opt-desc-es').value,
+@@ -2093,6 +2096,9 @@
+         // PersonalizationPage::save_settings() (2026-08-05): sin esto, punto
+         // de encuentro/itinerario con una comilla se guarda corrupto.
+         foreach ( $map as $meta_key => $post_key ) {
++            if ( $post_key === 'amir_price_model' && ! isset( $_POST[$post_key] ) ) {
++                continue;
++            }
+             $sanitizer = $fields[ $meta_key ] ?? 'sanitize_text_field';
+             $value     = call_user_func( $sanitizer, wp_unslash( $_POST[ $post_key ] ?? '' ) );
+             update_post_meta( $post_id, $meta_key, $value );
+@@ -2183,8 +2189,9 @@
+     private function save_itinerary_stops( int $post_id ): void {
+         $raw   = wp_unslash( $_POST['amir_itinerary_stops_json'] ?? '' );
+         $items = json_decode( $raw, true );
+-        if ( ! is_array( $items ) ) {
+-            $items = [];
++        if ( ! is_array( $items ) || ! array_is_list( $items ) || ! str_starts_with( ltrim( $raw ), '[' )
++            || count( array_filter( $items, 'is_array' ) ) !== count( $items ) ) {
++            return;
+         }
+
+         $stops = [];
+@@ -2249,8 +2256,9 @@
+     private function save_faq_items( int $post_id ): void {
+         $raw   = wp_unslash( $_POST['amir_faq_items_json'] ?? '' );
+         $items = json_decode( $raw, true );
+-        if ( ! is_array( $items ) ) {
+-            $items = [];
++        if ( ! is_array( $items ) || ! array_is_list( $items ) || ! str_starts_with( ltrim( $raw ), '[' )
++            || count( array_filter( $items, 'is_array' ) ) !== count( $items ) ) {
++            return;
+         }
+
+         $faq = [];
+@@ -2610,6 +2618,19 @@
+         $price_model  = get_post_meta( $post_id, '_amir_price_model',  true );
+         $max_capacity = (int) get_post_meta( $post_id, '_amir_max_capacity', true ) ?: 10;
+
++        if ( $price_model === 'fixed_options' ) {
++            try {
++                PriceOptions::save(
++                    $tour_db_id,
++                    (string) wp_unslash( $_POST['amir_price_options_json'] ?? '' ),
++                    (string) ( $_POST['amir_options_revision'] ?? '' )
++                );
++            } catch ( \RuntimeException $error ) {
++                set_transient( "amir_sync_error_{$post_id}", $error->getMessage(), 5 * MINUTE_IN_SECONDS );
++            }
++            return;
++        }
++
+         // Limpiar precios existentes y reinsertar — SOLO las filas "genéricas"
+         // que este editor gestiona (sin horario ni temporada asignados).
+         // PricingEngine ya soporta precios por horario específico y por
+@@ -2621,7 +2642,7 @@
+         // si algún día se construye esa UI).
+         $wpdb->query( $wpdb->prepare(
+             "DELETE FROM {$wpdb->prefix}amir_prices
+-             WHERE tour_id = %d AND schedule_id IS NULL AND valid_from IS NULL AND valid_until IS NULL",
++             WHERE tour_id = %d AND person_type <> 'option' AND schedule_id IS NULL AND valid_from IS NULL AND valid_until IS NULL",
+             $tour_db_id
+         ) );
+
+@@ -2634,32 +2655,6 @@
+                         'person_type'       => $type,
+                         'price_mxn'         => $price_val,
+                         'provider_cost_mxn' => max( 0, (float) ( $_POST["amir_cost_{$type}"] ?? 0 ) ),
+-                    ] );
+-                }
+-            }
+-        } elseif ( $price_model === 'fixed_options' ) {
+-            // Opciones con nombre, precio fijo (pedido del cliente
+-            // 2026-11-18) — ver meta_box_pricing()/amir-price-options-wrap.
+-            // Serializadas a un único JSON antes de enviar el form, mismo
+-            // criterio que itinerario/FAQ (inmune a max_input_vars).
+-            $options = json_decode( wp_unslash( $_POST['amir_price_options_json'] ?? '[]' ), true );
+-            if ( is_array( $options ) ) {
+-                foreach ( $options as $opt ) {
+-                    $name_es = sanitize_text_field( $opt['name_es'] ?? '' );
+-                    $name_en = sanitize_text_field( $opt['name_en'] ?? '' );
+-                    if ( $name_es === '' && $name_en === '' ) {
+-                        continue;
+-                    }
+-                    $stock = $opt['stock'] ?? null;
+-                    $wpdb->insert( "{$wpdb->prefix}amir_prices", [
+-                        'tour_id'        => $tour_db_id,
+-                        'person_type'    => 'option',
+-                        'price_mxn'      => max( 0, (float) ( $opt['price'] ?? 0 ) ),
+-                        'option_name_es' => $name_es,
+-                        'option_name_en' => $name_en,
+-                        'option_desc_es' => sanitize_textarea_field( $opt['desc_es'] ?? '' ),
+-                        'option_desc_en' => sanitize_textarea_field( $opt['desc_en'] ?? '' ),
+-                        'option_stock'   => ( $stock === null || $stock === '' ) ? null : max( 0, (int) $stock ),
+                     ] );
+                 }
+             }
+--- a/includes/panel/class-manager-panel.php
++++ b/includes/panel/class-manager-panel.php
+@@ -386,7 +386,17 @@
+ 			exit;
+ 		}
+
++		if ( ! ManagerModules::enabled( $page ) ) {
++			wp_die( esc_html( self::tt( 'Módulo desactivado en el gestor.', 'Manager module disabled.' ) ), '', [ 'response' => 403 ] );
++		}
++
+ 		switch ( $page ) {
++			case 'modulos':
++				$body = self::main( static function () {
++					ManagerModules::render( self::lang(), [] );
++				} );
++				self::render_shell( self::tt( 'Módulos', 'Modules' ), self::nav( 'modulos' ) . $body );
++				break;
+ 			case 'rapido':
+ 				self::render_shell(
+ 					self::tt( 'Panel rápido', 'Quick panel' ),
+@@ -595,7 +605,7 @@
+ 		$today_data    = $dashboard->get_day_summary( $today );
+ 		$tomorrow_data = $dashboard->get_day_summary( $tomorrow );
+
+-		$rooms_enabled  = AMIR_EDITION === 'pro_max';
++		$rooms_enabled  = AMIR_EDITION === 'pro_max' && ManagerModules::enabled( 'habitaciones' );
+ 		$today_rooms    = $rooms_enabled ? $dashboard->get_room_day_summary( $today ) : [ 'arrivals' => [], 'departures' => [] ];
+ 		$tomorrow_rooms = $rooms_enabled ? $dashboard->get_room_day_summary( $tomorrow ) : [ 'arrivals' => [], 'departures' => [] ];
+
+@@ -622,8 +632,8 @@
+ 		// pantalla de entrada del panel, no a 2-3 navegaciones.
+ 		$quick_actions = '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'reservas' ) ) ) . '"><span class="tfp-quick-icon">📋</span>' . esc_html( self::tt( 'Nueva reserva', 'New booking' ) ) . '</a>'
+ 			. '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'tours' ) ) ) . '"><span class="tfp-quick-icon">🏄</span>' . esc_html( self::tt( 'Nuevo tour', 'New tour' ) ) . '</a>'
+-			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'modo-campo' ) ) . '"><span class="tfp-quick-icon">📱</span>' . esc_html( self::tt( 'Escanear voucher', 'Scan voucher' ) ) . '</a>'
+-			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'partners' ) ) . '"><span class="tfp-quick-icon">🤝</span>' . esc_html( self::tt( 'Nuevo partner', 'New partner' ) ) . '</a>';
++			. ( ManagerModules::enabled( 'modo-campo' ) ? '<a class="tfp-quick-action" href="' . esc_url( self::url( 'modo-campo' ) ) . '"><span class="tfp-quick-icon">📱</span>' . esc_html( self::tt( 'Escanear voucher', 'Scan voucher' ) ) . '</a>' : '' )
++			. ( ManagerModules::enabled( 'partners' ) ? '<a class="tfp-quick-action" href="' . esc_url( self::url( 'partners' ) ) . '"><span class="tfp-quick-icon">🤝</span>' . esc_html( self::tt( 'Nuevo partner', 'New partner' ) ) . '</a>' : '' );
+
+ 		self::render_shell(
+ 			self::tt( 'Dashboard', 'Dashboard' ),
+@@ -674,6 +684,9 @@
+ 	 * fuera de wp-admin, reskineado encima con un CSS propio).
+ 	 */
+ 	private static function render_shell( string $title, string $body, bool $with_nav = true, bool $with_media = false ): void {
++		if ( function_exists( 'wp_enqueue_emoji_styles' ) ) {
++			wp_enqueue_emoji_styles();
++		}
+ 		wp_enqueue_style( 'common' );
+ 		wp_enqueue_style( 'forms' );
+ 		wp_enqueue_style( 'buttons' );
+@@ -813,6 +826,10 @@
+ 			];
+ 		}
+
++		if ( current_user_can( 'manage_options' ) ) {
++			$items['modulos'] = [ '⚙', self::tt( 'Módulos', 'Modules' ) ];
++		}
++		$items = array_filter( $items, [ ManagerModules::class, 'enabled' ], ARRAY_FILTER_USE_KEY );
+ 		$links = '';
+ 		foreach ( $items as $slug => [ $icon, $label ] ) {
+ 			$is_active = $slug === $active ? ' is-active' : '';
+--- a/includes/panel/class-quick-section.php
++++ b/includes/panel/class-quick-section.php
+@@ -148,7 +148,7 @@
+ 			wp_die( esc_html( self::tt( $lang, 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
+ 		}
+
+-		$show_rooms = AMIR_EDITION === 'pro_max';
++		$show_rooms = AMIR_EDITION === 'pro_max' && ManagerModules::enabled( 'habitaciones' );
+ 		$tab        = ( $show_rooms && ( $_GET['tab'] ?? 'tours' ) === 'rooms' ) ? 'rooms' : 'tours';
+ 		?>
+ 		<main class="tfp-main">
+--- a/includes/panel/class-tours-section.php
++++ b/includes/panel/class-tours-section.php
+@@ -215,7 +215,9 @@
+ 			. esc_html( $is_new ? self::tt( $lang, 'Nuevo tour', 'New tour' ) : $post->post_title ) . '</h1>'
+ 			. '</div>';
+
+-		if ( ! empty( $_GET['saved'] ) ) {
++		if ( $error = get_transient( 'amir_sync_error_' . $post_id ) ) {
++            echo '<p role="alert" class="notice notice-error">' . esc_html( $error ) . '</p>';
++        } elseif ( ! empty( $_GET['saved'] ) ) {
+ 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( self::tt( $lang, 'Tour guardado.', 'Tour saved.' ) ) . '</p></div>';
+ 		}
+
+--- a/includes/rooms/class-room-booking-manager.php
++++ b/includes/rooms/class-room-booking-manager.php
+@@ -15,6 +15,9 @@
+ final class RoomBookingManager {
+
+ 	public function create_pending( array $data ): RoomBookingResult {
++		if ( ! \TourFlow\Panel\ManagerModules::enabled( 'room-sales' ) ) {
++			return RoomBookingResult::error( __( 'La reserva de habitaciones está cerrada.', 'amir-booking' ) );
++		}
+ 		global $wpdb;
+
+ 		$room_id   = (int) ( $data['room_id'] ?? 0 );

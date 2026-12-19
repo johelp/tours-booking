@@ -324,7 +324,7 @@ class CalendarPage {
                   $left=\TourFlow\Panel\TeamSection::remaining((int)$slot->tour_id,$day,(int)$slot->id); ?>
                   <small class="<?php echo $left<=0?'tf-issue':''; ?>"><?php echo esc_html('1 monitor / '.$ratio.' · '.($left<0?'Sin cobertura para '.(-$left).' personas':'Margen '.$left.' plazas')); ?></small>
               <?php endif; ?>
-              <?php if ($team): ?>
+              <?php if ($team && \TourFlow\Panel\ManagerModules::enabled('tf-team')): ?>
                 <a class="tf-plan-source" href="<?php echo esc_url(\TourFlow\Panel\ManagerPanel::url('tf-team',['day'=>$day,'slot'=>$slot->id])); ?>"><?php echo esc_html($assigned[$slot->id] ? implode(' · ',$assigned[$slot->id]) : $this->tt('Sin monitor · Asignar','No guide · Assign')); ?></a>
               <?php endif; ?>
               <?php foreach ($stock[$slot->id] ?? [] as [$label,$free]):
@@ -337,7 +337,7 @@ class CalendarPage {
                   }; ?>
                   <small class="<?php echo $free > 0 ? '' : 'tf-issue'; ?>"><?php echo esc_html($label.' · '.$text); ?></small>
               <?php endforeach; ?>
-              <?php if (!empty($stock[$slot->id])):
+              <?php if (!empty($stock[$slot->id]) && \TourFlow\Panel\ManagerModules::enabled('tf-equipment')):
                   $equipment_url = \TourFlow\Panel\ManagerPanel::url('tf-equipment',['day'=>$day,'activity'=>$slot->tour_id]); ?>
                 <a class="tf-plan-source" href="<?php echo esc_url($equipment_url); ?>"><?php echo esc_html($this->tt('Ver material','View equipment')); ?> →</a>
               <?php endif; ?>

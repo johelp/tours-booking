@@ -187,7 +187,17 @@ class ManagerPanel {
 			exit;
 		}
 
+		if ( ! ManagerModules::enabled( $page ) ) {
+			wp_die( esc_html( self::tt( 'Módulo desactivado en el gestor.', 'Manager module disabled.' ) ), '', [ 'response' => 403 ] );
+		}
+
 		switch ( $page ) {
+			case 'modulos':
+				$body = self::section( static function () {
+					ManagerModules::render( self::lang(), self::extensions() );
+				} );
+				self::render_shell( self::tt( 'Módulos', 'Modules' ), self::nav( 'modulos' ) . $body );
+				break;
 			case 'rapido':
 				self::render_shell(
 					self::tt( 'Panel rápido', 'Quick panel' ),
@@ -374,7 +384,7 @@ class ManagerPanel {
 		$today_data    = $dashboard->get_day_summary( $today );
 		$tomorrow_data = $dashboard->get_day_summary( $tomorrow );
 
-		$rooms_enabled  = AMIR_EDITION === 'pro_max';
+		$rooms_enabled  = AMIR_EDITION === 'pro_max' && ManagerModules::enabled( 'habitaciones' );
 		$today_rooms    = $rooms_enabled ? $dashboard->get_room_day_summary( $today ) : [ 'arrivals' => [], 'departures' => [] ];
 		$tomorrow_rooms = $rooms_enabled ? $dashboard->get_room_day_summary( $tomorrow ) : [ 'arrivals' => [], 'departures' => [] ];
 
@@ -401,8 +411,8 @@ class ManagerPanel {
 		// pantalla de entrada del panel, no a 2-3 navegaciones.
 		$quick_actions = '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'reservas' ) ) ) . '"><span aria-hidden="true" class="tfp-quick-icon">＋</span>' . esc_html( self::tt( 'Nueva reserva', 'New booking' ) ) . '</a>'
 			. '<a class="tfp-quick-action" href="' . esc_url( add_query_arg( 'action', 'new', self::url( 'tours' ) ) ) . '"><span class="tfp-quick-icon">🏄</span>' . esc_html( self::tt( 'Nuevo tour', 'New tour' ) ) . '</a>'
-			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'modo-campo' ) ) . '"><span class="tfp-quick-icon">📱</span>' . esc_html( self::tt( 'Escanear voucher', 'Scan voucher' ) ) . '</a>'
-			. '<a class="tfp-quick-action" href="' . esc_url( self::url( 'partners' ) ) . '"><span class="tfp-quick-icon">🤝</span>' . esc_html( self::tt( 'Partners', 'Partners' ) ) . '</a>';
+			. ( ManagerModules::enabled( 'modo-campo' ) ? '<a class="tfp-quick-action" href="' . esc_url( self::url( 'modo-campo' ) ) . '"><span class="tfp-quick-icon">📱</span>' . esc_html( self::tt( 'Escanear voucher', 'Scan voucher' ) ) . '</a>' : '' )
+			. ( ManagerModules::enabled( 'partners' ) ? '<a class="tfp-quick-action" href="' . esc_url( self::url( 'partners' ) ) . '"><span class="tfp-quick-icon">🤝</span>' . esc_html( self::tt( 'Partners', 'Partners' ) ) . '</a>' : '' );
 
 		self::render_shell(
 			self::tt( 'Inicio', 'Dashboard' ),
@@ -455,6 +465,9 @@ class ManagerPanel {
 	 * fuera de wp-admin, reskineado encima con un CSS propio).
 	 */
 	private static function render_shell( string $title, string $body, bool $with_nav = true, bool $with_media = false ): void {
+		if ( function_exists( 'wp_enqueue_emoji_styles' ) ) {
+			wp_enqueue_emoji_styles();
+		}
 		wp_enqueue_style( 'common' );
 		wp_enqueue_style( 'forms' );
 		wp_enqueue_style( 'buttons' );
@@ -575,6 +588,10 @@ if ( $with_media ) {
 		foreach ( self::extensions() as $slug => $section ) {
 			$items[ $slug ] = [ esc_html( $section['icon'] ?? '↗' ), $section['label'] ];
 		}
+		if ( current_user_can( 'manage_options' ) ) {
+			$items['modulos'] = [ '⚙', self::tt( 'Módulos', 'Modules' ) ];
+		}
+		$items = array_filter( $items, [ ManagerModules::class, 'enabled' ], ARRAY_FILTER_USE_KEY );
 		$links = '';
 		foreach ( $items as $slug => [ $icon, $label ] ) {
 			$is_active = $slug === $active ? ' is-active' : '';

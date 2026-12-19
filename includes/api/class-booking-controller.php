@@ -165,6 +165,7 @@ class BookingController {
             'addons'           => $this->sanitize_addons_param( $request->get_param( 'addons' ) ),
             'policy_accepted'  => (bool) $request->get_param( 'policy_accepted' ),
             'terms_accepted'   => (bool) $request->get_param( 'terms_accepted' ),
+            'participant_names' => $request->get_param( 'participant_names' ) ?? [],
             'source'           => 'direct',
         ] );
 
@@ -1134,6 +1135,10 @@ class BookingController {
 
     private function create_args(): array {
         return [
+            'participant_names' => [
+                'required' => false, 'type' => 'array', 'maxItems' => 40,
+                'items' => [ 'type' => 'string', 'maxLength' => 160 ],
+            ],
             'equipment' => ['required'=>false,'type'=>'object','description'=>'Unidades por identificador de material opcional.'],
             'tour_id'          => [ 'required' => true,  'type' => 'integer', 'minimum' => 1 ],
             'schedule_id'      => [ 'required' => false, 'type' => 'integer', 'minimum' => 0 ],

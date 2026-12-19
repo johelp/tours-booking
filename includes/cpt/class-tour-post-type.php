@@ -1150,7 +1150,7 @@ class TourPostType {
 
           // Serializa todas las filas a un único JSON justo antes de enviar
           // el form del post — ver comentario más arriba (bug real 2026-08-20).
-          var postForm = document.getElementById('post');
+          var postForm = document.getElementById('amir-stops-json').closest('form');
           if ( postForm ) {
             postForm.addEventListener('submit', function(){
               var stops = [];
@@ -1262,7 +1262,7 @@ class TourPostType {
             document.getElementById('amir-faq-wrap').insertAdjacentHTML('beforeend', faqRowHtml());
           });
 
-          var postForm = document.getElementById('post');
+          var postForm = document.getElementById('amir-faq-json').closest('form');
           if ( postForm ) {
             postForm.addEventListener('submit', function(){
               var items = [];
@@ -1955,8 +1955,9 @@ class TourPostType {
     private function save_itinerary_stops( int $post_id ): void {
         $raw   = wp_unslash( $_POST['amir_itinerary_stops_json'] ?? '' );
         $items = json_decode( $raw, true );
-        if ( ! is_array( $items ) ) {
-            $items = [];
+        if ( ! is_array( $items ) || ! array_is_list( $items ) || ! str_starts_with( ltrim( $raw ), '[' )
+            || count( array_filter( $items, 'is_array' ) ) !== count( $items ) ) {
+            return;
         }
 
         $stops = [];
@@ -2021,8 +2022,9 @@ class TourPostType {
     private function save_faq_items( int $post_id ): void {
         $raw   = wp_unslash( $_POST['amir_faq_items_json'] ?? '' );
         $items = json_decode( $raw, true );
-        if ( ! is_array( $items ) ) {
-            $items = [];
+        if ( ! is_array( $items ) || ! array_is_list( $items ) || ! str_starts_with( ltrim( $raw ), '[' )
+            || count( array_filter( $items, 'is_array' ) ) !== count( $items ) ) {
+            return;
         }
 
         $faq = [];

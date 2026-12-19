@@ -15,6 +15,9 @@ defined( 'ABSPATH' ) || exit;
 final class RoomBookingManager {
 
 	public function create_pending( array $data ): RoomBookingResult {
+		if ( ! \TourFlow\Panel\ManagerModules::enabled( 'room-sales' ) ) {
+			return RoomBookingResult::error( __( 'La reserva de habitaciones está cerrada.', 'amir-booking' ) );
+		}
 		global $wpdb;
 
 		$room_id   = (int) ( $data['room_id'] ?? 0 );
