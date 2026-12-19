@@ -1,5 +1,7 @@
 # TourFlow — Plugin WordPress
 
+**Pausa de funcionalidad nueva.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.
+
 [Sincronizar desde otro equipo y preparar WordPress](SINCRONIZAR.md) · TourFlow 5.13.28 · Bot Connector 0.4.0
 
 Sistema de reservas y gestión de tours para operadoras turísticas. Sin WooCommerce. Multisite-ready.

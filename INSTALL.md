@@ -280,7 +280,7 @@ En **/gestor → Material** puedes vincular un lote a varias actividades y contr
 
 Haz una copia de seguridad. Prueba primero en WordPress aislado con InnoDB. Si utilizas el laboratorio, actualiza también Connect a 0.7.1 antes de vincular material.
 
-5.13.26 añade la columna nullable equipment_selection a la tabla de reservas. Haz copia de archivos y base de datos. Actualiza primero en pruebas y comprueba la versión de esquema 1.47.0 y los permisos ALTER de la instalación. Vacía la caché del widget tras actualizar. Antes de convertir lotes en alternativas revisa las reservas existentes siguiendo [Material](MATERIAL.md).
+5.13.26 añade la columna nullable equipment_selection a la tabla de reservas. Haz copia de archivos y base de datos. Actualiza primero en pruebas y comprueba la versión de esquema 1.48.0 en la rama de operaciones tras el [ajuste de compatibilidad](INFORME-ESTABILIZACION.md) y los permisos ALTER de la instalación. Vacía la caché del widget tras actualizar. Antes de convertir lotes en alternativas revisa las reservas existentes siguiendo [Material](MATERIAL.md).
 
 ## TourFlow 5.13.28 · Operaciones desde /gestor
 

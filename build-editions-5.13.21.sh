@@ -76,7 +76,7 @@ build_edition () {
     --exclude 'node_modules' --exclude 'react-src' --exclude 'tests' \
     --exclude 'vendor' --exclude 'dev-notes' --exclude 'docs-manual' \
     --exclude 'redsys-for-tourflow' --exclude 'redsyspur' --exclude 'tourflow-cleaner' \
-    --exclude 'mercadopago-split-tourflow' --exclude 'tourflow-bot-connector' \
+    --exclude 'mercadopago-split-tourflow' --exclude 'tourflow-bot-connector' --exclude 'tourflow-connect' \
     --exclude 'tourflow-automations' --exclude 'tourflow-custom-emails' \
     --exclude '*.md' --exclude '*.html' --exclude '*.pdf' \
     --exclude 'phpunit.xml' --exclude 'composer.lock' \

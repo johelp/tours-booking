@@ -1,5 +1,7 @@
 # Roadmap de TourFlow para turismo activo
 
+**Pausa de funcionalidad nueva.** Consulta el [informe de estabilización](INFORME-ESTABILIZACION.md) antes de integrar operaciones con producción.
+
 Punto de partida verificable en esta entrega — TourFlow 5.13.28. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
 
 ## 1. Integraciones directas · en curso
