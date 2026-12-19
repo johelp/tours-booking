@@ -209,7 +209,7 @@ Motor evalúa → En junio: regla 2 (prioridad 20) gana → PERMITE
 
 ### Turismo activo y canales externos
 
-El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario compartido y las conexiones directas con marketplaces siguen en desarrollo. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).
+El conector permite consultar plazas y crear reservas pendientes. WhatsApp necesita un servicio adicional. El inventario local ya permite compartir material por actividad. La conexión comercial con marketplaces sigue pendiente. Consulta las [pruebas y límites de los satélites](REVISION-SATELITES.md).
 
 
 ## TourFlow 5.13.22 · Turismo activo
@@ -226,3 +226,7 @@ Viator figura como origen diferenciado. En el [laboratorio de canales](tourflow-
 Con el laboratorio activo, abre **/gestor → Canales** para vincular productos y opciones con horarios, buscar vínculos y pausarlos. La configuración por código sigue disponible en modo de solo lectura. Las pruebas utilizan cupo local y no publican cambios en los marketplaces.
 
 En **/gestor → Monitor de canales** puedes revisar incidencias y comparar el cupo local con una cifra introducida manualmente. El [protocolo de validación](tourflow-connect/SANDBOX.md) explica cómo preparar WordPress y qué verificar con el proveedor.
+
+## TourFlow 5.13.25 · Material y planificación
+
+En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. La selección de variantes dentro de una misma reserva sigue pendiente.

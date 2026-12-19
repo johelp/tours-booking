@@ -393,3 +393,9 @@ El filtro PHP `tourflow_manager_sections` permite a satélites registrar seccion
 En **/gestor → Monitor de canales** puedes revisar incidencias y comparar el cupo local con una cifra introducida manualmente. El [protocolo de validación](tourflow-connect/SANDBOX.md) explica cómo preparar WordPress y qué verificar con el proveedor.
 
 Solo en `availability` se admite `observed_remaining` opcional, entero de 0 a 65535 o 0/1 para salida privada. La respuesta incluye `remaining` (null sin límite), `capacity_unit` (person o group) y `comparison` (match, mismatch o unknown). `available` indica si cabe el grupo solicitado. La observación no modifica el inventario.
+
+## TourFlow 5.13.25 · Material y planificación
+
+En **/gestor → Material** puedes vincular un lote a varias actividades y controlar su ocupación por franja desde el móvil. El calendario enlaza con la agenda diaria. Consulta la [guía de material](MATERIAL.md) para probar la combinación de salidas y alquileres, revisar la disponibilidad de proveedores y registrar mantenimiento. La selección de variantes dentro de una misma reserva sigue pendiente.
+
+En `GET /wp-json/amir/v1/availability/day` y `/availability/schedules` envía tour_id, date y party_size. Comprueba fits_party. En salidas privadas slots_remaining cuenta salidas y en las demás cuenta personas. No se exponen proveedores ni reservas en estas respuestas. Para actividades con equipos se omite la caché mensual de cinco minutos.

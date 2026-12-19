@@ -1,6 +1,6 @@
-# TourFlow Connect 0.7.0 · Laboratorio
+# TourFlow Connect 0.7.1 · Laboratorio
 
-Plugin de ensayo privado para TourFlow 5.13.24. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
+Plugin de ensayo privado para TourFlow 5.13.25. Usa el motor de disponibilidad y tarifas de WordPress. No es un webhook de proveedor. Las marcas identifican datos de prueba. No se ha verificado el contrato de producción de ningún marketplace.
 
 ## Entorno
 
@@ -10,7 +10,7 @@ Instala el núcleo y este satélite. Configura WP_ENVIRONMENT_TYPE como local, d
 
 ## Vincular productos desde el móvil
 
-Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.24 del núcleo.
+Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.25 del núcleo.
 
 1. Elige Viator, GetYourGuide o Tripadvisor. Introduce los códigos del producto y de la opción de prueba. Se distinguen mayúsculas y minúsculas. Se admiten letras ASCII, números, punto, dos puntos, guion y guion bajo, hasta 80 caracteres.
 2. Elige la actividad y el horario conjunto. Solo aparecen actividades directas activas, con horarios activos, sin proveedor externo, petición previa ni presupuesto a medida.
@@ -69,7 +69,7 @@ Con WP_ROOT apuntando a la instalación local desechable y TF_TEST_DISPOSABLE=ye
 
 Pendiente de contrastar autenticación, retención temporal, identificadores, plazos, errores, reintentos, cancelaciones anticipadas, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
 
-Con el núcleo 5.13.24, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
+Con el núcleo 5.13.25, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
 
 ## Monitor de canales
 
@@ -78,3 +78,5 @@ Consulta la [guía de pruebas](SANDBOX.md). En /gestor las tarjetas resumen las 
 Ejecuta también `php tests/connect-monitor.php` en la instalación local desechable.
 
 Solo en `availability` se admite `observed_remaining` opcional, entero de 0 a 65535 o 0/1 para salida privada. La respuesta incluye `remaining` (null sin límite), `capacity_unit` (person o group) y `comparison` (match, mismatch o unknown). `available` indica si cabe el grupo solicitado. La observación no modifica el inventario.
+
+En 0.7.1, con TourFlow 5.13.25, el laboratorio rechaza actividades vinculadas a inventario incluso si un vínculo anterior indicaba que no necesitaban material. Las pruebas de material se hacen en el núcleo. El alta desde un marketplace queda pendiente.

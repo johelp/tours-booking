@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.7.0
+ * Version: 0.7.1
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -170,6 +170,9 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
             if ( ($map['requires_equipment'] ?? true) !== false ) return failure( 'equipment_unverified' );
             $tour = (int) ($map['tour_id'] ?? 0);
+            if (class_exists(\AmirBooking\Core\Equipment::class) && \AmirBooking\Core\Equipment::linked($tour)) {
+                return failure('equipment_unverified');
+            }
             $slot = (int) ($map['schedule_id'] ?? 0);
             $t = $wpdb->get_row( $wpdb->prepare(
                 "SELECT t.* FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id

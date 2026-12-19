@@ -59,7 +59,8 @@ class AvailabilityController {
 
         // Caché de 5 minutos en transients
         $cache_key = "amir_avail_{$tour_id}_{$year}_{$month}";
-        $cached    = get_transient( $cache_key );
+        $shared = \AmirBooking\Core\Equipment::linked($tour_id);
+        $cached = $shared ? false : get_transient( $cache_key );
 
         if ( $cached !== false ) {
             return rest_ensure_response( $cached );
@@ -68,7 +69,7 @@ class AvailabilityController {
         $engine = new \AmirBooking\Core\AvailabilityEngine();
         $data   = $engine->get_month_availability( $tour_id, $year, $month );
 
-        set_transient( $cache_key, $data, 5 * MINUTE_IN_SECONDS );
+        if (!$shared) set_transient( $cache_key, $data, 5 * MINUTE_IN_SECONDS );
 
         return rest_ensure_response( $data );
     }
@@ -114,7 +115,7 @@ class AvailabilityController {
                 'available'      => $check->available,
                 'capacity_unit'  => $unit,
                 'fits_party'     => $check->available && ( $unit === 'group'
-                    ? $pricing->has_group_rate( $tour_id, (int) $schedule->id, $date, $party_size )
+                    ? \AmirBooking\Core\Equipment::limit($tour_id, $date, (int)$schedule->id) >= $party_size && $pricing->has_group_rate( $tour_id, (int) $schedule->id, $date, $party_size )
                     : $check->slots_remaining >= $party_size ),
                 'slots_remaining'=> $check->slots_remaining,
                 'reason'         => $check->reason,

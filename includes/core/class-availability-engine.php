@@ -27,7 +27,7 @@ class AvailabilityEngine {
     /**
      * Verifica disponibilidad de una fecha + horario específico.
      */
-    public function check( int $tour_id, string $date, int $schedule_id ): AvailabilityResult {
+    public function check( int $tour_id, string $date, int $schedule_id, int $exclude_equipment_booking = 0 ): AvailabilityResult {
         // Cupo de reservas impagas ya vencidas: liberarlo acá (máx. 1 vez por
         // minuto) en vez de esperar al cron horario — ver PendingExpiry.
         PendingExpiry::release( true );
@@ -59,6 +59,9 @@ class AvailabilityEngine {
             return AvailabilityResult::unavailable( 'Fecha pasada', 0 );
         }
 
+        $equipment = Equipment::limit($tour_id, $date, $schedule_id, false, $exclude_equipment_booking);
+        if (!$equipment) return AvailabilityResult::unavailable('Material no disponible', 0);
+
         // 3. Si no hay schedule_id, verificar solo capacidad máxima global
         if ( $schedule_id === 0 ) {
             $max = (int) $tour->max_capacity;
@@ -83,7 +86,9 @@ class AvailabilityEngine {
             return $this->check_group_capacity( $tour_id, $schedule_id, $date );
         }
 
-        return $this->check_percapita_capacity( $tour, $schedule_id, $date );
+        $capacity = $this->check_percapita_capacity( $tour, $schedule_id, $date );
+        return $capacity->available && $equipment < $capacity->slots_remaining
+            ? AvailabilityResult::available($equipment) : $capacity;
     }
 
     /**
@@ -134,6 +139,10 @@ class AvailabilityEngine {
             }
 
             // Si no hay horarios configurados, la fecha está disponible sin límite de cupos
+            if ( empty( $schedules ) && Equipment::linked($tour_id) ) {
+                $result[$date] = ['available'=>false, 'slots'=>0, 'reason'=>'equipment'];
+                continue;
+            }
             if ( empty( $schedules ) ) {
                 $result[ $date ] = [ 'available' => true, 'slots' => 99, 'reason' => 'available' ];
                 continue;

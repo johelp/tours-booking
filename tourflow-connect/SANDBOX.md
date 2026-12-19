@@ -1,8 +1,8 @@
-# Validación de reservas de marketplaces · Connect 0.7.0
+# Validación de reservas de marketplaces · Connect 0.7.1
 
 ## 1. Preparar WordPress
 
-Instala TourFlow 5.13.24 y después Connect 0.7.0 en un WordPress desechable con PHP 8.1 o superior e InnoDB. Usa HTTPS, datos ficticios y zona Europe/Madrid para La Herradura. Aísla correos, pagos, mensajes, tareas programadas y conexiones externas. Toma una instantánea inicial. El laboratorio consume plazas y escribe reservas en esa instalación.
+Instala TourFlow 5.13.25 y después Connect 0.7.1 en un WordPress desechable con PHP 8.1 o superior e InnoDB. Usa HTTPS, datos ficticios y zona Europe/Madrid para La Herradura. Aísla correos, pagos, mensajes, tareas programadas y conexiones externas. Toma una instantánea inicial. El laboratorio consume plazas y escribe reservas en esa instalación.
 
 En wp-config.php, antes de cargar wp-settings.php, ajusta las constantes existentes o añádelas una sola vez. Nunca reclasifiques producción como staging.
 

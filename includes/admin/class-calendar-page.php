@@ -247,7 +247,7 @@ class CalendarPage {
           <a href="<?php echo esc_url( add_query_arg( $params, $bookings ) ); ?>"><?php echo esc_html( $this->tt('Reservas','Bookings') ); ?></a>
           <a href="<?php echo esc_url( $this->day_link( $cursor->modify('+1 day')->format('Y-m-d') ) ); ?>"><?php echo esc_html( $this->tt('Día siguiente →','Next day →') ); ?></a>
         </nav>
-        <p><?php echo esc_html( $this->tt('Horarios activos y cupo local. Toca un origen para ver las reservas de esa actividad y estado del día. No acredita sincronización ni stock de material.', 'Active schedules and local capacity. Tap a source for the day’s matching bookings. Source does not verify sync or equipment stock.') ); ?></p>
+        <p><?php echo esc_html( $this->tt('Horarios activos y cupo local. Toca un origen para ver las reservas de esa actividad y estado del día. El cupo incluye el material vinculado. El origen no acredita sincronización.', 'Active schedules and local capacity. Tap a source for the day’s matching bookings. Capacity includes linked equipment. Source does not verify sync.') ); ?></p>
         <div class="tf-plan">
         <?php foreach ( array_slice( $slots, 0, 24 ) as $slot ) :
             $check = $checks[$slot->id];
@@ -264,6 +264,10 @@ class CalendarPage {
               <strong><?php echo esc_html( substr( $slot->time_start, 0, 5 ) . ' – ' . substr( (string) $slot->time_end, 0, 5 ) ); ?></strong>
               <h3><?php echo esc_html( $name ); ?></h3>
               <span class="<?php echo $check->available ? 'tf-open' : 'tf-closed'; ?>"><?php echo esc_html( $check->available ? $label : ( $check->reason ?: $this->tt('No disponible','Unavailable') ) ); ?></span>
+              <?php if (class_exists(\AmirBooking\Core\Equipment::class) && \AmirBooking\Core\Equipment::linked((int)$slot->tour_id)):
+                  $equipment_url = \TourFlow\Panel\ManagerPanel::url('tf-equipment',['day'=>$day,'activity'=>$slot->tour_id]); ?>
+                <a class="tf-plan-source" href="<?php echo esc_url($equipment_url); ?>"><?php echo esc_html($this->tt('Ver material','View equipment')); ?> →</a>
+              <?php endif; ?>
               <?php foreach ( $sources[$slot->tour_id . ':' . $slot->id] ?? [] as $row ) : ?>
                 <a class="tf-plan-source" href="<?php echo esc_url( add_query_arg( $params + [ 'tour_id' => $slot->tour_id, 'source' => $row->booking_source, 'status' => $row->status ], $bookings ) ); ?>"><?php echo esc_html( $row->n . ' × ' . ( $names[$row->booking_source] ?? $row->booking_source ) . ' · ' . $statuses[$row->status] ); ?></a>
               <?php endforeach; ?>

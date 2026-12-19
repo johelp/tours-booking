@@ -204,6 +204,7 @@ require_once __DIR__ . '/../includes/core/class-currency.php';
 require_once __DIR__ . '/../includes/core/class-languages.php';
 require_once __DIR__ . '/../includes/core/class-structured-data.php';
 require_once __DIR__ . '/../includes/core/class-pending-expiry.php';
+require_once __DIR__ . '/../includes/core/class-equipment.php';
 require_once __DIR__ . '/../includes/core/class-availability-engine.php';
 require_once __DIR__ . '/../includes/core/class-coupon-engine.php';
 require_once __DIR__ . '/../includes/core/class-pricing-engine.php';

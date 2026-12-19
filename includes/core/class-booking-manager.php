@@ -198,6 +198,10 @@ class BookingManager {
         // ── Transacción con bloqueo para prevenir overbooking concurrente ──────
         $wpdb->query( 'START TRANSACTION' );
 
+        if ($pax > Equipment::limit((int)$data['tour_id'], $data['date'], (int)$data['schedule_id'], true)) {
+            $wpdb->query('ROLLBACK');
+            return BookingResult::error('Material insuficiente para esta salida.');
+        }
         // Re-leer cupos ocupados con bloqueo exclusivo (FOR UPDATE)
         // Esto garantiza que dos peticiones simultáneas no pasen la misma validación
         $booked_pax = (int) $wpdb->get_var( $wpdb->prepare(
@@ -233,7 +237,7 @@ class BookingManager {
                 $wpdb->query( 'ROLLBACK' );
                 return BookingResult::error( 'No hay disponibilidad: Horario reservado (tour privado)' );
             }
-        } elseif ( $pax > ( $max_capacity - $booked_pax ) ) {
+        } elseif ( $max_capacity > 0 && $pax > ( $max_capacity - $booked_pax ) ) {
             $wpdb->query( 'ROLLBACK' );
             return BookingResult::error(
                 $this->slots_left_error( max( 0, $max_capacity - $booked_pax ), $data['lang'] ?? 'es' )
@@ -759,6 +763,11 @@ class BookingManager {
 
         // Bloquear fila y verificar capacidad dentro de una transacción
         $wpdb->query( 'START TRANSACTION' );
+        if ($pax > Equipment::limit($tour_id, $date, $schedule_id, true)) {
+            $wpdb->query('ROLLBACK');
+            return BookingResult::error('Material insuficiente para esta salida.');
+        }
+
 
         $booked_pax = (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(adults + children + babies), 0)
@@ -1090,7 +1099,12 @@ class BookingManager {
     private function recover_expired_booking( object $booking, string $charge_id ): ?object {
         global $wpdb;
 
-        if ( ! $this->slot_still_free_for( $booking ) ) {
+        $linked = ($booking->item_type ?? 'tour') === 'tour' && Equipment::linked((int)$booking->tour_id);
+        if ($linked) $wpdb->query('START TRANSACTION');
+        if (($linked && ($booking->adults + $booking->children + $booking->babies) >
+             Equipment::limit((int)$booking->tour_id, $booking->tour_date, (int)$booking->schedule_id, true))
+             || ! $this->slot_still_free_for( $booking ) ) {
+            if ($linked) $wpdb->query('ROLLBACK');
             $this->refund_late_payment( $booking, $charge_id );
             return null;
         }
@@ -1103,6 +1117,7 @@ class BookingManager {
             [ '%s' ],
             [ '%d', '%s' ]
         );
+        if ($linked) $wpdb->query($claimed ? 'COMMIT' : 'ROLLBACK');
         if ( ! $claimed ) {
             return null;
         }
@@ -1636,7 +1651,7 @@ class BookingManager {
         $avail = $this->availability->check(
             (int) $booking->tour_id,
             $new_date,
-            $new_schedule_id
+            $new_schedule_id, $booking_id
         );
 
         if ( ! $avail->available ) {
@@ -1645,13 +1660,21 @@ class BookingManager {
 
         // Verificar que el grupo completo cabe en los cupos disponibles
         $pax = (int)$booking->adults + (int)$booking->children + (int)$booking->babies;
-        if ( $pax > $avail->slots_remaining ) {
+        if ( $this->availability->capacity_unit((int)$booking->tour_id) !== 'group' && $pax > $avail->slots_remaining ) {
             return BookingResult::error(
                 $this->slots_left_error( $avail->slots_remaining, $booking->lang ?? 'es' )
             );
         }
 
-        $wpdb->update(
+        $linked = Equipment::linked((int)$booking->tour_id);
+        if ($linked) {
+            $wpdb->query('START TRANSACTION');
+            if ($pax > Equipment::limit((int)$booking->tour_id, $new_date, $new_schedule_id, true, $booking_id)) {
+                $wpdb->query('ROLLBACK');
+                return BookingResult::error('Material insuficiente para el cambio.');
+            }
+        }
+        $updated = $wpdb->update(
             "{$wpdb->prefix}amir_bookings",
             [
                 'tour_date'   => $new_date,
@@ -1663,6 +1686,8 @@ class BookingManager {
             [ '%d' ]
         );
 
+        if ($linked) $wpdb->query($updated === false ? 'ROLLBACK' : 'COMMIT');
+        if ($updated === false) return BookingResult::error('No se pudo cambiar la reserva.');
         do_action( 'amir_booking_rescheduled', $booking_id );
 
         return new BookingResult( true, $booking_id, $booking->booking_ref );

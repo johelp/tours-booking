@@ -1,10 +1,10 @@
 # Roadmap de TourFlow para turismo activo
 
-Punto de partida verificable en esta entrega — TourFlow 5.13.24. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
+Punto de partida verificable en esta entrega — TourFlow 5.13.25. Las propuestas siguientes siguen pendientes de implementación o de validación. El objetivo es que la operadora gestione ventas, equipos y personas desde /gestor.
 
 ## 1. Integraciones directas · en curso
 
-El laboratorio 0.7.0 permite vincular opciones y horarios desde /gestor y admite consultas de cupo y estado, retenciones, confirmación, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. No pasar a la fase siguiente hasta revisar estos resultados.
+El laboratorio 0.7.1 permite vincular opciones y horarios desde /gestor y admite consultas de cupo y estado, retenciones, confirmación, alta y cancelación internas con referencias idempotentes. Terminar esta fase exige contrastar los contratos de los proveedores, probar la recepción y reconciliación con sus entornos oficiales y validar la sincronización. Se continúa en paralelo con los módulos locales mientras se obtiene acceso a los proveedores.
 
 - Priorizar alta técnica y pruebas con Viator y GetYourGuide. Confirmar con cada operador si la distribución en Tripadvisor depende de Viator. Evitar contabilizar dos veces una venta.
 - Validar producto, opción, zona horaria, fecha, franja y tarifas. Contrastar con cada proveedor el bloqueo temporal, la caducidad, la confirmación, la cancelación y los reintentos. Implementar conciliación. Separar pagos de canal de cobros directos.
@@ -16,11 +16,13 @@ El [protocolo de validación](tourflow-connect/SANDBOX.md) distingue la comparac
 
 ## 2. Inventario compartido de material
 
-- Recuperar o reconstruir el inventario compartido antes de publicar cupos condicionados por equipos. Material con foto, tipo, proveedor, periodo de cesión, mantenimiento, recogida, devolución y preparación. Aplicar bloqueos fijos o por demanda sin duplicar la asignación.
+Disponible en 5.13.25 el [inventario por demanda](MATERIAL.md) con lotes compartidos, foto por URL, vigencia de proveedor, preparación y mantenimiento. Connect 0.7.1 impide usar estos lotes en las pruebas externas.
+
+- Añadir variantes dentro de una reserva, lotes alternativos, trazabilidad por unidad, recogida y devolución. Combinar bloqueos fijos por salida con demanda sin descontar dos veces. Validar cambios de horario y flujos de pago externos.
 
 ## 3. Planning centralizado y sincronización
 
-Unificar reservas, cupos, material, bloqueos y alertas en una agenda táctil. Permitir filtrar por sede, horario, actividad, canal e incidencias. Mantener el estado de sincronización separado del origen de la reserva.
+El calendario ya aplica el límite por material y enlaza con su agenda diaria filtrada por actividad. Unificar reservas, cupos, material, bloqueos y alertas en una agenda táctil. Permitir filtrar por sede, horario, actividad, canal e incidencias. Mantener el estado de sincronización separado del origen de la reserva.
 
 ## 4. Matrices de precios
 

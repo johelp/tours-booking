@@ -10,6 +10,8 @@
  * (o de pasar a un entorno de integración real con wp-phpunit).
  */
 class FakeWpdb {
+    public string $options = 'wp_options';
+    public string $last_error = '';
 
     public string $prefix = 'wp_';
 
