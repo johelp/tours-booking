@@ -1,7 +1,7 @@
-# TourFlow Connect 0.13.0 · Laboratorio
+# TourFlow Connect 0.14.0 · Laboratorio
 
-Para la prueba independiente de catálogo y disponibilidad OCTO consultar [la matriz de canales](PLATAFORMAS.md).
-Plugin privado de pruebas para TourFlow 5.13.29. La consulta de cupo, el carrito y la confirmación de GetYourGuide tienen activación separada. Las retenciones escriben en el inventario de esta instalación. Ver [configuración y límites](PLATAFORMAS.md).
+Para la prueba independiente de catálogo, disponibilidad y reservas OCTO consultar [la matriz de canales](PLATAFORMAS.md).
+Plugin privado de pruebas para TourFlow 5.13.30. La consulta de cupo, el carrito y la confirmación de GetYourGuide tienen activación separada. Las retenciones escriben en el inventario de esta instalación. Ver [configuración y límites](PLATAFORMAS.md).
 
 Los avisos automáticos de cupo están desactivados por defecto. Consulta [activación y límites de WP-Cron](PLATAFORMAS.md#avisos-de-cupo-en-el-laboratorio) antes de habilitarlos.
 
@@ -13,7 +13,7 @@ Instala el núcleo y este satélite. Configura WP_ENVIRONMENT_TYPE como local, d
 
 ## Vincular productos desde el móvil
 
-Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.29 del núcleo.
+Entra en **/gestor → Canales** con un administrador o un Tour Manager con manage_amir_booking. Las rutas REST de ensayo siguen reservadas a administradores. Si falta la sección, comprueba el tipo de entorno, la constante de laboratorio, la activación del satélite y la versión 5.13.30 del núcleo.
 
 1. Elige Viator, GetYourGuide o Tripadvisor. Introduce los códigos del producto y de la opción de prueba. Se distinguen mayúsculas y minúsculas. Se admiten letras ASCII, números, punto, dos puntos, guion y guion bajo, hasta 80 caracteres.
 2. Elige la actividad y el horario conjunto. Solo aparecen actividades directas activas, con horarios activos, sin proveedor externo, petición previa ni presupuesto a medida.
@@ -72,7 +72,7 @@ Con WP_ROOT apuntando a la instalación local desechable y TF_TEST_DISPOSABLE=ye
 
 Pendiente de validar con los proveedores el ciclo de compra completo, distribución de Tripadvisor mediante Viator y requisitos de homologación. No entregar estas rutas a un marketplace.
 
-Con el núcleo 5.13.29, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
+Con el núcleo 5.13.30, ejecuta también `php tests/connect-mappings.php` en la copia desechable antes de crear vínculos. La prueba requiere una lista visual sin configurar y crea un usuario y un tour temporales.
 
 ## Monitor de canales
 
@@ -84,7 +84,7 @@ Solo en `availability` se admite `observed_remaining` opcional, entero de 0 a 65
 
 ## Inventario compartido en 0.8.0
 
-Requiere el núcleo de operaciones 5.13.29 corregido con DB 1.49.0 y tablas de opciones y reservas InnoDB. Los ZIP originales DB 1.47.0 y la candidata comercial 5.13.66.1-rc3 son incompatibles. Mantener sitios de prueba separados.
+Requiere el núcleo de operaciones 5.13.30 corregido con DB 1.50.0 y tablas de opciones y reservas InnoDB. Los ZIP originales DB 1.47.0 y la candidata comercial 5.13.66.1-rc3 son incompatibles. Mantener sitios de prueba separados.
 
 Al guardar un vínculo con material, se fija el lote, las plazas por unidad y los lotes obligatorios. Un cambio incompatible obliga a revisar el vínculo. Cambios de existencias, preparación, mantenimiento y préstamos afectan al cálculo en cada consulta. Las opciones sin verificar y los vínculos antiguos sin material asociados a actividades con equipo se bloquean.
 

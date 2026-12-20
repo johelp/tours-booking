@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.13.0
+ * Version: 0.14.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -17,6 +17,7 @@ require_once __DIR__ . '/mappings.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/product-slots.php';
 require_once __DIR__ . '/octo.php';
+require_once __DIR__ . '/octo-bookings.php';
 require_once __DIR__ . '/getyourguide.php';
 require_once __DIR__ . '/gyg-reservations.php';
 require_once __DIR__ . '/gyg-bookings.php';
@@ -64,7 +65,7 @@ function expire_holds( string $table, string $condition ): bool {
         "SELECT id, tour_id, tour_date, payment_gateway FROM {$table}
          WHERE status='pending' AND (
             (payment_gateway='tfc_lab' AND created_at <= %s AND payment_failed_at IS NULL)
-            OR (payment_gateway='tfc_gyg' AND hold_until_utc <= %d)
+            OR (payment_gateway IN ('tfc_gyg','tfc_octo') AND hold_until_utc <= %d)
          )",
         $cutoff, time()
     ) . ' AND ' . $condition );
@@ -79,12 +80,12 @@ function expire_holds( string $table, string $condition ): bool {
     return true;
 }
 
-function execute_operation( \WP_REST_Request $request, array &$context, ?array $gyg = null ) {
+function execute_operation( \WP_REST_Request $request, array &$context, ?array $gyg = null, ?array $octo = null ) {
     global $wpdb;
     $op = $request->get_url_params()['operation'];
     $p = $request->get_json_params();
     if ( ! is_array( $p ) || ! is_string($p['channel'] ?? null) || !isset(CHANNELS[$p['channel']])
-        || ($p['channel'] === 'octo' && $op !== 'availability') ) {
+        || ($p['channel'] === 'octo' && $op !== 'availability' && !($octo && $op === 'hold')) ) {
         return failure( 'invalid_channel', 400 );
     }
     $by_reference = in_array( $op, [ 'cancel', 'confirm', 'status' ], true );
@@ -97,8 +98,9 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
     }
     $channel = $p['channel'];
     // Only the authenticated adapter supplies this argument, never the REST body.
-    $gateway = $gyg ? 'tfc_gyg' : 'tfc_lab';
-    $ref = ($gyg ? 'GYG-' : 'LAB-') . strtoupper( substr( hash( 'sha256', $channel . '/' . ( $p['reference'] ?? '' ) ), 0, 16 ) );
+    $gateway = $octo ? 'tfc_octo' : ($gyg ? 'tfc_gyg' : 'tfc_lab');
+    $guard = $octo ?? $gyg;
+    $ref = ($octo ? 'OCT-' : ($gyg ? 'GYG-' : 'LAB-')) . strtoupper( substr( hash( 'sha256', $channel . '/' . ( $p['reference'] ?? '' ) ), 0, 16 ) );
     if ($gyg && $by_reference) {
         $ref = $gyg['reservation'];
         if (!preg_match('/^GYG-[A-F0-9]{16}$/D',$ref)) return failure('unknown_reference');
@@ -118,6 +120,7 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
         }
         $identity = [ $p['product'], $p['option'], $day, $party ];
         if ($gyg) $identity[] = [$gyg['start'], $gyg['map']['schedule_id'], $gyg['activity']];
+        if ($octo) $identity[] = $octo['digest'];
         $fingerprint = hash( 'sha256', wp_json_encode( $identity ) );
     }
     if ( $op === 'availability' && array_key_exists( 'observed_remaining', $p ) ) {
@@ -212,16 +215,16 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
             $tour = (int) ($map['tour_id'] ?? 0);
             $slot = (int) ($map['schedule_id'] ?? 0);
-            if ($gyg && $map !== $gyg['map']) return failure('mapping_changed');
+            if ($guard && $map !== $guard['map']) return failure('mapping_changed');
             $t = $wpdb->get_row( $wpdb->prepare(
                 "SELECT t.*, s.time_start AS slot_start FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
                  WHERE t.id=%d AND s.id=%d AND t.status='active' AND s.active=1 FOR UPDATE", $tour, $slot
             ) );
             if ( $wpdb->last_error ) return failure( 'retry', 503 );
             if ( ! $t || $t->request_only || $t->custom_quote || $t->provider_id ) return failure( 'unsupported_tour' );
-            if ($gyg && ($t->slot_start !== $gyg['time'] || $t->price_model !== 'percapita'
+            if ($guard && ($t->slot_start !== $guard['time'] || $t->price_model !== 'percapita'
                 || (int)$t->max_capacity < 1 || ($t->fixed_date && $day !== $t->fixed_date)
-                || $gyg['start'] <= time())) return failure('sold_out');
+                || $guard['start'] <= time())) return failure('sold_out');
             $size = array_sum($party);
             if ($gyg && ($size < $t->min_passengers || $size > $t->max_capacity)) {
                 $context['limits'] = ['min'=>max(1,(int)$t->min_passengers), 'max'=>(int)$t->max_capacity];
@@ -259,6 +262,13 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             $created = current_time('mysql');
             if ($selection !== null) $party['equipment_selection'] = $selection;
             if ($gyg) $party['hold_until_utc'] = $context['expires'] = time() + HOUR_IN_SECONDS;
+            if ($octo) {
+                $party['hold_until_utc'] = min($octo['start'],time()+60*$octo['minutes']);
+                $party['total_mxn'] = $price->total_mxn;
+                $party['customer_name'] = 'OCTO LAB';
+                $party['customer_email'] = '';
+                $party['special_requests'] = $octo['notes'];
+            }
             $insert = $wpdb->insert( $table, $party + [
                 'tour_id' => $tour, 'schedule_id' => $slot, 'tour_date' => $day, 'status' => $status,
                 'booking_source' => $channel, 'booking_ref' => $ref, 'access_token' => BookingManager::generate_access_token(),
@@ -268,6 +278,10 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
                 'confirmed_at' => $status === 'confirmed' ? $created : null,
             ] );
             if ( ! $insert ) return failure( 'retry', 503 );
+            if ($octo && !$wpdb->insert(Octo\table(),[
+                'uuid'=>$p['reference'],'ref'=>$ref,'owner'=>TFC_OCTO_SUPPLIER,
+                'snapshot'=>wp_json_encode($octo['snapshot']),'created'=>time(),'digest'=>$octo['digest'],
+            ])) return failure('retry',503);
             if ($gyg && !$wpdb->insert(GYG\sales_table(), [
                 'ref'=>$ref, 'product'=>$p['product'], 'starts'=>$gyg['start'],
                 'activity'=>$gyg['activity'],

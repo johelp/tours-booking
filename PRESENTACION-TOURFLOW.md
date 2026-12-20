@@ -22,7 +22,7 @@ Para la salida de esquí a Baqueira, el viajero elige paquete doble o cuádruple
 
 ### Kayak en La Herradura · Alquileres y salidas guiadas
 
-Si salen tres kayaks dobles al amanecer, quedan tres menos para alquilar durante esas horas. En el laboratorio, una reserva de cinco personas ocupa tres dobles y deja los individuales disponibles. El equipo puede comprobar el cupo desde el móvil. En pruebas locales con el formato de GetYourGuide, el carrito retiene el material durante una hora y lo libera al cancelar. Al agotarse o reabrirse una franja, TourFlow prepara un aviso con las plazas disponibles. Hemos probado las compras, los tickets y estos avisos con un receptor simulado. El piloto también permite consultar horarios y plazas en formato OCTO. La conexión con cada distribuidor sigue pendiente de validación.
+Si salen tres kayaks dobles al amanecer, quedan tres menos para alquilar durante esas horas. En el laboratorio, una reserva de cinco personas ocupa tres dobles y deja los individuales disponibles. El equipo puede comprobar el cupo desde el móvil. En pruebas locales con el formato de GetYourGuide, el carrito retiene el material durante una hora y lo libera al cancelar. Al agotarse o reabrirse una franja, TourFlow prepara un aviso con las plazas disponibles. Hemos probado las compras, los tickets y estos avisos con un receptor simulado. En el piloto OCTO también se pueden reservar, confirmar y cancelar plazas sobre ese mismo inventario. La conexión con cada distribuidor sigue pendiente de validación.
 
 ---
 

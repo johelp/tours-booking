@@ -11,12 +11,20 @@ if sha256(source).hexdigest() != '02a6de6abe0abe980ce1d30c25a1fefabff31063010e23
     raise SystemExit('Unexpected OCTO specification revision')
 spec = yaml.safe_load(source)
 expected = {'/supplier', '/products', '/products/{id}', '/availability', '/availability/calendar'}
+if '--bookings' in sys.argv:
+    expected.update(['/bookings', '/bookings/{uuid}', '/bookings/{uuid}/confirm', '/bookings/{uuid}/cancel'])
 seen = set()
 count = 0
 for line in sys.stdin:
     route, status, body = json.loads(line)
     path = '/products/{id}' if route.startswith('products/') else '/' + route
     method = 'post' if path.startswith('/availability') else 'get'
+    if route.startswith('bookings'):
+        parts = route.split('/')
+        if len(parts) > 1:
+            parts[1] = '{uuid}'
+        path = '/' + '/'.join(parts)
+        method = 'get' if len(parts) == 2 else 'post'
     op = spec['paths'][path][method]
     if path == '/products/{id}' and status == 400:
         # The product path defines only 200. This is a local error assertion.

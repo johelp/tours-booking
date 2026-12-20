@@ -17,7 +17,7 @@ function octo_call($path,$body=null,$status=200,$auth=true) {
 foreach (['Rental','Buffer','After'] as $i=>$option) {
     stock_check(link_lot('octo',$option,$slots[$i+1],$double)===true,"OCTO link $option");
 }
-stock_check(str_contains($html,'OCTO · Solo lectura') && !str_contains($html,TFC_OCTO_TOKEN),'OCTO panel hides access token');
+stock_check(str_contains($html,TFC_OCTO_BOOKINGS?'OCTO · Reservas de prueba':'OCTO · Solo lectura') && !str_contains($html,TFC_OCTO_TOKEN),'OCTO panel hides access token');
 octo_call('supplier',null,401,false);
 $_SERVER['HTTPS']='off';
 octo_call('supplier',null,401);
@@ -48,5 +48,6 @@ octo_call('availability',['localDate'=>'2027-02-29']+$query,400);
 octo_call('availability',['availabilityIds'=>[$day.'-bad']]+$base,400);
 octo_call('availability',['units'=>[['id'=>'child','quantity'=>1]]]+$query,400);
 octo_call('availability/calendar',['localDateEnd'=>'2099-12-31']+$range,400);
-octo_call('bookings',[],404);
+if (TFC_OCTO_BOOKINGS) require __DIR__.'/octo-bookings-fixture.php';
+else octo_call('bookings',[],404);
 stock_check(channel_call('hold',['channel'=>'octo','option'=>'Rental']+$external)['code']==='invalid_channel','OCTO cannot write lab bookings');

@@ -15,9 +15,15 @@ function active(): bool {
 
 add_action('rest_api_init',static function () {
     if (!active()) return;
-    foreach (['supplier','products','products/(?P<id>[A-Za-z0-9._:-]{1,80})','availability/calendar','availability'] as $path) {
+    $paths=['supplier'=>'GET','products'=>'GET','products/(?P<id>[A-Za-z0-9._:-]{1,80})'=>'GET',
+        'availability/calendar'=>'POST','availability'=>'POST'];
+    if (writes_enabled()) {
+        $booking='bookings/(?P<uuid>[a-fA-F0-9-]{36})';
+        $paths += ['bookings'=>'POST',$booking=>'GET',"$booking/confirm"=>'POST',"$booking/cancel"=>'POST'];
+    }
+    foreach ($paths as $path=>$method) {
         register_rest_route('tourflow-octo/v1','/'.$path.'/?',[
-            'methods'=>str_starts_with($path,'availability') ? 'POST' : 'GET',
+            'methods'=>$method,
             'permission_callback'=>static function ($request) {
                 if (!is_ssl() || !hash_equals('Bearer '.TFC_OCTO_TOKEN,(string)$request->get_header('authorization'))) {
                     return new \WP_Error('unauthorized','Bearer token required',['status'=>401]);
@@ -40,6 +46,7 @@ function invalid(string $code='BAD_REQUEST',int $status=400): \WP_REST_Response 
 function handle(\WP_REST_Request $request,string $path): \WP_REST_Response {
     if (RateLimiter::too_many_attempts('tfc_octo_read',120,60)) return invalid('RATE_LIMIT_EXCEEDED',429);
     if ($request->get_header('octo-capabilities')) return invalid('UNSUPPORTED_CAPABILITY');
+    if (str_starts_with($path,'bookings')) return booking($request,$path);
     if ($path==='supplier') {
         return reply(['id'=>TFC_OCTO_SUPPLIER,'name'=>get_bloginfo('name'),'endpoint'=>rest_url('tourflow-octo/v1'),
             'contact'=>['website'=>home_url('/'),'email'=>null,'telephone'=>null,'address'=>null]]);
@@ -73,9 +80,9 @@ function describe_product(string $id,array $slots): array {
     $option=['id'=>'DEFAULT','default'=>true,'internalName'=>$row->name_es,'reference'=>null,
         'availabilityLocalStartTimes'=>array_map(static fn($time)=>substr($time,0,5),array_keys($slots)),
         'cancellationCutoff'=>'0 hours','cancellationCutoffAmount'=>0,'cancellationCutoffUnit'=>'hour',
-        'requiredContactFields'=>[],'restrictions'=>['minUnits'=>$min,'maxUnits'=>$max],'units'=>[$unit]];
+        'requiredContactFields'=>writes_enabled()?['firstName','lastName','emailAddress']:[],'restrictions'=>['minUnits'=>$min,'maxUnits'=>$max],'units'=>[$unit]];
     return ['id'=>$id,'internalName'=>$row->name_es,'reference'=>null,'locale'=>'es-ES','timeZone'=>wp_timezone_string(),
-        'allowFreesale'=>false,'instantConfirmation'=>false,'instantDelivery'=>false,'availabilityRequired'=>true,
+        'allowFreesale'=>false,'instantConfirmation'=>writes_enabled(),'instantDelivery'=>false,'availabilityRequired'=>true,
         'availabilityType'=>'START_TIME','deliveryFormats'=>[],'deliveryMethods'=>[],'redemptionMethod'=>'MANIFEST',
         'options'=>[$option]];
 }

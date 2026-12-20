@@ -243,7 +243,7 @@ class CalendarPage {
             $sources[$key][] = $row;
         }
         $names = [ 'direct' => $this->tt('Directo','Direct'), 'manual' => 'Manual', 'partner' => 'Partner',
-            'tripadvisor' => 'Tripadvisor', 'getyourguide' => 'GetYourGuide', 'viator' => 'Viator' ];
+            'tripadvisor' => 'Tripadvisor', 'getyourguide' => 'GetYourGuide', 'viator' => 'Viator', 'octo' => 'OCTO' ];
         $statuses = [ 'awaiting_payment'=>$this->tt('esperando pago','awaiting payment'), 'pending' => $this->tt('pendiente','pending'), 'confirmed' => $this->tt('confirmada','confirmed'),
             'cancellation_requested' => $this->tt('cancelación solicitada','cancellation requested') ];
         $tours = [];

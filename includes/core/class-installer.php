@@ -375,7 +375,7 @@ class Installer {
             tour_date                DATE NOT NULL,
             check_out_date           DATE DEFAULT NULL,
             status                   ENUM('wishlist','date_requested','date_request_rejected','awaiting_payment','pending','pending_provider_approval','confirmed','cancellation_requested','cancelled_client','cancelled_weather','cancelled_min_pax','cancelled_provider','rescheduled','completed','payment_expired') NOT NULL DEFAULT 'pending',
-            booking_source           ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request','viator') NOT NULL DEFAULT 'direct',
+            booking_source           ENUM('direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request','viator','octo') NOT NULL DEFAULT 'direct',
             lang                     VARCHAR(5) NOT NULL DEFAULT 'es',
             customer_name            VARCHAR(255) NOT NULL DEFAULT '',
             customer_email           VARCHAR(255) NOT NULL DEFAULT '',
@@ -1626,7 +1626,7 @@ class Installer {
     /** Recheck actual columns even if another installer already wrote this version. */
     private static function ensure_shared_schema(): bool {
         global $wpdb;
-        if ( ! self::ensure_viator_source() ) {
+        if ( ! self::ensure_channel_sources() ) {
             return false;
         }
         foreach ( [
@@ -1649,7 +1649,7 @@ class Installer {
         return true;
     }
 
-    private static function ensure_viator_source(): bool {
+    private static function ensure_channel_sources(): bool {
         global $wpdb;
         $table = $wpdb->prefix . 'amir_bookings';
         $query = "SHOW COLUMNS FROM {$table} WHERE Field = 'booking_source'";
@@ -1659,7 +1659,7 @@ class Installer {
         }
         // Append only. Keep the ordinal and value of every existing source.
         $expanded = $type;
-        foreach ( [ 'direct', 'tripadvisor', 'getyourguide', 'partner', 'manual', 'wishlist', 'date_request', 'viator' ] as $source ) {
+        foreach ( [ 'direct', 'tripadvisor', 'getyourguide', 'partner', 'manual', 'wishlist', 'date_request', 'viator', 'octo' ] as $source ) {
             if ( ! str_contains( $expanded, "'{$source}'" ) ) {
                 $expanded = substr( $expanded, 0, -1 ) . ",'{$source}')";
             }

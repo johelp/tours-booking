@@ -1,11 +1,11 @@
-# Conexiones de proveedor · Connect 0.13.0
+# Conexiones de proveedor · Connect 0.14.0
 
 ## OCTO y Viator
 
-[Guía de consulta OCTO y preparación de Viator](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-OCTO-0130.md). OCTO se activa por separado, con token Bearer propio. Solo catálogo y disponibilidad. Viator sigue pendiente de admisión.
+[Guía de consulta OCTO y preparación de Viator](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-OCTO-0130.md). OCTO se activa por separado, con token Bearer propio. Por defecto permite consultar catálogo y disponibilidad. Para habilitar [reservas OCTO](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-OCTO-0140.md) en el sitio desechable se requiere TFC_OCTO_BOOKINGS en true y DB 1.50.0. Viator sigue pendiente de admisión.
 ## GetYourGuide · Piloto de reservas por persona
 
-Usar solo el [WordPress desechable del laboratorio](SANDBOX.md) con TourFlow 5.13.29 DB 1.49.0. Configurar Europe/Madrid y enlaces permanentes. En /gestor → Canales vincular cada horario a GetYourGuide con producto KAYAK-DOBLE, opciones distintas, un mismo tour por persona, aforo finito y el mismo lote de dobles. Activar después en wp-config.php además de TOURFLOW_CONNECT_LAB.
+Usar solo el [WordPress desechable del laboratorio](SANDBOX.md) con TourFlow 5.13.30 DB 1.50.0. Configurar Europe/Madrid y enlaces permanentes. En /gestor → Canales vincular cada horario a GetYourGuide con producto KAYAK-DOBLE, opciones distintas, un mismo tour por persona, aforo finito y el mismo lote de dobles. Activar después en wp-config.php además de TOURFLOW_CONNECT_LAB.
 
 ```php
 define('TFC_GYG_USER', getenv('TFC_GYG_USER'));

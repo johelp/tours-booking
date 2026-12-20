@@ -1591,7 +1591,7 @@ class BookingManager {
             : (float) $booking->total_mxn;
 
         // Reservas de plataformas externas: el cargo lo gestiona la plataforma
-        if ( in_array( $booking->booking_source, [ 'tripadvisor', 'getyourguide', 'viator' ], true ) ) {
+        if ( in_array( $booking->booking_source, [ 'tripadvisor', 'getyourguide', 'viator', 'octo' ], true ) ) {
             return [
                 'charge_pct' => 0,
                 'refund_mxn' => 0.0,

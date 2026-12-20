@@ -1,6 +1,6 @@
 # Roadmap de TourFlow para turismo activo
 
-**[Connect 0.13.0 · OCTO y admisión de Viator](RELEVO-OCTO-0130.md)** · [GetYourGuide](RELEVO-GYG-0120.md) · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas.
+**[Connect 0.14.0 · Reservas OCTO](RELEVO-OCTO-0140.md)** · [Admisión de Viator](RELEVO-OCTO-0130.md) · [GetYourGuide](RELEVO-GYG-0120.md). Solo con TourFlow 5.13.30 DB 1.50.0 en pruebas.
 
 
 **[RC3 · Estado y pruebas del plugin](RELEVO-RC3.md)** · [Contrato de reservas para webs y aplicaciones](API-RESERVAS-RC3.md). La guía de RC2 se conserva como historial.

@@ -5,7 +5,7 @@ use AmirBooking\Core\Installer;
 if ( PHP_SAPI !== 'cli' || getenv( 'TF_TEST_DISPOSABLE' ) !== 'yes' ) exit(1);
 $_SERVER['HTTP_HOST'] = 'example.invalid';
 require getenv( 'WP_ROOT' ) . '/wp-load.php';
-if ( wp_get_environment_type() !== 'local' || is_multisite() || AMIR_DB_VERSION !== '1.49.0' ) exit(2);
+if ( wp_get_environment_type() !== 'local' || is_multisite() || AMIR_DB_VERSION !== '1.50.0' ) exit(2);
 
 function check_schema( bool $ok, string $message ): void {
     if ( ! $ok ) throw new RuntimeException( $message );
@@ -41,7 +41,7 @@ $wpdb->prefix = $prefix;
 try {
     Installer::activate_for_blog( get_current_blog_id() );
     $expected = $columns();
-    check_schema( count( $expected ) === 17 && $version === '1.49.0', 'Fresh activation' );
+    check_schema( count( $expected ) === 17 && $version === '1.50.0', 'Fresh activation' );
     check_schema( in_array( 'equipment_selection', $expected[$bookings], true )
         && in_array( 'hold_until_utc', $expected[$bookings], true )
         && in_array( 'option_stock', $expected[$prices], true ), 'Fresh columns' );
@@ -59,9 +59,10 @@ try {
         'production' => [ '1.47.0', false, true,  false ],
         'operations' => [ '1.47.0', true,  false, true ],
         'equipment' => [ '1.48.0', true, true, true ],
-        'incomplete' => [ '1.49.0', false, false, false ],
+        'holds' => [ '1.49.0', true, true, true ],
+        'incomplete' => [ '1.50.0', false, false, false ],
     ] as $case => [ $version, $viator, $stock, $equipment ] ) {
-        $sql( "ALTER TABLE {$bookings} DROP COLUMN hold_until_utc" );
+        if ($case !== 'holds') $sql( "ALTER TABLE {$bookings} DROP COLUMN hold_until_utc" );
         $source = "'direct','tripadvisor','getyourguide','partner','manual','wishlist','date_request','custom'";
         if ( $viator ) $source .= ",'viator'";
         $sql( "ALTER TABLE {$bookings} MODIFY booking_source ENUM({$source}) NOT NULL DEFAULT 'direct'" );
@@ -74,7 +75,7 @@ try {
             $sql( "ALTER TABLE {$tours} MODIFY price_model ENUM('percapita','group','fixed_options') NOT NULL DEFAULT 'percapita'" );
         }
         Installer::maybe_update();
-        check_schema( $version === '1.49.0' && $columns() === $expected, $case . ' migration' );
+        check_schema( $version === '1.50.0' && $columns() === $expected, $case . ' migration' );
         $ddl = [];
         $capture = static function ( $query ) use ( &$ddl ) {
             if ( preg_match( '/^ALTER TABLE/i', trim( $query ) ) ) $ddl[] = $query;
@@ -85,7 +86,7 @@ try {
         remove_filter( 'query', $capture );
         check_schema( ! $ddl, $case . ' repeated ALTER' );
         $type = $wpdb->get_row( "SHOW COLUMNS FROM {$bookings} WHERE Field='booking_source'" )->Type;
-        check_schema( str_contains( $type, "'custom','viator'" ), 'Preserve/append sources' );
+        check_schema( str_contains( $type, "'custom','viator','octo'" ), 'Preserve/append sources' );
         check_schema( $wpdb->get_col( "SELECT booking_source FROM {$bookings} ORDER BY id" ) === [ 'date_request','wishlist','tripadvisor' ], 'Sources' );
         check_schema( $wpdb->get_col( "SELECT status FROM {$bookings} ORDER BY id" ) === [ 'payment_expired','date_requested','confirmed' ], 'Status' );
         check_schema( $wpdb->get_var( "SELECT option_stock FROM {$prices}" ) === ( $stock ? '7' : null ), 'Stock' );
@@ -97,6 +98,18 @@ try {
         echo "OK {$case} and reactivation\n";
     }
 
+    $version = '1.49.0';
+    $sql( "ALTER TABLE {$bookings} MODIFY booking_source ENUM('direct','date_request','wishlist','tripadvisor','custom') NOT NULL DEFAULT 'direct'" );
+    $block_source = static fn($query) => str_contains($query,"ALTER TABLE {$bookings} MODIFY COLUMN booking_source") ? 'SELECT 1' : $query;
+    add_filter('query',$block_source);
+    Installer::maybe_update();
+    remove_filter('query',$block_source);
+    check_schema($version==='1.49.0','Version advanced despite failed source migration');
+    Installer::maybe_update();
+    $type=$wpdb->get_row("SHOW COLUMNS FROM {$bookings} WHERE Field='booking_source'")->Type;
+    check_schema($version==='1.50.0' && str_contains($type,"'octo'"),'Retry OCTO source migration');
+    echo "OK source failure and retry\n";
+
     $version = '1.47.0';
     $sql( "ALTER TABLE {$bookings} DROP COLUMN equipment_selection" );
     $block = static fn( $query ) => str_contains( $query, "ALTER TABLE {$bookings} ADD COLUMN equipment_selection" ) ? 'SELECT 1' : $query;
@@ -105,7 +118,7 @@ try {
     remove_filter( 'query', $block );
     check_schema( $version === '1.47.0', 'Wrong version after failed ALTER' );
     Installer::maybe_update();
-    check_schema( $version === '1.49.0' && $columns() === $expected, 'Retry failed' );
+    check_schema( $version === '1.50.0' && $columns() === $expected, 'Retry failed' );
     echo "OK failed ALTER and retry\n";
 } finally {
     $wpdb->prefix = $original;

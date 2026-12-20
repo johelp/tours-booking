@@ -9,6 +9,7 @@ define('TFC_GYG_HOLDS', true);
 define('TFC_GYG_BOOKINGS', true);
 if (getenv('TF_TEST_OCTO')==='yes') {
     define('TFC_OCTO_TEST',true);
+    define('TFC_OCTO_BOOKINGS',getenv('TF_OCTO_WRITE')==='yes');
     define('TFC_OCTO_TOKEN',bin2hex(random_bytes(24)));
     define('TFC_OCTO_SUPPLIER','laboratorio');
     define('TFC_OCTO_PRODUCTS',['KAYAK-DOBLE']);
@@ -46,6 +47,15 @@ function channel_call($op,$body){
 if (isset($argv[1])) {
     echo "ready\n";
     $body=json_decode(fgets(STDIN),true);
+    if ($argv[1]==='octo') {
+        $request=new WP_REST_Request('POST','/tourflow-octo/v1/bookings');
+        $request->set_header('Authorization','Bearer '.TFC_OCTO_TOKEN);
+        $request->set_header('Content-Type','application/json');
+        $request->set_body(wp_json_encode($body));
+        $response=rest_do_request($request);
+        echo wp_json_encode(['bookings',$response->get_status(),$response->get_data()]);
+        exit;
+    }
     if ($argv[1]==='gyg-book') {
         $request=new WP_REST_Request('POST','/tourflow-gyg/1/book/');
         $request->set_header('Authorization','Basic '.base64_encode(TFC_GYG_USER.':'.TFC_GYG_PASSWORD));
@@ -71,6 +81,9 @@ register_shutdown_function(static function()use(&$ids,$wpdb,$p){
     delete_option(MAPS);
     delete_option(Equipment::KEY);
     foreach ($ids as $id) {
+        if (defined('TFC_OCTO_BOOKINGS') && TFC_OCTO_BOOKINGS) {
+            $wpdb->query($wpdb->prepare("DELETE s FROM {$wpdb->prefix}tfc_octo_bookings s JOIN {$p}bookings b ON b.booking_ref=s.ref WHERE b.tour_id=%d",$id));
+        }
         $wpdb->query($wpdb->prepare("DELETE s FROM {$wpdb->prefix}tfc_gyg_sales s JOIN {$p}bookings b ON b.booking_ref=s.ref WHERE b.tour_id=%d",$id));
         foreach (['bookings','prices','tour_schedules'] as $table) $wpdb->delete($p.$table,['tour_id'=>$id]);
         $wpdb->delete($p.'tours',['id'=>$id]);
