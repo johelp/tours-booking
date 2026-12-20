@@ -1,5 +1,7 @@
 # TourFlow — Plugin WordPress
 
+**[TourFlow 5.13.32 · Operaciones en wp-admin y /gestor](RELEVO-ADMIN-51332.md)** · Laboratorio DB 1.50.0 con Connect 0.20.0.
+
 **[Connect 0.20.0 · Perfil Viator por instalación y guía de sandbox](RELEVO-VIATOR-0200.md)** · TourFlow 5.13.31 DB 1.50.0. Pruebas internas, sin conexión externa con Viator.
 
 **[Connect 0.19.0 · Vínculos Viator por salida](RELEVO-VIATOR-0190.md)** · [Catálogo CSV](RELEVO-VIATOR-0180.md). Laboratorio local. API de Viator pendiente.

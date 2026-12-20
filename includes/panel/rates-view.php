@@ -5,8 +5,8 @@ require __DIR__.'/operations-styles.php';
 ?>
 <section class="tfe">
 <h1>Tarifas</h1>
-<form method="get" action="<?php echo esc_url(home_url('/')); ?>">
-<input type="hidden" name="<?php echo esc_attr(ManagerPanel::QUERY_VAR); ?>" value="tf-rates">
+<form method="get" action="<?php echo esc_url(AdminOperations::active()?admin_url('admin.php'):home_url('/')); ?>">
+<input type="hidden" name="<?php echo esc_attr(AdminOperations::active()?'page':ManagerPanel::QUERY_VAR); ?>" value="tf-rates">
 <label>Actividad<select name="activity" required><option value="">Elige una actividad</option>
 <?php foreach ($tours as $t): ?><option value="<?php echo (int)$t->id; ?>" <?php selected($id,$t->id); ?>><?php echo esc_html($t->name_es.' · #'.$t->id); ?></option><?php endforeach; ?>
 </select></label><button>Ver tarifas</button></form>

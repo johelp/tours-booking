@@ -24,7 +24,7 @@ $page=min($page,$count);
 <?php else: ?>
 <div class="tf-tags">
 <?php foreach (array_slice($item['serials'],24*($page-1),24,true) as $hash=>$code):
-    $link=ManagerPanel::url('tf-equipment',['unit'=>$hash]);
+    $link=ManagerPanel::manager_url('tf-equipment',['unit'=>$hash]);
     // Four-module quiet zone. Only integer coordinates enter the SVG.
     $matrix=(new MatrixFactory())->create(new QrCode($link));
     $size=$matrix->getBlockCount();

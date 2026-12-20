@@ -1,0 +1,15 @@
+.tf-admin-ops{max-width:1100px;margin:20px auto;padding-right:16px;box-sizing:border-box;overflow-wrap:anywhere}
+.tf-admin-ops :is(.tfe,.tfc,.tfp-main){font-size:15px;line-height:1.5}
+.tf-admin-ops h1{margin-bottom:14px}
+.tf-admin-ops :is(.tfp-card,.tfp-quick-item,.tfp-stat){padding:16px;background:white;border:1px solid #d5e5e2;border-radius:14px;margin:8px 0}
+.tf-admin-ops .tfp-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px}
+.tf-admin-ops .tfp-stat{display:grid;gap:8px;color:#075b4c}
+.tf-admin-ops .tfp-stat strong{font-size:24px}
+.tf-admin-ops :is(.tfp-quick-range,.tfp-quick-item-top,.tfp-quick-item-bottom,.tfp-quick-filters){display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.tf-admin-ops .tfp-quick-item-activity{font-size:18px;font-weight:600}
+.tf-admin-ops .tfp-quick-item-notes{padding:10px;background:#fff0d9}
+.tf-admin-ops :is(.tfp-main,.tfe,.tfc) :is(input,select,textarea){max-width:100%;box-sizing:border-box}
+.tf-admin-ops .tfp-main :is(input,.button){min-height:44px;font-size:16px}
+.tf-admin-ops .tfc :is(.box,#tfc-form),.tf-admin-ops #probe{scroll-margin-top:80px}
+@media(max-width:782px){.tf-admin-ops{margin:12px 0;padding-right:10px}.tf-admin-ops .tfp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{body:has(.tf-tags) :is(#adminmenumain,#wpadminbar,#wpfooter,.notice){display:none!important}body:has(.tf-tags) #wpcontent{margin:0;padding:0}}

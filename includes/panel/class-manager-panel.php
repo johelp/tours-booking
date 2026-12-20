@@ -65,6 +65,7 @@ class ManagerPanel {
 	const REWRITE_VERSION        = '1';
 
 	public static function register(): void {
+		add_action( 'admin_menu', [ AdminOperations::class, 'register' ], 40 );
 		add_action( 'init', [ self::class, 'add_rewrite_rules' ] );
 		add_filter( 'query_vars', [ self::class, 'add_query_vars' ] );
 		add_action( 'template_redirect', [ self::class, 'maybe_render' ] );
@@ -125,6 +126,14 @@ class ManagerPanel {
 	 * el sitio tenga permalinks "simples" (sin mod_rewrite) activados.
 	 */
 	public static function url( string $page, array $extra = [] ): string {
+		if ( AdminOperations::active() && ( str_starts_with( $page, 'tf-' ) || in_array( $page, [ 'rapido', 'modulos', 'calendario' ], true ) ) ) {
+			return add_query_arg( [ 'page' => $page === 'calendario' ? 'amir-calendar' : $page ] + $extra, admin_url( 'admin.php' ) );
+		}
+		return self::manager_url( $page, $extra );
+	}
+
+	// Physical QR labels must also work for staff without wp-admin access.
+	public static function manager_url( string $page, array $extra = [] ): string {
 		return add_query_arg( array_merge( [ self::QUERY_VAR => $page ], $extra ), home_url( '/' ) );
 	}
 
@@ -537,7 +546,7 @@ if ( $with_media ) {
 			&& current_user_can( \AmirBooking\Core\QuickPanelRole::CAP_VIEW );
 	}
 
-	private static function extensions(): array {
+	public static function extensions(): array {
 		if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
 			return [];
 		}

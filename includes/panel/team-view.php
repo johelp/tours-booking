@@ -14,8 +14,8 @@ $selected=(int)($_GET['slot'] ?? 0);
 <p>Asigna responsables por salida. Por defecto la cobertura es informativa. Activa un ratio para limitar las plazas a la venta.</p>
 <?php if ($message): ?><p role="status"><?php echo esc_html($message); ?></p><?php endif; ?>
 <nav><a href="<?php echo esc_url(ManagerPanel::url('calendario',['plan_date'=>$day,'month'=>substr($day,0,7)])); ?>">← Calendario</a>
-<form method="get" class="row" action="<?php echo esc_url(home_url('/')); ?>">
-<input type="hidden" name="<?php echo esc_attr(ManagerPanel::QUERY_VAR); ?>" value="tf-team">
+<form method="get" class="row" action="<?php echo esc_url(AdminOperations::active()?admin_url('admin.php'):home_url('/')); ?>">
+<input type="hidden" name="<?php echo esc_attr(AdminOperations::active()?'page':ManagerPanel::QUERY_VAR); ?>" value="tf-team">
 <label>Fecha<input type="date" name="day" required value="<?php echo esc_attr($day); ?>"></label><button>Ver día</button></form></nav>
 <details><summary>Plazas por monitor</summary>
 <p>Usa 0 para solo avisar. Con un ratio positivo, una salida sin monitor válido deja de admitir ventas. No se cancelan reservas existentes.</p>

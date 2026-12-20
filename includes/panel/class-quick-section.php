@@ -114,7 +114,7 @@ class QuickSection {
 		global $wpdb;
 		$out = [];
 		for ( $i = 0; $i < 3; $i++ ) {
-			$date     = date( 'Y-m-d', strtotime( "+{$i} days" ) );
+			$date     = current_datetime()->modify( "+{$i} days" )->format( "Y-m-d" );
 			$arrivals = $wpdb->get_row( $wpdb->prepare(
 				"SELECT COUNT(*) AS cnt, COALESCE(SUM(adults + children + babies), 0) AS guests
 				 FROM {$wpdb->prefix}amir_bookings
@@ -189,7 +189,7 @@ class QuickSection {
 	// ==================== CONSULTA ====================
 
 	/**
-	 * Columnas necesarias para esta vista. `total_mxn`/`charge_mxn` —
+	 * Columnas necesarias para esta vista. `total_mxn` —
 	 * deliberadamente NO se agregan al SELECT salvo que `$can_payments` sea
 	 * true (nunca deben poder mostrarse por accidente para `amir_quick_staff`,
 	 * ni siquiera detrás de un `if()` en el render que alguien podría romper
@@ -205,7 +205,7 @@ class QuickSection {
 	 */
 	private static function query_bookings( string $from, string $until, string $mode, bool $can_payments ): array {
 		global $wpdb;
-		$money_cols = $can_payments ? ', b.total_mxn, b.charge_mxn' : '';
+		$money_cols = $can_payments ? ', b.total_mxn' : '';
 		$statuses   = $mode === 'past'
 			? [ 'confirmed', 'pending', 'awaiting_payment', 'completed' ]
 			: [ 'confirmed', 'pending', 'awaiting_payment' ];
@@ -213,7 +213,7 @@ class QuickSection {
 		$order        = $mode === 'past' ? 'DESC' : 'ASC';
 
 		return $wpdb->get_results( $wpdb->prepare(
-			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, b.time_start,
+			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
 			        b.adults, b.children, b.babies, b.participant_names,
 			        b.status, b.deposit_pct, b.balance_paid_at{$money_cols},
@@ -221,10 +221,11 @@ class QuickSection {
 			        r.name_es as room_name_es, r.name_en as room_name_en
 			 FROM {$wpdb->prefix}amir_bookings b
 			 LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+			 LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id AND s.tour_id = b.tour_id
 			 LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
 			 WHERE b.tour_date BETWEEN %s AND %s
 			   AND b.status IN ({$placeholders})
-			 ORDER BY b.tour_date {$order}, b.time_start {$order}",
+			 ORDER BY b.tour_date {$order}, s.time_start {$order}",
 			array_merge( [ $from, $until ], $statuses )
 		) ) ?? [];
 	}
@@ -284,8 +285,8 @@ class QuickSection {
 					<?php endforeach; ?>
 				</div>
 
-				<form method="get" class="tfp-quick-range" action="<?php echo esc_url( home_url( '/' ) ); ?>">
-					<input type="hidden" name="<?php echo esc_attr( \TourFlow\Panel\ManagerPanel::QUERY_VAR ); ?>" value="rapido" />
+				<form method="get" class="tfp-quick-range" action="<?php echo esc_url( AdminOperations::active() ? admin_url('admin.php') : home_url( '/' ) ); ?>">
+					<input type="hidden" name="<?php echo esc_attr( AdminOperations::active() ? 'page' : ManagerPanel::QUERY_VAR ); ?>" value="rapido" />
 					<label><?php echo esc_html( self::tt( $lang, 'Desde', 'From' ) ); ?>
 						<input type="date" name="from" value="<?php echo esc_attr( $is_custom ? $from : '' ); ?>" />
 					</label>
@@ -397,7 +398,9 @@ class QuickSection {
 			<div class="tfp-quick-item-bottom">
 				<?php if ( ! $has_deposit ) : ?>
 					<span style="color:#5a7068;font-size:12.5px;">— <?php echo esc_html( self::tt( $lang, 'sin depósito', 'no deposit' ) ); ?></span>
-				<?php elseif ( $pending_balance ) : ?>
+				<?php elseif ( in_array( $b->status, [ 'pending', 'awaiting_payment' ], true ) ) : ?>
+					<span><?php echo esc_html( self::tt( $lang, 'Pendiente de confirmación', 'Awaiting confirmation' ) ); ?></span>
+				<?php elseif ( $pending_balance || empty( $b->balance_paid_at ) ) : ?>
 					<span style="background:#fff8e7;color:#BA7517;padding:3px 10px;border-radius:10px;font-size:12.5px;font-weight:700;white-space:nowrap;">⏳ <?php echo esc_html( self::tt( $lang, 'Saldo pendiente', 'Balance pending' ) ); ?></span>
 				<?php else : ?>
 					<span style="background:#e1f5ee;color:var(--ab-teal-dark, #0F6E56);padding:3px 10px;border-radius:10px;font-size:12.5px;font-weight:700;white-space:nowrap;">✓ <?php echo esc_html( self::tt( $lang, 'Al día', 'Paid up' ) ); ?></span>
@@ -435,12 +438,16 @@ class QuickSection {
 	/**
 	 * Resumen de pagado/falta — NUNCA el detalle completo (sin IDs de
 	 * transacción ni reembolsos, eso queda en Reservas/Log de pagos). Solo se
-	 * llama cuando $can_payments es true, así que total_mxn/charge_mxn
+	 * llama cuando $can_payments es true, así que total_mxn
 	 * siempre están presentes acá (ver query_bookings()).
 	 */
 	private static function money_line( object $b, string $lang ): string {
 		$total   = (float) ( $b->total_mxn ?? 0 );
-		$charge  = (float) ( $b->charge_mxn ?? 0 );
+		$percent = (int) $b->deposit_pct;
+		if ( $percent <= 0 || ! in_array( $b->status, [ 'confirmed', 'completed' ], true ) ) {
+			return 'Total · ' . esc_html( \AmirBooking\Core\Currency::format( $total ) );
+		}
+		$charge  = round( $total * $percent / 100, 2 );
 		$paid    = empty( $b->balance_paid_at ) ? $charge : $total;
 		$pending = empty( $b->balance_paid_at ) ? max( 0.0, $total - $charge ) : 0.0;
 

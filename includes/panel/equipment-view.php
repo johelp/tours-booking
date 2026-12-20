@@ -26,9 +26,9 @@ $fields = static function ($id, $op) use ($token) {
 <a aria-label="Día siguiente" href="<?php echo $url(gmdate('Y-m-d',$start+86400)); ?>">→</a>
 <a href="<?php echo $url(current_time('Y-m-d')); ?>">Hoy</a>
 </nav>
-<form method="get" class="row" action="<?php echo esc_url(home_url('/')); ?>">
+<form method="get" class="row" action="<?php echo esc_url(AdminOperations::active()?admin_url('admin.php'):home_url('/')); ?>">
 <input type="hidden" name="activity" value="<?php echo $activity; ?>">
-<input type="hidden" name="<?php echo esc_attr(ManagerPanel::QUERY_VAR); ?>" value="tf-equipment">
+<input type="hidden" name="<?php echo esc_attr(AdminOperations::active()?'page':ManagerPanel::QUERY_VAR); ?>" value="tf-equipment">
 <label style="flex:1"><input aria-label="Fecha" type="date" name="day" required value="<?php echo esc_attr($day); ?>"></label><button>Ver día</button></form>
 <?php foreach ([''=>['name'=>'','stock'=>1,'seats'=>1,'buffer'=>0,'photo'=>'','provider'=>'','from'=>'','until'=>'','tours'=>[]]]+$items as $id=>$item):
 if ($scan && !isset($item['serials'][$scan])) continue;
