@@ -15,7 +15,7 @@ function cart_request($op,$data,$expected=null,$auth=true) {
     return $body['data']??null;
 }
 register_shutdown_function(static function(){
-    foreach (['hold','release'] as $name) delete_transient('amir_rl_'.md5('tfc_gyg_'.$name));
+    foreach (['hold','release','book','cancel'] as $name) delete_transient('amir_rl_'.md5('tfc_gyg_'.$name));
 });
 $cart=['productId'=>'KAYAK-DOBLE','gygBookingReference'=>'GYG189H3K1',
     'dateTime'=>(new DateTimeImmutable("$day 09:00",wp_timezone()))->format(DATE_ATOM),
@@ -60,4 +60,5 @@ $match=['booking_ref'=>$next['reservationReference']];
 $wpdb->update($p.'bookings',['status'=>'confirmed'],$match);
 cart_request('cancel-reservation',['gygBookingReference'=>'confirmed','reservationReference'=>$next['reservationReference']],'INVALID_RESERVATION');
 stock_check($read(0)['remaining']===2,'cart cannot cancel a confirmed purchase');
+$wpdb->delete(TourFlowConnect\GYG\sales_table(),['ref'=>$match['booking_ref']]);
 $wpdb->delete($p.'bookings',$match);

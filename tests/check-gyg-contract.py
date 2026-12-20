@@ -22,7 +22,7 @@ normalize_nullable(spec["components"]["schemas"])
 # Enforce the documented success envelope for this local validator only.
 spec["components"]["schemas"]["EmptySuccessResponse"]["required"] = ["data"]
 cases = {'get-availabilities': 'Availability', 'reserve': 'Reservation',
-         'cancel-reservation': 'ReservationCancellation'}
+         'cancel-reservation': 'ReservationCancellation','book':'Booking','cancel-booking':'BookingCancellation'}
 selected = list(cases)[1:] if '--cart' in sys.argv else ['get-availabilities']
 rows = {op: [] for op in selected}
 for line in sys.stdin:
@@ -38,7 +38,7 @@ for op, bodies in rows.items():
     for name, example in response['examples'].items():
         if '$ref' in example:
             example = spec['components']['examples'][example['$ref'].split('/')[-1]]
-        if op == 'reserve' and name == 'Group Size Constraint':
+        if op in ('reserve','book') and name == 'Group Size Constraint':
             # Official example matches both participant and group schemas.
             # Report it separately. Keep strict oneOf for all actual responses.
             group = dict(schema, oneOf=[{'$ref': '#/components/schemas/ErrorGroupSizeConstraint'}])
@@ -50,7 +50,7 @@ for op, bodies in rows.items():
         validator.validate(body)
     error = spec['components']['schemas']['ErrorResponse' + cases[op]]
     expected = set(error['properties']['errorCode']['enum']) | {None}
-    if op == 'reserve':
+    if op in ('reserve','book'):
         expected.add('INVALID_PARTICIPANTS_CONFIGURATION')
     if {body.get('errorCode') for body in bodies} != expected:
         raise SystemExit(f'{op}: missing success or error cases')

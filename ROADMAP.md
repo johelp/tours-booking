@@ -1,6 +1,6 @@
 # Roadmap de TourFlow para turismo activo
 
-**[Connect 0.10.0 · Carrito de GetYourGuide](RELEVO-GYG-0100.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas. Historial de [disponibilidad](RELEVO-GYG-090.md) e [inventario](RELEVO-CONNECT-080.md).
+**[Connect 0.11.0 · Confirmación, tickets y cambios](RELEVO-GYG-0110.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md) · [Carrito](RELEVO-GYG-0100.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas.
 
 
 **[RC3 · Estado y pruebas del plugin](RELEVO-RC3.md)** · [Contrato de reservas para webs y aplicaciones](API-RESERVAS-RC3.md). La guía de RC2 se conserva como historial.

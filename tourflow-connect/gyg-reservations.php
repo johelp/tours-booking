@@ -45,7 +45,7 @@ function reservation(\WP_REST_Request $request, bool $cancel): \WP_REST_Response
         if (!is_string($reference) || !preg_match('/^[a-zA-Z0-9._:-]{1,80}$/D',$reference)) {
             return $fail('VALIDATION_FAILURE');
         }
-        if (!inventory_transactional()) return $fail('INTERNAL_SYSTEM_FAILURE');
+        if (!inventory_transactional() || (!$cancel && !prepare_sales())) return $fail('INTERNAL_SYSTEM_FAILURE');
         $params = ['channel'=>'getyourguide','reference'=>$reference];
         if ($cancel) {
             $id = $data['reservationReference'] ?? null;
@@ -56,7 +56,7 @@ function reservation(\WP_REST_Request $request, bool $cancel): \WP_REST_Response
             $when = local_time($data['dateTime'] ?? null);
             $items = $data['bookingItems'] ?? null;
             $activity = $data['gygActivityReference'] ?? '';
-            if (!is_string($activity)) return $fail('VALIDATION_FAILURE');
+            if (!is_string($activity) || strlen($activity)>255) return $fail('VALIDATION_FAILURE');
             if (!is_string($id) || $id === '' || !$when || !is_array($items) || !$items || !array_is_list($items)) {
                 return $fail('VALIDATION_FAILURE');
             }

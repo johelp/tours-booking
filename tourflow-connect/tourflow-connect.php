@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.10.0
+ * Version: 0.11.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -17,6 +17,7 @@ require_once __DIR__ . '/mappings.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/getyourguide.php';
 require_once __DIR__ . '/gyg-reservations.php';
+require_once __DIR__ . '/gyg-bookings.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
@@ -94,7 +95,10 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
     // Only the authenticated adapter supplies this argument, never the REST body.
     $gateway = $gyg ? 'tfc_gyg' : 'tfc_lab';
     $ref = ($gyg ? 'GYG-' : 'LAB-') . strtoupper( substr( hash( 'sha256', $channel . '/' . ( $p['reference'] ?? '' ) ), 0, 16 ) );
-    if ($gyg && $by_reference && $ref !== $gyg['reservation']) return failure('unknown_reference');
+    if ($gyg && $by_reference) {
+        $ref = $gyg['reservation'];
+        if (!preg_match('/^GYG-[A-F0-9]{16}$/D',$ref)) return failure('unknown_reference');
+    }
     $table = $wpdb->prefix . 'amir_bookings';
     if ( ! $by_reference ) {
         $day = $p['date'] ?? '';
@@ -139,6 +143,22 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
         if ( false === $wpdb->query( 'START TRANSACTION' ) ) return failure( 'storage_error', 503 );
         $items = $by_reference ? [] : locked_inventory();
         if ($items === null) return failure('retry', 503);
+        if ($gyg && !$by_reference) {
+            // GYG retains its reference during changes. Lock the latest attempt
+            // and allow a replacement only after confirmation or expiry.
+            $last = $wpdb->get_row($wpdb->prepare(
+                "SELECT booking_ref,status,gateway_charge_id FROM {$table}
+                 WHERE payment_gateway='tfc_gyg' AND BINARY gateway_reference=%s
+                 ORDER BY id DESC LIMIT 1 FOR UPDATE", $p['reference']
+            ));
+            if ($wpdb->last_error) return failure('retry',503);
+            if ($last && $last->status === 'confirmed' && $last->gateway_charge_id === $fingerprint) {
+                return failure('reference_conflict');
+            }
+            $ref = !$last || in_array($last->status,['confirmed','payment_expired'],true)
+                ? 'GYG-'.strtoupper(bin2hex(random_bytes(8))) : $last->booking_ref;
+            $context['ref'] = $ref;
+        }
         $old = $wpdb->get_row( $wpdb->prepare(
             "SELECT * FROM {$table} WHERE booking_ref=%s FOR UPDATE", $ref
         ) );
@@ -244,6 +264,10 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
                 'confirmed_at' => $status === 'confirmed' ? $created : null,
             ] );
             if ( ! $insert ) return failure( 'retry', 503 );
+            if ($gyg && !$wpdb->insert(GYG\sales_table(), [
+                'ref'=>$ref, 'product'=>$p['product'], 'starts'=>$gyg['start'],
+                'activity'=>$gyg['activity'],
+            ])) return failure('retry',503);
         }
         if ( false === $wpdb->query( 'COMMIT' ) ) return failure( 'retry', 503 );
         $committed = true;

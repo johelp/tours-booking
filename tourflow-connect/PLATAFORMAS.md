@@ -1,6 +1,6 @@
-# Conexiones de proveedor · Connect 0.10.0
+# Conexiones de proveedor · Connect 0.11.0
 
-## GetYourGuide · Piloto de disponibilidad
+## GetYourGuide · Piloto de reservas por persona
 
 Usar solo el [WordPress desechable del laboratorio](SANDBOX.md) con TourFlow 5.13.29 DB 1.49.0. Configurar Europe/Madrid y enlaces permanentes. En /gestor → Canales vincular cada horario a GetYourGuide con producto KAYAK-DOBLE, opciones distintas, un mismo tour por persona, aforo finito y el mismo lote de dobles. Activar después en wp-config.php además de TOURFLOW_CONNECT_LAB.
 
@@ -11,6 +11,8 @@ define('TFC_GYG_PRODUCTS', ['KAYAK-DOBLE']);
 define('TFC_GYG_TEST', true);
 // Opcional, habilita escrituras en el inventario de ensayo.
 define('TFC_GYG_HOLDS', true);
+// Requiere las dos opciones anteriores. Solo datos ficticios.
+define('TFC_GYG_BOOKINGS', true);
 ```
 
 Crear secretos exclusivos de ensayo en el servidor. Usar un usuario sin dos puntos y una contraseña aleatoria. No reutilizar WordPress, el acceso al portal ni las credenciales de salida que asignará GetYourGuide. Evitar guardar cabeceras en registros. Desactivar TFC_GYG_TEST para retirar la ruta.
@@ -35,8 +37,8 @@ curl --user "$TFC_GYG_USER" --get 'https://sandbox.tudominio.es/wp-json/tourflow
 ### Secuencia de integración
 
 1. GET /1/get-availabilities/ implementado localmente para horarios fijos y plazas individuales. Fechas locales inclusivas con desplazamiento, máximo 366 días. Sin Price over API. Un producto desconocido genera INVALID_PRODUCT y puede desactivar la opción. Un vínculo autorizado incompleto genera INTERNAL_SYSTEM_FAILURE. Comprobar tiempos bajo carga antes de homologar.
-2. POST /1/reserve/ y /1/cancel-reservation/ probados localmente. Retención de 60 minutos UTC con material compartido y liberación al cancelar o caducar. Los reintentos idénticos mantienen referencia y vencimiento. Para el piloto se exige al menos un adulto, una línea por categoría, ADULT, CHILD o INFANT según el tour. No se admiten modificaciones con la misma referencia ni grupos. El plazo del pago directo se conserva.
-3. POST /1/book/ y /1/cancel-booking/ pendientes. Confirmar la retención existente mediante confirm. El book interno crea otra venta. Guardar referencias, tickets y respuesta para reintentos idénticos. Distinguir modificaciones con la misma referencia GYG y cancelación de la venta anterior.
+2. POST /1/reserve/ y /1/cancel-reservation/ probados localmente. Retención de 60 minutos UTC con material compartido y liberación al cancelar o caducar. Los reintentos idénticos mantienen referencia y vencimiento. Para el piloto se exige al menos un adulto, una línea por categoría, ADULT, CHILD o INFANT según el tour. No se admiten grupos. Un carrito pendiente con cantidades distintas no reemplaza al original. El plazo del pago directo se conserva.
+3. POST /1/book/ confirma la misma fila, conserva el material y genera un código QR_CODE por plaza. Devuelve los mismos tickets al repetir. POST /1/cancel-booking/ valida producto, referencia de GetYourGuide y referencia de compra. Rechaza compras utilizadas, pasadas o ya canceladas. Para cambios se crea un nuevo carrito con la misma referencia de GetYourGuide y otra hora o cantidad, se confirma y luego se cancela la compra antigua. Es necesario disponer de cupo para ambas durante el cambio. Sin gestión de extras ni escaneo de tickets externos.
 4. POST /1/notify-availability-update saliente pendiente. Cola persistente, 202 aceptado, espera ante 429. Enviar cambios relevantes de cupo, cierres y reaperturas, sin reflejar a GYG sus propias reducciones.
 5. Completar modalidades, validar en el portal y registrar los casos de certificación. [Documentación de disponibilidad](https://integrator.getyourguide.com/documentation/supplier_endpoints#operation/get-get-availabilities).
 
@@ -50,3 +52,7 @@ curl --user "$TFC_GYG_USER" --get 'https://sandbox.tudominio.es/wp-json/tourflow
 2. Ensayar una venta oficial de prueba, reenvío, cancelación, expiración e indisponibilidad concurrente. Documentar ID de caso y resultado anonimizado por canal. Mantener el cobro externo separado de transferencias y pasarelas directas.
 3. Tras cada cambio de reserva o de material, recalcular todos los productos y franjas afectados, incluidos alquileres de otros tours y el tiempo de preparación. Publicar cupo absoluto según lo que acepte cada canal. Mantener el último estado aceptado y diferenciar una observación manual de una respuesta del proveedor.
 4. Sincronizar en producción solo tras autorización y pruebas del proveedor. Bókun es opcional. RocRoi y Civitatis quedan pendientes de comprobar acceso técnico.
+
+## Actualización desde 0.10.0
+
+Dejar vencer o cancelar los carritos de prueba anteriores antes de actualizar. Se crea la tabla local tfc_gyg_sales al iniciar el nuevo circuito. Los carritos antiguos carecen de su registro asociado. El piloto guarda el contacto principal, nombres facilitados y comentarios en la reserva. En la tabla auxiliar conserva horario, identificadores, tickets y bruto en unidades menores. Solo traslada el bruto al total del núcleo si ambas monedas son EUR. No registra ingresos en pasarelas ni envía correos de confirmación. Vaciar el sitio desechable tras las pruebas. No exponer tickets ni datos personales en registros.

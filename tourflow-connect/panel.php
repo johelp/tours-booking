@@ -12,7 +12,10 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
       <summary>GetYourGuide · Pruebas de esta instalación</summary>
       <p>Usa el mismo producto para todos los horarios de una opción. Elige un código de opción distinto por hora y conserva la misma actividad y el mismo lote.</p>
       <p>La consulta requiere HTTPS, credenciales de prueba y un producto autorizado. <?php echo GYG\holds_enabled() ? 'Carrito activo. Las retenciones descuentan plazas y material durante 60 minutos.' : 'Solo lectura. El carrito está desactivado.'; ?></p>
-      <code><?php echo esc_html(rest_url('tourflow-gyg/1/get-availabilities/')); ?></code>
+      <p><?php echo GYG\bookings_enabled() ? 'Confirmación y cancelación de compras activas. Usa solo viajeros ficticios.' : 'Confirmación de compras desactivada.'; ?></p>
+      <?php foreach (array_merge(['get-availabilities'], GYG\holds_enabled() ? ['reserve','cancel-reservation'] : [], GYG\bookings_enabled() ? ['book','cancel-booking'] : []) as $endpoint) : ?>
+        <p><code><?php echo esc_html(rest_url("tourflow-gyg/1/$endpoint/")); ?></code></p>
+      <?php endforeach; ?>
     </details>
   <?php endif; ?>
   <?php if ($error) : ?><p role="alert" class="box warn"><?php echo esc_html($error); ?></p>

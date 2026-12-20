@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli' || getenv('TF_TEST_DISPOSABLE') !== 'yes') exit(1);
 define('TOURFLOW_CONNECT_LAB', true);
 define('TFC_GYG_TEST', true);
 define('TFC_GYG_HOLDS', true);
+define('TFC_GYG_BOOKINGS', true);
 define('TFC_GYG_USER','fixture');
 define('TFC_GYG_PASSWORD', bin2hex(random_bytes(24)));
 define('TFC_GYG_PRODUCTS',['KAYAK-DOBLE','KAYAK-INDIVIDUAL']);
@@ -32,6 +33,14 @@ function channel_call($op,$body){
 if (isset($argv[1])) {
     echo "ready\n";
     $body=json_decode(fgets(STDIN),true);
+    if ($argv[1]==='gyg-book') {
+        $request=new WP_REST_Request('POST','/tourflow-gyg/1/book/');
+        $request->set_header('Authorization','Basic '.base64_encode(TFC_GYG_USER.':'.TFC_GYG_PASSWORD));
+        $request->set_header('Content-Type','application/json');
+        $request->set_body(wp_json_encode(['data'=>$body]));
+        echo wp_json_encode(rest_do_request($request)->get_data());
+        exit;
+    }
     if ($argv[1]==='direct') {
         $ok=(new BookingManager())->create_manual($body)->success;
         remove_all_actions('shutdown');
@@ -49,6 +58,7 @@ register_shutdown_function(static function()use(&$ids,$wpdb,$p){
     delete_option(MAPS);
     delete_option(Equipment::KEY);
     foreach ($ids as $id) {
+        $wpdb->query($wpdb->prepare("DELETE s FROM {$wpdb->prefix}tfc_gyg_sales s JOIN {$p}bookings b ON b.booking_ref=s.ref WHERE b.tour_id=%d",$id));
         foreach (['bookings','prices','tour_schedules'] as $table) $wpdb->delete($p.$table,['tour_id'=>$id]);
         $wpdb->delete($p.'tours',['id'=>$id]);
     }
@@ -112,6 +122,7 @@ stock_check(vacancies_for('KAYAK-DOBLE',$day)===[8,8,8],'GYG three fixed starts 
 $quote=(new AmirBooking\Core\PricingEngine())->quote($ids[1],$slots[1],$day,5);
 stock_check($quote->is_valid() && $quote->total_mxn==150,'five passengers charged per person at 30 EUR');
 require __DIR__.'/gyg-holds-fixture.php';
+require __DIR__.'/gyg-bookings-fixture.php';
 $ref='DEMO-'.wp_generate_uuid4();
 $hold=['adults'=>5,'reference'=>$ref]+$bodies[0];
 $ticket=['channel'=>'viator','reference'=>$ref];

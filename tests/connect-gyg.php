@@ -28,6 +28,7 @@ function gyg_get($q,$auth=true) {
     echo wp_json_encode($data)."\n";
     return $data;
 }
+verify_gyg(!isset(rest_get_server()->get_routes()['/tourflow-gyg/1/book/?']) && !isset(rest_get_server()->get_routes()['/tourflow-gyg/1/cancel-booking/?']), 'read only mode hides booking routes');
 $p=$wpdb->prefix.'amir_';
 $limit='amir_rl_'.md5('tfc_gyg_availability');
 if (get_transient($limit)!==false || get_option(TourFlowConnect\MAPS,[])!==[]) exit(2);

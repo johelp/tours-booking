@@ -1,6 +1,6 @@
-# TourFlow Connect 0.10.0 · Laboratorio
+# TourFlow Connect 0.11.0 · Laboratorio
 
-Plugin privado de pruebas para TourFlow 5.13.29. La consulta de cupo y el carrito de GetYourGuide tienen activación separada. Las retenciones escriben en el inventario de esta instalación. Ver [configuración y límites](PLATAFORMAS.md).
+Plugin privado de pruebas para TourFlow 5.13.29. La consulta de cupo, el carrito y la confirmación de GetYourGuide tienen activación separada. Las retenciones escriben en el inventario de esta instalación. Ver [configuración y límites](PLATAFORMAS.md).
 
 ## Entorno
 
