@@ -2,7 +2,8 @@
 defined('ABSPATH') || exit;
 register_shutdown_function(static fn()=>delete_transient('amir_rl_'.md5('tfc_octo_read')));
 function octo_call($path,$body=null,$status=200,$auth=true) {
-    $request=new WP_REST_Request($body===null?'GET':'POST','/tourflow-octo/v1/'.$path);
+    $patch=str_starts_with($path,'PATCH ');
+    $request=new WP_REST_Request($patch?'PATCH':($body===null?'GET':'POST'),'/tourflow-octo/v1/'.($patch?substr($path,6):$path));
     if ($auth) $request->set_header('Authorization','Bearer '.TFC_OCTO_TOKEN);
     if ($body!==null) {
         $request->set_header('Content-Type','application/json');

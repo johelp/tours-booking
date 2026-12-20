@@ -44,6 +44,8 @@ function booking(\WP_REST_Request $request,string $path): \WP_REST_Response {
         if (!ready()) return invalid('INTERNAL_ERROR',503);
         if ($create) return reserve($uuid,$data);
         $op=str_ends_with($path,'/confirm')?'confirm':(str_ends_with($path,'/cancel')?'cancel':'get');
+        if ($request->get_method()==='PATCH') $op='patch';
+        if (str_ends_with($path,'/extend')) $op='extend';
         return transition($uuid,$op,$data);
     } catch (\Throwable $e) {
         return invalid('INTERNAL_ERROR',503);
@@ -111,6 +113,8 @@ function transition(string $uuid,string $op,array $data): \WP_REST_Response {
     if (false===$wpdb->query('START TRANSACTION')) return invalid('INTERNAL_ERROR',503);
     $committed=false;
     try {
+        $items=$op==='patch' ? \TourFlowConnect\locked_inventory() : [];
+        if ($items===null) return invalid('INTERNAL_ERROR',503);
         $row=$wpdb->get_row($wpdb->prepare(
             "SELECT o.*, b.id AS booking_id,b.status,b.checked_in_at,b.hold_until_utc,b.customer_name,b.customer_email,
              b.customer_phone,b.special_requests,b.tour_id,b.tour_date,b.schedule_id,b.adults,b.children,b.babies,b.gateway_reference,b.updated_at
@@ -123,8 +127,15 @@ function transition(string $uuid,string $op,array $data): \WP_REST_Response {
         $now=time();
         $started=strtotime($snapshot['availability']['localDateTimeStart'])<=$now;
         $changes=$extra=[];
+        $oldDay=$row->tour_date;
+        $expectedStatus=$row->status;
         if ($row->status==='pending' && (int)$row->hold_until_utc<=$now) {
             $changes=['status'=>'payment_expired'];
+        } elseif ($op==='extend' || $op==='patch') {
+            if ($started || $row->checked_in_at || !in_array($row->status,['pending','confirmed'],true)) return invalid('UNPROCESSABLE_ENTITY');
+            $update=amend($row,$snapshot,$data,$op,$items,$now);
+            if ($update instanceof \WP_REST_Response) return $update;
+            [$changes,$extra,$expectedStatus]=$update;
         } elseif ($op==='confirm') {
             if ((int)$row->tour_id!==$snapshot['tour'] || (int)$row->schedule_id!==$snapshot['schedule']
                 || $row->tour_date!==$snapshot['day'] || (int)$row->adults!==count($snapshot['units'])
@@ -153,13 +164,14 @@ function transition(string $uuid,string $op,array $data): \WP_REST_Response {
             $changes=['status'=>'cancelled_client','hold_until_utc'=>null];
             $extra=['cancelled'=>$now,'reason'=>sanitize_textarea_field($reason)];
         }
-        if ($changes) {
-            if (1!==$wpdb->update($core,$changes,['id'=>$row->booking_id,'status'=>$row->status])
-                || ($extra && 1!==$wpdb->update($meta,$extra,['uuid'=>$uuid]))) return invalid('INTERNAL_ERROR',503);
+        if ($changes || $extra) {
+            if (($changes && false===$wpdb->update($core,$changes,['id'=>$row->booking_id,'status'=>$expectedStatus]))
+                || ($extra && false===$wpdb->update($meta,$extra,['uuid'=>$uuid]))) return invalid('INTERNAL_ERROR',503);
             foreach ($changes+$extra as $key=>$value) $row->$key=$value;
         }
         if (false===$wpdb->query('COMMIT')) return invalid('INTERNAL_ERROR',503);
         $committed=true;
+        if ($oldDay!==$row->tour_date) invalidate_month((int)$row->tour_id,$oldDay);
         if ($changes) invalidate_month((int)$row->tour_id,$row->tour_date);
         if ($op!=='get' && $row->status==='payment_expired') return invalid('UNPROCESSABLE_ENTITY');
         return present($row,$snapshot,$started);
@@ -195,11 +207,103 @@ function present(object $row,array $snapshot,bool $started): \WP_REST_Response {
         'phoneNumber'=>$row->customer_phone] : (object)[];
     return reply(['id'=>$row->ref,'uuid'=>$row->uuid,'testMode'=>true,'status'=>$status,
         'resellerReference'=>$row->reseller,'supplierReference'=>$row->ref,'utcCreatedAt'=>utc($row->created),
-        'utcUpdatedAt'=>utc($row->cancelled ?: $row->confirmed),'utcExpiresAt'=>utc($row->hold_until_utc),
+        'utcUpdatedAt'=>utc($row->cancelled ?: ($snapshot['updated'] ?? $row->confirmed)),'utcExpiresAt'=>utc($row->hold_until_utc),
         'utcRedeemedAt'=>null,'utcConfirmedAt'=>utc($row->confirmed),
         'productId'=>$product['id'],'product'=>$product,'optionId'=>'DEFAULT','option'=>$option,
         'cancellable'=>!$started && in_array($status,['ON_HOLD','CONFIRMED'],true),
         'cancellation'=>$status==='CANCELLED'?['refund'=>'NONE','reason'=>$row->reason,'utcCancelledAt'=>utc($row->cancelled)]:null,
         'freesale'=>false,'availabilityId'=>$snapshot['availability']['id'],'availability'=>$snapshot['availability'],
         'contact'=>$contact,'notes'=>$row->special_requests,'deliveryMethods'=>[],'unitItems'=>$items]);
+}
+
+// Called only inside transition(), with the booking locked. A rejected change
+// rolls back both the stock calculation and the original reservation.
+function amend(object $row,array &$snapshot,array $data,string $op,array $items,int $now) {
+    global $wpdb;
+    $allowed=$op==='extend' ? ['expirationMinutes'] :
+        ['productId','optionId','availabilityId','unitItems','expirationMinutes','notes','resellerReference','contact'];
+    if (array_diff(array_keys($data),$allowed)) return invalid('UNPROCESSABLE_ENTITY');
+    $product=$snapshot['product']['id'];
+    if (($data['productId']??$product)!==$product || ($data['optionId']??'DEFAULT')!=='DEFAULT') return invalid('UNPROCESSABLE_ENTITY');
+    $status=$row->status;
+    $changes=$extra=[];
+    $start=strtotime($snapshot['availability']['localDateTimeStart']);
+    if (isset($data['availabilityId']) || isset($data['unitItems'])) {
+        $id=$data['availabilityId']??$snapshot['availability']['id'];
+        $date=is_string($id)?day(substr($id,0,10)):null;
+        $slots=product_slots('octo',$product);
+        if (!$date || !is_array($slots)) return invalid('INVALID_AVAILABILITY_ID');
+        $ymd=$date->format('Y-m-d');
+        foreach ($slots as $time=>[$map,$slot]) {
+            $when=new \DateTimeImmutable("$ymd $time",wp_timezone());
+            if (departure_id($product,$map,$when)===$id && $when->format('H:i:s')===$time) break;
+        }
+        if (departure_id($product,$map,$when)!==$id || $when->format('H:i:s')!==$time ||
+            (int)$map['tour_id']!==$snapshot['tour'] || !$slot->time_end || $slot->time_end===$time) return invalid('INVALID_AVAILABILITY_ID');
+        $ids=$snapshot['units'];
+        if (isset($data['unitItems'])) {
+            $units=$data['unitItems'];
+            if (!is_array($units) || !$units || !array_is_list($units) || count($units)>255) return invalid();
+            $ids=[];
+            foreach ($units as $i=>$unit) {
+                if (($unit['unitId']??null)!==$snapshot['product']['options'][0]['units'][0]['id']
+                    || array_diff(array_keys($unit),['uuid','unitId'])) return invalid('INVALID_UNIT_ID');
+                $uid=$unit['uuid']??$snapshot['units'][$i]??wp_generate_uuid4();
+                if (!is_string($uid) || !wp_is_uuid($uid) || in_array(strtolower($uid),$ids,true)) return invalid();
+                $ids[]=strtolower($uid);
+            }
+        }
+        $party=['adults'=>count($ids),'children'=>0,'babies'=>0];
+        $start=$when->getTimestamp();
+        $guard=compact('map','time','start');
+        // Exclude the old assignment from all capacity queries in this transaction only.
+        if (1!==$wpdb->update($wpdb->prefix.'amir_bookings',['status'=>'rescheduled'],['id'=>$row->booking_id,'status'=>$status])) {
+            return invalid('INTERNAL_ERROR',503);
+        }
+        $context=[];
+        $plan=\TourFlowConnect\slot_plan($map,$items,$ymd,$party,$guard,$context);
+        if (is_wp_error($plan) || !$plan[4]) return invalid('UNPROCESSABLE_ENTITY');
+        $changes=$party+['status'=>$status,'schedule_id'=>$plan[1],'tour_date'=>$ymd,
+            'equipment_selection'=>$plan[6],'total_mxn'=>$plan[9]->total_mxn];
+        $status='rescheduled';
+        $end=new \DateTimeImmutable("$ymd $slot->time_end",wp_timezone());
+        if ($end<=$when) $end=$end->modify('+1 day');
+        $snapshot['units']=$ids;
+        $snapshot['schedule']=$plan[1];
+        $snapshot['day']=$ymd;
+        $snapshot['availability']=array_replace($snapshot['availability'],['id'=>$id,
+            'localDateTimeStart'=>$when->format(DATE_ATOM),'localDateTimeEnd'=>$end->format(DATE_ATOM)]);
+    }
+    if ($op==='extend' || array_key_exists('expirationMinutes',$data)) {
+        $minutes=$data['expirationMinutes']??15;
+        if ($op==='patch' && is_string($minutes) && ctype_digit($minutes)) $minutes=(int)$minutes;
+        if ($row->status!=='pending' || !is_int($minutes) || $minutes<1 || $minutes>60) return invalid('UNPROCESSABLE_ENTITY');
+        $changes['hold_until_utc']=min($start,max((int)$row->hold_until_utc,$now+60*$minutes));
+    } elseif ($row->status==='pending') {
+        $changes['hold_until_utc']=min($start,(int)$row->hold_until_utc);
+    }
+    if (array_key_exists('notes',$data)) {
+        if (!is_string($data['notes'])) return invalid();
+        $changes['special_requests']=sanitize_textarea_field($data['notes']);
+    }
+    if (isset($data['contact']) || isset($data['resellerReference'])) {
+        if ($row->status!=='confirmed') return invalid('UNPROCESSABLE_ENTITY');
+        $person=$data['contact']??[];
+        $reseller=$data['resellerReference']??$row->reseller;
+        if (!is_array($person) || array_diff(array_keys($person),['firstName','lastName','phoneNumber','emailAddress'])
+            || ($reseller!==null && (!is_string($reseller) || strlen($reseller)>255))) return invalid();
+        $name=$row->customer_name;
+        if (isset($person['firstName']) || isset($person['lastName'])) {
+            if (!is_string($person['firstName']??null) || !is_string($person['lastName']??null)) return invalid();
+            $name=sanitize_text_field($person['firstName'].' '.$person['lastName']);
+        }
+        $email=$person['emailAddress']??$row->customer_email;
+        $phone=$person['phoneNumber']??$row->customer_phone;
+        if (!$name || strlen($name)>255 || !is_string($email) || !is_email($email) || !is_string($phone) || strlen($phone)>50) return invalid();
+        $changes+=['customer_name'=>$name,'customer_email'=>$email,'customer_phone'=>sanitize_text_field($phone)];
+        $extra=['reseller'=>$reseller,'confirmation'=>hash('sha256',wp_json_encode([$name,$email,$phone,$reseller]))];
+    }
+    $snapshot['updated']=$now;
+    $extra['snapshot']=wp_json_encode($snapshot);
+    return [$changes,$extra,$status];
 }

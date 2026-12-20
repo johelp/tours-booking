@@ -19,7 +19,7 @@ add_action('rest_api_init',static function () {
         'availability/calendar'=>'POST','availability'=>'POST'];
     if (writes_enabled()) {
         $booking='bookings/(?P<uuid>[a-fA-F0-9-]{36})';
-        $paths += ['bookings'=>'POST',$booking=>'GET',"$booking/confirm"=>'POST',"$booking/cancel"=>'POST'];
+        $paths += ['bookings'=>'POST',$booking=>'GET,PATCH',"$booking/extend"=>'POST',"$booking/confirm"=>'POST',"$booking/cancel"=>'POST'];
     }
     foreach ($paths as $path=>$method) {
         register_rest_route('tourflow-octo/v1','/'.$path.'/?',[
@@ -130,7 +130,7 @@ function availability(string $product,array $slots,array $body,bool $calendar): 
             if ($start->format('Y-m-d H:i:s')!=="$ymd $time") continue;
             $end=new \DateTimeImmutable("$ymd $row->time_end",wp_timezone());
             if ($end<=$start) $end=$end->modify('+1 day');
-            $id=$ymd.'-'.substr(hash('sha256',$product.'/'.$map['schedule_id'].'/'.$start->format(DATE_ATOM)),0,24);
+            $id=departure_id($product,$map,$start);
             if ($wanted && !isset($wanted[$id])) continue;
             $open=$row->active && $row->status==='active' && empty($map['paused']) && $start->getTimestamp()>time();
             $min=max(1,(int)$row->min_passengers);
@@ -151,4 +151,8 @@ function availability(string $product,array $slots,array $body,bool $calendar): 
     }
     if (array_diff_key($wanted,$result)) return invalid('INVALID_AVAILABILITY_ID');
     return reply(array_values($result));
+}
+
+function departure_id(string $product,array $map,\DateTimeImmutable $start): string {
+    return $start->format('Y-m-d').'-'.substr(hash('sha256',$product.'/'.$map['schedule_id'].'/'.$start->format(DATE_ATOM)),0,24);
 }

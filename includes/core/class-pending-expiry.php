@@ -111,9 +111,9 @@ final class PendingExpiry {
 				"UPDATE {$wpdb->prefix}amir_bookings
 				 SET status = 'payment_expired',
 				     internal_notes = CONCAT( COALESCE( internal_notes, '' ), %s )
-				 WHERE id = %d AND status = 'pending'",
+				 WHERE id = %d AND status = 'pending' AND (hold_until_utc IS NULL OR hold_until_utc <= %d)",
 				"\n[" . current_time( 'mysql' ) . '] Pago no completado a tiempo — reserva vencida.',
-				(int) $row->id
+				(int) $row->id, time()
 			) );
 
 			if ( ! $claimed ) {

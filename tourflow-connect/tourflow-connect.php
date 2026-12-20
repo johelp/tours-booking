@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.14.0
+ * Version: 0.15.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -62,7 +62,7 @@ function expire_holds( string $table, string $condition ): bool {
     global $wpdb;
     $cutoff = gmdate( 'Y-m-d H:i:s', current_time('timestamp') - PendingExpiry::expire_mins() * 60 );
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT id, tour_id, tour_date, payment_gateway FROM {$table}
+        "SELECT id, tour_id, tour_date, payment_gateway, hold_until_utc FROM {$table}
          WHERE status='pending' AND (
             (payment_gateway='tfc_lab' AND created_at <= %s AND payment_failed_at IS NULL)
             OR (payment_gateway IN ('tfc_gyg','tfc_octo') AND hold_until_utc <= %d)
@@ -72,7 +72,7 @@ function expire_holds( string $table, string $condition ): bool {
     if ( $wpdb->last_error ) return false;
     foreach ( $rows as $row ) {
         $changed = $wpdb->update( $table, [ 'status' => 'payment_expired' ], [
-            'id' => $row->id, 'status' => 'pending', 'payment_gateway'=>$row->payment_gateway,
+            'id' => $row->id, 'status' => 'pending', 'payment_gateway'=>$row->payment_gateway, 'hold_until_utc'=>$row->hold_until_utc,
         ] );
         if ( false === $changed ) return false;
         if ( $changed ) invalidate_month( (int)$row->tour_id, $row->tour_date );
@@ -212,41 +212,9 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             if ( count($maps) !== 1 ) return failure( 'mapping_missing_or_ambiguous' );
             $map = $maps[0];
             $context['mapping']=mapping_key($map);
-            if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
-            $tour = (int) ($map['tour_id'] ?? 0);
-            $slot = (int) ($map['schedule_id'] ?? 0);
-            if ($guard && $map !== $guard['map']) return failure('mapping_changed');
-            $t = $wpdb->get_row( $wpdb->prepare(
-                "SELECT t.*, s.time_start AS slot_start FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
-                 WHERE t.id=%d AND s.id=%d AND t.status='active' AND s.active=1 FOR UPDATE", $tour, $slot
-            ) );
-            if ( $wpdb->last_error ) return failure( 'retry', 503 );
-            if ( ! $t || $t->request_only || $t->custom_quote || $t->provider_id ) return failure( 'unsupported_tour' );
-            if ($guard && ($t->slot_start !== $guard['time'] || $t->price_model !== 'percapita'
-                || (int)$t->max_capacity < 1 || ($t->fixed_date && $day !== $t->fixed_date)
-                || $guard['start'] <= time())) return failure('sold_out');
-            $size = array_sum($party);
-            if ($gyg && ($size < $t->min_passengers || $size > $t->max_capacity)) {
-                $context['limits'] = ['min'=>max(1,(int)$t->min_passengers), 'max'=>(int)$t->max_capacity];
-                return failure('participant_limits');
-            }
-            if ( ( ! $t->allow_children && $party['children'] ) || ( ! $t->allow_babies && $party['babies'] ) ||
-                $size < $t->min_passengers ) return failure( 'party_restricted' );
-            $inventory = inventory_capacity($map, $items, $tour, $slot, $day, $size);
-            if (is_wp_error($inventory)) return $inventory;
-            [$ceiling, $selection] = $inventory;
-            $used = $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(adults+children+babies),0) FROM {$table}
-                 WHERE tour_id=%d AND schedule_id=%d AND tour_date=%s AND status IN ('pending','confirmed','cancellation_requested') FOR UPDATE",
-                $tour, $slot, $day
-            ) );
-            if ( $used === null || $wpdb->last_error ) return failure( 'retry', 503 );
-            $avail = (new AvailabilityEngine())->check( $tour, $day, $slot );
-            $private = $t->price_model === 'group';
-            $fits = $size <= $ceiling && $avail->available && ( $private ? (int)$used === 0 :
-                ( (int)$t->max_capacity === 0 || (int)$used + $size <= (int)$t->max_capacity ) );
-            $price = (new PricingEngine())->quote( $tour, $slot, $day, ...array_values($party) );
-            if ( ! $price->is_valid() ) return failure( 'no_rate' );
+            $plan=slot_plan($map,$items,$day,$party,$guard,$context);
+            if (is_wp_error($plan)) return $plan;
+            [$tour,$slot,$t,$private,$fits,$ceiling,$selection,$used,$avail,$price]=$plan;
             if ( $op === 'availability' ) {
                 if ( $private && ($observed ?? 0) > 1 ) return failure('invalid_observation',400);
                 $remaining = $private ? (int)$fits : ( (int)$t->max_capacity > 0 ? max(0,(int)$t->max_capacity-(int)$used) : null );
@@ -296,4 +264,46 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
         if ( ! $committed ) $wpdb->query( 'ROLLBACK' );
         $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
     }
+}
+
+// Caller holds the inventory lock and the transaction owning this allocation.
+function slot_plan(array $map,array $items,string $day,array $party,?array $guard,array &$context) {
+    global $wpdb;
+    $table=$wpdb->prefix.'amir_bookings';
+    if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
+    $tour = (int) ($map['tour_id'] ?? 0);
+    $slot = (int) ($map['schedule_id'] ?? 0);
+    if ($guard && $map !== $guard['map']) return failure('mapping_changed');
+    $t = $wpdb->get_row( $wpdb->prepare(
+        "SELECT t.*, s.time_start AS slot_start FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
+         WHERE t.id=%d AND s.id=%d AND t.status='active' AND s.active=1 FOR UPDATE", $tour, $slot
+    ) );
+    if ( $wpdb->last_error ) return failure( 'retry', 503 );
+    if ( ! $t || $t->request_only || $t->custom_quote || $t->provider_id ) return failure( 'unsupported_tour' );
+    if ($guard && ($t->slot_start !== $guard['time'] || $t->price_model !== ($guard['model'] ?? 'percapita')
+        || (int)$t->max_capacity < 1 || ($t->fixed_date && $day !== $t->fixed_date)
+        || $guard['start'] <= time())) return failure('sold_out');
+    $size = array_sum($party);
+    if ($guard && ($size < $t->min_passengers || $size > $t->max_capacity)) {
+        $context['limits'] = ['min'=>max(1,(int)$t->min_passengers), 'max'=>(int)$t->max_capacity];
+        return failure('participant_limits');
+    }
+    if ( ( ! $t->allow_children && $party['children'] ) || ( ! $t->allow_babies && $party['babies'] ) ||
+        $size < $t->min_passengers ) return failure( 'party_restricted' );
+    $inventory = inventory_capacity($map, $items, $tour, $slot, $day, $size);
+    if (is_wp_error($inventory)) return $inventory;
+    [$ceiling, $selection] = $inventory;
+    $used = $wpdb->get_var( $wpdb->prepare(
+        "SELECT COALESCE(SUM(adults+children+babies),0) FROM {$table}
+         WHERE tour_id=%d AND schedule_id=%d AND tour_date=%s AND status IN ('pending','confirmed','cancellation_requested') FOR UPDATE",
+        $tour, $slot, $day
+    ) );
+    if ( $used === null || $wpdb->last_error ) return failure( 'retry', 503 );
+    $avail = (new AvailabilityEngine())->check( $tour, $day, $slot );
+    $private = $t->price_model === 'group';
+    $fits = $size <= $ceiling && $avail->available && ( $private ? (int)$used === 0 :
+        ( (int)$t->max_capacity === 0 || (int)$used + $size <= (int)$t->max_capacity ) );
+    $price = (new PricingEngine())->quote( $tour, $slot, $day, ...array_values($party) );
+    if ( ! $price->is_valid() ) return failure( 'no_rate' );
+    return [$tour,$slot,$t,$private,$fits,$ceiling,$selection,$used,$avail,$price];
 }
