@@ -17,6 +17,7 @@ function cart_request($op,$data,$expected=null,$auth=true) {
 register_shutdown_function(static function(){
     foreach (['hold','release','book','cancel'] as $name) delete_transient('amir_rl_'.md5('tfc_gyg_'.$name));
 });
+if (getenv('TF_TEST_MODES')) return;
 $cart=['productId'=>'KAYAK-DOBLE','gygBookingReference'=>'GYG189H3K1',
     'dateTime'=>(new DateTimeImmutable("$day 09:00",wp_timezone()))->format(DATE_ATOM),
     'bookingItems'=>[['category'=>'ADULT','count'=>5]]];

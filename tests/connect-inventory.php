@@ -7,16 +7,25 @@ define('TOURFLOW_CONNECT_LAB', true);
 define('TFC_GYG_TEST', true);
 define('TFC_GYG_HOLDS', true);
 define('TFC_GYG_BOOKINGS', true);
-if (getenv('TF_TEST_OCTO')==='yes') {
+$mode=getenv('TF_TEST_MODES');
+if ($mode) {
+    $group=in_array($mode,['group','both'],true);
+    $open=in_array($mode,['open','both'],true);
+    define('TFC_OCTO_OPEN',$open?['AMANECER']:[]);
+    define('TFC_GYG_OPEN',TFC_OCTO_OPEN);
+    define('TFC_OCTO_GROUPS',$group?['AMANECER'=>5]:[]);
+    define('TFC_GYG_GROUPS',$group?['AMANECER'=>[2,6]]:[]);
+}
+if (getenv('TF_TEST_OCTO')==='yes' || $mode) {
     define('TFC_OCTO_TEST',true);
-    define('TFC_OCTO_BOOKINGS',getenv('TF_OCTO_WRITE')==='yes');
+    define('TFC_OCTO_BOOKINGS',$mode || getenv('TF_OCTO_WRITE')==='yes');
     define('TFC_OCTO_TOKEN',bin2hex(random_bytes(24)));
     define('TFC_OCTO_SUPPLIER','laboratorio');
-    define('TFC_OCTO_PRODUCTS',['KAYAK-DOBLE']);
+    define('TFC_OCTO_PRODUCTS',$mode?['AMANECER']:['KAYAK-DOBLE']);
 }
 define('TFC_GYG_USER','fixture');
 define('TFC_GYG_PASSWORD', bin2hex(random_bytes(24)));
-define('TFC_GYG_PRODUCTS',['KAYAK-DOBLE','KAYAK-INDIVIDUAL']);
+define('TFC_GYG_PRODUCTS',$mode?['AMANECER','KAYAK-DOBLE']:['KAYAK-DOBLE','KAYAK-INDIVIDUAL']);
 if (getenv('TF_TEST_NOTIFY')==='yes') {
     define('TFC_GYG_NOTIFY',true);
     define('TFC_GYG_OUT_USER','outbound-test');
@@ -141,6 +150,10 @@ if (getenv("TF_RENDER_PANEL")) {
     $_COOKIE[TourFlow\Panel\ManagerAuth::COOKIE_NAME]=TourFlow\Panel\ManagerAuth::issue_token(1);
     $GLOBALS["wp_query"]->set(TourFlow\Panel\ManagerPanel::QUERY_VAR,"tf-connect");
     TourFlow\Panel\ManagerPanel::maybe_render();
+}
+if ($mode) {
+    require __DIR__.'/connect-modes.php';
+    exit;
 }
 $read=static fn($i,$n=1)=>channel_call('availability',['adults'=>$n]+$bodies[$i]);
 stock_check($read(0)['remaining']===8,'four doubles cap ten places at eight');

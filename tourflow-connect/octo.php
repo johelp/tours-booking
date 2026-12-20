@@ -77,13 +77,21 @@ function describe_product(string $id,array $slots): array {
     $unit=['id'=>'adult','internalName'=>'Adulto','type'=>'ADULT','requiredContactFields'=>[],
         'restrictions'=>['minAge'=>max(18,(int)$row->min_age),'maxAge'=>max(99,(int)$row->min_age),'idRequired'=>false,'minQuantity'=>$min,'maxQuantity'=>$max,
             'paxCount'=>1,'accompaniedBy'=>[]]];
+    if ($row->group_range) {
+        $min=$max=1;
+        $unit['id']='group';
+        $unit['internalName']='Grupo privado';
+        $unit['type']='OTHER';
+        $unit['restrictions']['minQuantity']=$unit['restrictions']['maxQuantity']=1;
+        $unit['restrictions']['paxCount']=$row->group_range[1];
+    }
     $option=['id'=>'DEFAULT','default'=>true,'internalName'=>$row->name_es,'reference'=>null,
-        'availabilityLocalStartTimes'=>array_map(static fn($time)=>substr($time,0,5),array_keys($slots)),
+        'availabilityLocalStartTimes'=>$row->period?['00:00']:array_map(static fn($time)=>substr($time,0,5),array_keys($slots)),
         'cancellationCutoff'=>'0 hours','cancellationCutoffAmount'=>0,'cancellationCutoffUnit'=>'hour',
         'requiredContactFields'=>writes_enabled()?['firstName','lastName','emailAddress']:[],'restrictions'=>['minUnits'=>$min,'maxUnits'=>$max],'units'=>[$unit]];
     return ['id'=>$id,'internalName'=>$row->name_es,'reference'=>null,'locale'=>'es-ES','timeZone'=>wp_timezone_string(),
         'allowFreesale'=>false,'instantConfirmation'=>writes_enabled(),'instantDelivery'=>false,'availabilityRequired'=>true,
-        'availabilityType'=>'START_TIME','deliveryFormats'=>[],'deliveryMethods'=>[],'redemptionMethod'=>'MANIFEST',
+        'availabilityType'=>$row->period?'OPENING_HOURS':'START_TIME','deliveryFormats'=>[],'deliveryMethods'=>[],'redemptionMethod'=>'MANIFEST',
         'options'=>[$option]];
 }
 
@@ -95,10 +103,12 @@ function day(mixed $value): ?\DateTimeImmutable {
 
 function availability(string $product,array $slots,array $body,bool $calendar): \WP_REST_Response {
     if (($body['optionId'] ?? null)!=='DEFAULT') return invalid('INVALID_OPTION_ID');
+    [, $first]=reset($slots);
+    $unitId=$first->group_range?'group':'adult';
     $quantity=null;
     if (array_key_exists('units',$body)) {
         $units=$body['units'];
-        if (!is_array($units) || count($units)!==1 || ($units[0]['id'] ?? '')!=='adult') return invalid('INVALID_UNIT_ID');
+        if (!is_array($units) || count($units)!==1 || ($units[0]['id'] ?? '')!==$unitId) return invalid('INVALID_UNIT_ID');
         $quantity=$units[0]['quantity'] ?? null;
         if (!is_int($quantity) || $quantity<1 || $quantity>255) return invalid();
     }
@@ -132,19 +142,22 @@ function availability(string $product,array $slots,array $body,bool $calendar): 
             if ($end<=$start) $end=$end->modify('+1 day');
             $id=departure_id($product,$map,$start);
             if ($wanted && !isset($wanted[$id])) continue;
-            $open=$row->active && $row->status==='active' && empty($map['paused']) && $start->getTimestamp()>time();
+            $open=$row->active && $row->status==='active' && empty($map['paused']) && ($row->period?$end:$start)->getTimestamp()>time();
             $min=max(1,(int)$row->min_passengers);
-            $free=$open ? slot_vacancies($map,$ymd,$min) : 0;
+            $free=$open ? slot_vacancies($map,$ymd,$row->group_range[1]??$min) : 0;
             if ($free===null) return invalid('MAPPING_UNAVAILABLE',503);
+            if ($row->group_range) $min=1;
+            $hours=$row->period?[['from'=>substr($time,0,5),'to'=>substr($row->time_end,0,5)]]:[];
             $ok=$free>=($quantity ?? $min) && ($quantity===null || $quantity>=$min);
             $status=!$open ? 'CLOSED' : ($free===0 ? 'SOLD_OUT' : ($ok ? 'AVAILABLE' : 'LIMITED'));
-            $base=['available'=>$ok,'status'=>$status,'vacancies'=>$free,'capacity'=>(int)$row->max_capacity,'openingHours'=>[]];
+            $base=['available'=>$ok,'status'=>$status,'vacancies'=>$free,'capacity'=>$row->group_range?1:(int)$row->max_capacity,'openingHours'=>$hours];
             if ($calendar) {
                 // Capacity is shared: show the largest bookable departure, never sum overlapping starts.
                 if ($free>$best['vacancies'] || ($best['status']==='CLOSED' && $open)) $best=['localDate'=>$ymd]+$base;
             } else {
-                $result[$id]=$base+['id'=>$id,'localDateTimeStart'=>$start->format(DATE_ATOM),'localDateTimeEnd'=>$end->format(DATE_ATOM),
-                    'allDay'=>false,'maxUnits'=>$free,'utcCutoffAt'=>gmdate('Y-m-d\TH:i:s\Z',$start->getTimestamp())];
+                $result[$id]=$base+['id'=>$id,'localDateTimeStart'=>($row->period?$date:$start)->format(DATE_ATOM),
+                    'localDateTimeEnd'=>($row->period?$date->modify('+1 day'):$end)->format(DATE_ATOM),
+                    'allDay'=>$row->period,'maxUnits'=>$free,'utcCutoffAt'=>gmdate('Y-m-d\TH:i:s\Z',($row->period?$end:$start)->getTimestamp())];
             }
         }
         if ($calendar) $result[]=$best;

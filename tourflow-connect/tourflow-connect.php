@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.15.0
+ * Version: 0.16.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -119,7 +119,7 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             $party[$key] = $n;
         }
         $identity = [ $p['product'], $p['option'], $day, $party ];
-        if ($gyg) $identity[] = [$gyg['start'], $gyg['map']['schedule_id'], $gyg['activity']];
+        if ($gyg) $identity[] = [$gyg['start'], $gyg['map']['schedule_id'], $gyg['activity'], $gyg['model'], $gyg['api_start']];
         if ($octo) $identity[] = $octo['digest'];
         $fingerprint = hash( 'sha256', wp_json_encode( $identity ) );
     }
@@ -253,6 +253,7 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             if ($gyg && !$wpdb->insert(GYG\sales_table(), [
                 'ref'=>$ref, 'product'=>$p['product'], 'starts'=>$gyg['start'],
                 'activity'=>$gyg['activity'],
+                'profile'=>$gyg['model'].'/'.($gyg['api_start']===$gyg['start'] ? 0 : $gyg['api_start']),
             ])) return failure('retry',503);
         }
         if ( false === $wpdb->query( 'COMMIT' ) ) return failure( 'retry', 503 );

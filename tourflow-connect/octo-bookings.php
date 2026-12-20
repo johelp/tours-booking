@@ -63,9 +63,14 @@ function reserve(string $uuid,array $data): \WP_REST_Response {
     if (($data['optionId'] ?? '')!=='DEFAULT') return invalid('INVALID_OPTION_ID');
     if (!is_string($id) || !is_string($notes) || !is_int($minutes) || $minutes<1 || $minutes>60
         || !is_array($units) || !array_is_list($units) || !$units || count($units)>255) return invalid();
+    $slots=product_slots('octo',$product);
+    if (!is_array($slots)) return invalid('MAPPING_UNAVAILABLE',503);
+    [, $first]=reset($slots);
+    $unitId=$first->group_range?'group':'adult';
+    if ($first->group_range && count($units)!==1) return invalid('UNPROCESSABLE_ENTITY');
     $ids=[];
     foreach ($units as $unit) {
-        if (($unit['unitId'] ?? null)!=='adult') return invalid('INVALID_UNIT_ID');
+        if (($unit['unitId'] ?? null)!==$unitId) return invalid('INVALID_UNIT_ID');
         $item=$unit['uuid'] ?? null;
         if ($item!==null && (!is_string($item) || !wp_is_uuid($item) || in_array(strtolower($item),$ids,true))) return invalid();
         $ids[]=$item===null?null:strtolower($item);
@@ -74,17 +79,15 @@ function reserve(string $uuid,array $data): \WP_REST_Response {
     $existing=$wpdb->get_var($wpdb->prepare('SELECT digest FROM '.table().' WHERE uuid=%s',$uuid));
     if ($wpdb->last_error) return invalid('INTERNAL_ERROR',503);
     if ($existing!==null) return $existing===$digest ? transition($uuid,'get',[]) : invalid('UNPROCESSABLE_ENTITY');
-    $slots=product_slots('octo',$product);
-    if (!is_array($slots)) return invalid('MAPPING_UNAVAILABLE',503);
     $answer=availability($product,$slots,['optionId'=>'DEFAULT','availabilityIds'=>[$id]],false);
     if ($answer->get_status()!==200) return $answer;
     // The transactional stock check below is authoritative, even on a concurrent retry.
     $slot=$answer->get_data()[0];
     $start=new \DateTimeImmutable($slot['localDateTimeStart']);
-    $time=$start->format('H:i:s');
+    $time=$first->period?$first->time_start:$start->format('H:i:s');
     [$map]=$slots[$time];
     $snapshot=[
-        'product'=>describe_product($product,$slots),
+        'product'=>describe_product($product,$slots),'cutoff'=>strtotime($slot['utcCutoffAt']),
         'availability'=>array_intersect_key($slot,array_flip(['id','localDateTimeStart','localDateTimeEnd','allDay','openingHours'])),
         'tour'=>(int)$map['tour_id'],'schedule'=>(int)$map['schedule_id'],'day'=>$start->format('Y-m-d'),
         'units'=>array_map(static fn($v)=>$v ?? wp_generate_uuid4(),$ids),
@@ -93,10 +96,10 @@ function reserve(string $uuid,array $data): \WP_REST_Response {
     $probe->set_url_params(['operation'=>'hold']);
     $probe->set_header('Content-Type','application/json');
     $probe->set_body(wp_json_encode(['channel'=>'octo','reference'=>$uuid,'product'=>$product,'option'=>$map['option'],
-        'date'=>$start->format('Y-m-d'),'adults'=>count($ids)]));
+        'date'=>$start->format('Y-m-d'),'adults'=>$first->group_range[1]??count($ids)]));
     $context=[];
     $guard=compact('map','time','minutes','snapshot','digest')+[
-        'start'=>$start->getTimestamp(),'notes'=>sanitize_textarea_field($notes),
+        'start'=>$snapshot['cutoff'],'model'=>$first->price_model,'notes'=>sanitize_textarea_field($notes),
     ];
     $result=execute_operation($probe,$context,null,$guard);
     if (is_wp_error($result)) {
@@ -125,7 +128,7 @@ function transition(string $uuid,string $op,array $data): \WP_REST_Response {
         $snapshot=json_decode($row->snapshot,true,512,JSON_THROW_ON_ERROR);
         if (!in_array($snapshot['product']['id'],TFC_OCTO_PRODUCTS,true)) return invalid('INVALID_BOOKING_UUID');
         $now=time();
-        $started=strtotime($snapshot['availability']['localDateTimeStart'])<=$now;
+        $started=($snapshot['cutoff']??strtotime($snapshot['availability']['localDateTimeStart']))<=$now;
         $changes=$extra=[];
         $oldDay=$row->tour_date;
         $expectedStatus=$row->status;
@@ -138,7 +141,7 @@ function transition(string $uuid,string $op,array $data): \WP_REST_Response {
             [$changes,$extra,$expectedStatus]=$update;
         } elseif ($op==='confirm') {
             if ((int)$row->tour_id!==$snapshot['tour'] || (int)$row->schedule_id!==$snapshot['schedule']
-                || $row->tour_date!==$snapshot['day'] || (int)$row->adults!==count($snapshot['units'])
+                || $row->tour_date!==$snapshot['day'] || (int)$row->adults!==count($snapshot['units'])*$snapshot['product']['options'][0]['units'][0]['restrictions']['paxCount']
                 || (int)$row->children || (int)$row->babies) return invalid('UNPROCESSABLE_ENTITY');
             $contact=$data['contact'] ?? [];
             $reseller=$data['resellerReference'] ?? null;
@@ -200,7 +203,7 @@ function present(object $row,array $snapshot,bool $started): \WP_REST_Response {
     $option=$product['options'][0];
     $items=[];
     foreach ($snapshot['units'] as $id) {
-        $items[]=['uuid'=>$id,'unitId'=>'adult','unit'=>$option['units'][0],'status'=>$status,
+        $items[]=['uuid'=>$id,'unitId'=>$option['units'][0]['id'],'unit'=>$option['units'][0],'status'=>$status,
             'utcRedeemedAt'=>null,'contact'=>(object)[],'supplierReference'=>null,'resellerReference'=>null];
     }
     $contact=$row->confirmed ? ['fullName'=>$row->customer_name,'emailAddress'=>$row->customer_email,
@@ -227,7 +230,7 @@ function amend(object $row,array &$snapshot,array $data,string $op,array $items,
     if (($data['productId']??$product)!==$product || ($data['optionId']??'DEFAULT')!=='DEFAULT') return invalid('UNPROCESSABLE_ENTITY');
     $status=$row->status;
     $changes=$extra=[];
-    $start=strtotime($snapshot['availability']['localDateTimeStart']);
+    $start=($snapshot['cutoff']??strtotime($snapshot['availability']['localDateTimeStart']));
     if (isset($data['availabilityId']) || isset($data['unitItems'])) {
         $id=$data['availabilityId']??$snapshot['availability']['id'];
         $date=is_string($id)?day(substr($id,0,10)):null;
@@ -253,9 +256,13 @@ function amend(object $row,array &$snapshot,array $data,string $op,array $items,
                 $ids[]=strtolower($uid);
             }
         }
-        $party=['adults'=>count($ids),'children'=>0,'babies'=>0];
-        $start=$when->getTimestamp();
-        $guard=compact('map','time','start');
+        if ($slot->group_range && count($ids)!==1) return invalid('UNPROCESSABLE_ENTITY');
+        if ((bool)$slot->period!==$snapshot['availability']['allDay']
+            || ($slot->group_range[1]??1)!==$snapshot['product']['options'][0]['units'][0]['restrictions']['paxCount']) return invalid('UNPROCESSABLE_ENTITY');
+        $party=['adults'=>$slot->group_range[1]??count($ids),'children'=>0,'babies'=>0];
+        $closing=new \DateTimeImmutable("$ymd $slot->time_end",wp_timezone());
+        $start=($slot->period?$closing:$when)->getTimestamp();
+        $guard=compact('map','time','start')+['model'=>$slot->price_model];
         // Exclude the old assignment from all capacity queries in this transaction only.
         if (1!==$wpdb->update($wpdb->prefix.'amir_bookings',['status'=>'rescheduled'],['id'=>$row->booking_id,'status'=>$status])) {
             return invalid('INTERNAL_ERROR',503);
@@ -268,6 +275,12 @@ function amend(object $row,array &$snapshot,array $data,string $op,array $items,
         $status='rescheduled';
         $end=new \DateTimeImmutable("$ymd $slot->time_end",wp_timezone());
         if ($end<=$when) $end=$end->modify('+1 day');
+        $snapshot['cutoff']=$start;
+        if ($slot->period) {
+            $when=$date;
+            $end=$date->modify('+1 day');
+            $snapshot['availability']['openingHours']=[['from'=>substr($time,0,5),'to'=>substr($slot->time_end,0,5)]];
+        }
         $snapshot['units']=$ids;
         $snapshot['schedule']=$plan[1];
         $snapshot['day']=$ymd;

@@ -15,6 +15,7 @@ function octo_call($path,$body=null,$status=200,$auth=true) {
     if ($status===200 || $status===400) echo wp_json_encode([$path,$status,$data])."\n";
     return $data;
 }
+if (getenv('TF_TEST_MODES')) return;
 foreach (['Rental','Buffer','After'] as $i=>$option) {
     stock_check(link_lot('octo',$option,$slots[$i+1],$double)===true,"OCTO link $option");
 }

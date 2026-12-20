@@ -60,25 +60,45 @@ function reservation(\WP_REST_Request $request, bool $cancel): \WP_REST_Response
             if (!is_string($id) || $id === '' || !$when || !is_array($items) || !$items || !array_is_list($items)) {
                 return $fail('VALIDATION_FAILURE');
             }
-            foreach ($items as $item) {
-                $count = $item['count'] ?? null;
-                if (!is_int($count) || $count < 1 || $count > 255 || !is_string($item['category'] ?? null)
-                    || array_key_exists('groupSize',$item)) return $fail('VALIDATION_FAILURE');
-                $key = match ($item['category']) {
-                    'ADULT'=>'adults', 'CHILD'=>'children', 'INFANT'=>'babies', default=>null,
-                };
-                if (!$key) return $fail('INVALID_TICKET_CATEGORY');
-                if (isset($params[$key])) return $fail('VALIDATION_FAILURE');
-                $params[$key] = $count;
-            }
-            if (!isset($params['adults'])) return $fail('VALIDATION_FAILURE');
             $slots = mapped_slots($id);
             if (is_string($slots)) return $fail($slots);
-            $time = $when->format('H:i:s');
+            [, $first]=reset($slots);
+            $time=$when->format('H:i:s');
+            $cutoff=$when;
+            if ($first->period) {
+                if ($time!=='00:00:00') return $fail('NO_AVAILABILITY');
+                $time=$first->time_start;
+                $cutoff=new \DateTimeImmutable($when->format('Y-m-d').' '.$first->time_end,wp_timezone());
+            }
             if (!isset($slots[$time])) return $fail('NO_AVAILABILITY');
-            [$map] = $slots[$time];
+            [$map,$row]=$slots[$time];
+            if ($row->group_range) {
+                [$min,$max]=$row->group_range;
+                if (($items[0]['category']??null)!=='GROUP') return $fail('INVALID_TICKET_CATEGORY');
+                $size=$items[0]['groupSize']??null;
+                if (count($items)!==1 || ($items[0]['count']??null)!==1 || !is_int($size) || $size<$min || $size>$max) {
+                    return response(new ErrorParticipantSizeConstraint([
+                        'error_code'=>'INVALID_PARTICIPANTS_CONFIGURATION',
+                        'participants_configuration'=>new ParticipantsConfiguration(compact('min','max')),
+                    ]));
+                }
+                $params['adults']=$size;
+            } else {
+                foreach ($items as $item) {
+                    $count = $item['count'] ?? null;
+                    if (!is_int($count) || $count < 1 || $count > 255 || !is_string($item['category'] ?? null)
+                        || array_key_exists('groupSize',$item)) return $fail('VALIDATION_FAILURE');
+                    $key = match ($item['category']) {
+                        'ADULT'=>'adults', 'CHILD'=>'children', 'INFANT'=>'babies', default=>null,
+                    };
+                    if (!$key) return $fail('INVALID_TICKET_CATEGORY');
+                    if (isset($params[$key])) return $fail('VALIDATION_FAILURE');
+                    $params[$key] = $count;
+                }
+                if (!isset($params['adults'])) return $fail('VALIDATION_FAILURE');
+            }
             $params += ['product'=>$id,'option'=>$map['option'],'date'=>$when->format('Y-m-d')];
-            $guard = compact('map','time','activity') + ['start'=>$when->getTimestamp()];
+            $guard = compact('map','time','activity') + ['start'=>$cutoff->getTimestamp(),'api_start'=>$when->getTimestamp(),'model'=>$row->price_model];
         }
         $internal = new \WP_REST_Request('POST');
         $internal->set_url_params(['operation'=>$cancel ? 'cancel' : 'hold']);

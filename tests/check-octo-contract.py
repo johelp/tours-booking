@@ -13,10 +13,15 @@ spec = yaml.safe_load(source)
 expected = {'/supplier', '/products', '/products/{id}', '/availability', '/availability/calendar'}
 if '--bookings' in sys.argv:
     expected.update(['/bookings/{uuid}/extend', '/bookings', '/bookings/{uuid}', '/bookings/{uuid}/confirm', '/bookings/{uuid}/cancel'])
+if '--modes' in sys.argv:
+    expected = {'/products/{id}', '/availability', '/bookings', '/bookings/{uuid}/confirm', '/bookings/{uuid}/cancel'}
 seen = set()
 count = 0
 for line in sys.stdin:
-    route, status, body = json.loads(line)
+    value = json.loads(line)
+    if "--modes" in sys.argv and len(value) == 2:
+        continue
+    route, status, body = value
     path = '/products/{id}' if route.startswith('products/') else '/' + route
     method = 'post' if path.startswith('/availability') else 'get'
     patch = route.startswith('PATCH ')

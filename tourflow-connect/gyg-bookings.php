@@ -23,12 +23,20 @@ function prepare_sales(): bool {
     $engine = $wpdb->get_var($wpdb->prepare(
         'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s', $table
     ));
-    if ($engine !== null) return $engine === 'InnoDB';
+    if ($engine !== null) {
+        if ($engine !== 'InnoDB') return false;
+        if (!$wpdb->get_var("SHOW COLUMNS FROM {$table} LIKE 'profile'")) {
+            $wpdb->query("ALTER TABLE {$table} ADD COLUMN profile varchar(40) DEFAULT NULL");
+            if (!$wpdb->get_var("SHOW COLUMNS FROM {$table} LIKE 'profile'")) return false;
+        }
+        return true;
+    }
     $charset = $wpdb->get_charset_collate();
     return false !== $wpdb->query("CREATE TABLE IF NOT EXISTS {$table} (
         ref varchar(20) NOT NULL PRIMARY KEY,
         product varchar(80) NOT NULL,
         starts bigint unsigned NOT NULL,
+        profile varchar(40) DEFAULT NULL,
         activity varchar(255) NOT NULL,
         tickets mediumtext NULL,
         currency char(3) NULL,
@@ -90,7 +98,7 @@ function process_booking(string $ref, array $data, bool $cancel, callable $fail,
     $committed = false;
     try {
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT b.*,s.product,s.starts,s.activity,s.tickets FROM {$table} b
+            "SELECT b.*,s.product,s.starts,s.profile,s.activity,s.tickets FROM {$table} b
              JOIN {$sales} s ON s.ref=b.booking_ref WHERE b.booking_ref=%s FOR UPDATE",$ref
         ));
         if ($wpdb->last_error) return $fail('INTERNAL_SYSTEM_FAILURE');
@@ -109,7 +117,9 @@ function process_booking(string $ref, array $data, bool $cancel, callable $fail,
         } else {
             $when = local_time($data['dateTime'] ?? null);
             if (!$when) return $fail('VALIDATION_FAILURE');
-            if ($when->getTimestamp() !== (int)$row->starts ||
+            [$model,$apiStart]=$row->profile ? explode('/',$row->profile) : ['percapita',$row->starts];
+            $group=$model==='group';
+            if ($when->getTimestamp() !== (int)($apiStart ?: $row->starts) ||
                 (isset($data['gygActivityReference']) && $row->activity !== '' && $row->activity !== $data['gygActivityReference'])) {
                 return $fail($invalid);
             }
@@ -122,12 +132,14 @@ function process_booking(string $ref, array $data, bool $cancel, callable $fail,
                 return $fail('VALIDATION_FAILURE');
             }
             $expected = ['ADULT'=>(int)$row->adults,'CHILD'=>(int)$row->children,'INFANT'=>(int)$row->babies];
+            if ($group) $expected=['GROUP'=>1];
             $counts = [];
             $gross = 0;
             foreach ($items as $item) {
                 $cat = $item['category'] ?? null;
                 if (!is_string($cat) || !isset($expected[$cat])) return $fail('INVALID_TICKET_CATEGORY');
-                if (isset($counts[$cat]) || isset($item['groupSize']) || !is_int($item['count'] ?? null)
+                if ($group && ($item['groupSize']??null)!==(int)$row->adults) return $fail($invalid);
+                if (isset($counts[$cat]) || (!$group && isset($item['groupSize'])) || !is_int($item['count'] ?? null)
                     || $item['count'] < 1 || $item['count'] > 255 || !is_int($item['retailPrice'] ?? null)) {
                     return $fail('VALIDATION_FAILURE');
                 }

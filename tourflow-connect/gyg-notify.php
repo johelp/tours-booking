@@ -80,6 +80,7 @@ function notify_snapshot(string $product): ?array {
     $snapshot = [];
     foreach ($body->data->availabilities as $slot) {
         $start = strtotime($slot->dateTime);
+        if ($row->period) $start=(new \DateTimeImmutable(substr($slot->dateTime,0,10).' '.$row->time_end,wp_timezone()))->getTimestamp();
         if ($start <= time()) continue;
         $snapshot[$slot->dateTime] = [(int)$slot->vacancies,(int)($own[$start]->seats ?? 0)];
     }
@@ -110,9 +111,14 @@ function notify_payload(string $product, array $pending): string {
     foreach (['Availability','NotifyAvailabilityUpdateRequestData','NotifyAvailabilityUpdateRequest'] as $name) {
         require_once __DIR__."/generated/gyg/Model/$name.php";
     }
+    $mapped=mapped_slots($product);
+    if (!is_array($mapped)) throw new \RuntimeException('mapping changed');
+    [, $row]=reset($mapped);
     $updates = [];
     foreach ($pending as $when=>$count) {
-        $updates[] = new Availability(['date_time'=>new \DateTime($when),'vacancies'=>$count]);
+        $fields=['date_time'=>new \DateTime($when),'vacancies'=>$count];
+        if ($row->period) $fields['opening_times']=opening_times($row);
+        $updates[] = new Availability($fields);
     }
     $request = new NotifyAvailabilityUpdateRequest(['data'=>new NotifyAvailabilityUpdateRequestData([
         'product_id'=>$product, 'availabilities'=>$updates,

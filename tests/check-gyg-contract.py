@@ -24,9 +24,13 @@ spec["components"]["schemas"]["EmptySuccessResponse"]["required"] = ["data"]
 cases = {'get-availabilities': 'Availability', 'reserve': 'Reservation',
          'cancel-reservation': 'ReservationCancellation','book':'Booking','cancel-booking':'BookingCancellation'}
 selected = list(cases)[1:] if '--cart' in sys.argv else ['get-availabilities']
+if "--modes" in sys.argv:
+    selected = ["get-availabilities", "reserve", "book", "cancel-booking"]
 rows = {op: [] for op in selected}
 for line in sys.stdin:
     value = json.loads(line)
+    if "--modes" in sys.argv and len(value) == 3:
+        continue
     op, body = value if isinstance(value, list) else ('get-availabilities', value)
     rows[op].append(body)
 
@@ -52,6 +56,10 @@ for op, bodies in rows.items():
     expected = set(error['properties']['errorCode']['enum']) | {None}
     if op in ('reserve','book'):
         expected.add('INVALID_PARTICIPANTS_CONFIGURATION')
+    if "--modes" in sys.argv:
+        expected = {None}
+        if op == "reserve" and "--group" in sys.argv:
+            expected.add("INVALID_PARTICIPANTS_CONFIGURATION")
     if {body.get('errorCode') for body in bodies} != expected:
         raise SystemExit(f'{op}: missing success or error cases')
     print(f'OK {op}: {len(bodies)} responses and {len(response["examples"])} official examples')

@@ -5,6 +5,12 @@ defined('ABSPATH') || exit;
 // A product covers several starts of exactly one tour and equipment selection.
 function product_slots(string $channel, string $id): array|string {
     global $wpdb;
+    $periods=$channel==='octo' ? (defined('TFC_OCTO_OPEN')?TFC_OCTO_OPEN:[]) : (defined('TFC_GYG_OPEN')?TFC_GYG_OPEN:[]);
+    $groups=$channel==='octo' ? (defined('TFC_OCTO_GROUPS')?TFC_OCTO_GROUPS:[]) : (defined('TFC_GYG_GROUPS')?TFC_GYG_GROUPS:[]);
+    if (!is_array($periods) || !is_array($groups)) return 'INTERNAL_SYSTEM_FAILURE';
+    $period=in_array($id,$periods,true);
+    $range=$groups[$id]??null;
+    if ($range!==null && $channel==='octo') $range=[$range,$range];
     $slots = [];
     $identity = null;
     foreach (all_mappings() as $map) {
@@ -17,9 +23,18 @@ function product_slots(string $channel, string $id): array|string {
              WHERE t.id=%d AND s.id=%d", $tour, $map['schedule_id']
         ));
         if (!$row || ($identity !== null && $key !== $identity) || isset($slots[$row->time_start])
-            || $row->price_model !== 'percapita' || (int)$row->max_capacity < 1) {
+            || $row->price_model !== ($range===null?'percapita':'group') || (int)$row->max_capacity < 1) {
             return 'INTERNAL_SYSTEM_FAILURE';
         }
+        if ($period && ($slots || !$row->time_end || $row->time_end<=$row->time_start || $row->time_end>='24:00:00')) {
+            return 'INTERNAL_SYSTEM_FAILURE';
+        }
+        if ($range!==null && (!is_array($range) || !is_int($range[0]??null) || !is_int($range[1]??null)
+            || $range[0]<max(1,(int)$row->min_passengers) || $range[1]<$range[0] || $range[1]>min(255,(int)$row->max_capacity))) {
+            return 'INTERNAL_SYSTEM_FAILURE';
+        }
+        $row->period=$period;
+        $row->group_range=$range;
         $identity = $key;
         $slots[$row->time_start] = [$map, $row];
     }

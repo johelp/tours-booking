@@ -96,15 +96,23 @@ function query_slots(string $id, \DateTimeImmutable $from, \DateTimeImmutable $t
         $day = $date->format('Y-m-d');
         foreach ($slots as $time=>[$map,$row]) {
             if ($row->fixed_date && $day !== $row->fixed_date) continue;
+            $time=$row->period?'00:00:00':$time;
             $when = \DateTime::createFromFormat('!Y-m-d H:i:s', "$day $time", wp_timezone());
             if (!$when || $when->format('Y-m-d H:i:s') !== "$day $time" || $when < $from || $when > $to) continue;
             $remaining = 0;
-            if ($row->active && $row->status === 'active' && empty($map['paused']) && $when->getTimestamp() > time()) {
-                $remaining = \TourFlowConnect\slot_vacancies($map,$day,max(1,(int)$row->min_passengers));
+            $cutoff=$row->period ? new \DateTime("$day $row->time_end",wp_timezone()) : $when;
+            if ($row->active && $row->status === 'active' && empty($map['paused']) && $cutoff->getTimestamp() > time()) {
+                $remaining = \TourFlowConnect\slot_vacancies($map,$day,$row->group_range[1]??max(1,(int)$row->min_passengers));
                 if ($remaining === null) return error(Error::ERROR_CODE_INTERNAL_SYSTEM_FAILURE);
             }
-            $result[] = new Availability(['product_id'=>$id,'date_time'=>$when,'vacancies'=>$remaining]);
+            $fields=['product_id'=>$id,'date_time'=>$when,'vacancies'=>$remaining];
+            if ($row->period) $fields['opening_times']=opening_times($row);
+            $result[] = new Availability($fields);
         }
     }
     return response(new AvailabilityResponse(['data'=>new AvailabilityResponseData(['availabilities'=>$result])]));
+}
+
+function opening_times(object $row): array {
+    return [['fromTime'=>substr($row->time_start,0,5),'toTime'=>substr($row->time_end,0,5)]];
 }
