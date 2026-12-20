@@ -10,6 +10,13 @@ define('TFC_GYG_BOOKINGS', true);
 define('TFC_GYG_USER','fixture');
 define('TFC_GYG_PASSWORD', bin2hex(random_bytes(24)));
 define('TFC_GYG_PRODUCTS',['KAYAK-DOBLE','KAYAK-INDIVIDUAL']);
+if (getenv('TF_TEST_NOTIFY')==='yes') {
+    define('TFC_GYG_NOTIFY',true);
+    define('TFC_GYG_OUT_USER','outbound-test');
+    define('TFC_GYG_OUT_PASSWORD',bin2hex(random_bytes(24)));
+    define('TFC_GYG_TEST_BASE','https://fixture.getyourguide.com');
+    define('TFC_GYG_HIGH_DEMAND',['KAYAK-DOBLE']);
+}
 $_SERVER['HTTPS']='on';
 $_SERVER['HTTP_HOST']='example.invalid';
 $_SERVER['REQUEST_METHOD']='GET';
@@ -121,6 +128,10 @@ stock_check($read(0)['remaining']===8,'four doubles cap ten places at eight');
 stock_check(vacancies_for('KAYAK-DOBLE',$day)===[8,8,8],'GYG three fixed starts at eight passengers');
 $quote=(new AmirBooking\Core\PricingEngine())->quote($ids[1],$slots[1],$day,5);
 stock_check($quote->is_valid() && $quote->total_mxn==150,'five passengers charged per person at 30 EUR');
+if (getenv('TF_TEST_NOTIFY')==='yes') {
+    require __DIR__.'/gyg-notify-fixture.php';
+    exit;
+}
 require __DIR__.'/gyg-holds-fixture.php';
 require __DIR__.'/gyg-bookings-fixture.php';
 $ref='DEMO-'.wp_generate_uuid4();

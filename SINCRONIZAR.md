@@ -1,6 +1,6 @@
 # Continuar TourFlow desde otro equipo
 
-**[Connect 0.11.0 · Confirmación, tickets y cambios](RELEVO-GYG-0110.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md) · [Carrito](RELEVO-GYG-0100.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas.
+**[Connect 0.12.0 · Avisos de disponibilidad](RELEVO-GYG-0120.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md) · [Compras y tickets](RELEVO-GYG-0110.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas.
 
 
 La entrega 5.13.29 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.

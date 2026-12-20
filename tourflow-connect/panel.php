@@ -6,7 +6,42 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 <?php require __DIR__.'/styles.php'; ?>
 <section class="tfc">
   <div class="head"><h1>Canales</h1><span class="chip warn">Laboratorio</span></div>
-  <p>Vincula cada opción externa a una salida de TourFlow. Las pruebas usan el cupo local y no se envían a los marketplaces.</p>
+  <p>Vincula cada opción externa a una salida de TourFlow. Las pruebas usan el inventario de esta instalación.</p>
+  <?php if (GYG\notify_enabled()) :
+    $destination = GYG\notify_destination();
+    $pause = (int)get_option(GYG\NOTIFY_PAUSE,0); ?>
+    <section class="box">
+      <div class="head"><h2>Cupo · GetYourGuide</h2>
+      <span class="chip warn"><?php echo !$destination ? 'Sin conexión configurada' : ($pause>time() ? 'En pausa' : 'Entorno de pruebas'); ?></span></div>
+      <?php foreach (TFC_GYG_PRODUCTS as $product) :
+        $state = get_option(GYG\notify_key($product),[]);
+        $pending = count($state['pending'] ?? []);
+        $blocked = !empty($state['blocked']);
+        $last = $state['result'] ?? '';
+        $retry = max($pause,$state['next'] ?? 0);
+        $label = ['mapping_error'=>'Revisar vínculo','configuration'=>'Falta configuración','network_error'=>'Error de red',
+                  'INVALID_PRODUCT'=>'Producto rechazado','HTTP 202'=>'Aviso aceptado'][$last] ?? $last;
+      ?>
+        <article class="box">
+          <div class="line"><strong><?php echo esc_html($product); ?></strong>
+            <span class="chip <?php echo ($blocked || $pending || $last==='mapping_error')?'warn':''; ?>">
+              <?php echo $blocked ? 'Bloqueado' : (int)$pending.' pendientes'; ?>
+            </span>
+          </div>
+          <p><?php echo esc_html(isset($state['checked']) ? 'Última revisión · '.wp_date('d/m H:i',$state['checked']) : 'Pendiente de primera revisión'); ?></p>
+          <?php if ($label) : ?><p><?php echo esc_html($label); ?></p><?php endif; ?>
+          <?php if (!empty($state['accepted'])) : ?><p>Última aceptación · <?php echo esc_html(wp_date('d/m H:i',$state['accepted'])); ?></p><?php endif; ?>
+          <?php if (!$blocked && $pending && $retry>time()) : ?><p>Reintento a partir de <?php echo esc_html(wp_date('d/m H:i',$retry)); ?></p><?php endif; ?>
+          <?php if ($blocked && current_user_can('manage_options')) : ?>
+            <form method="post" class="actions">
+              <input type="hidden" name="nonce" value="<?php echo esc_attr(wp_create_nonce('tfc-resume-'.$product)); ?>">
+              <button name="resume_gyg" value="<?php echo esc_attr($product); ?>">Reanudar tras corregir</button>
+            </form>
+          <?php endif; ?>
+        </article>
+      <?php endforeach; ?>
+    </section>
+  <?php endif; ?>
   <?php if (defined('TFC_GYG_TEST') && TFC_GYG_TEST === true) : ?>
     <details class="box">
       <summary>GetYourGuide · Pruebas de esta instalación</summary>

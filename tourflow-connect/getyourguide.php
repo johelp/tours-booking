@@ -51,12 +51,16 @@ function local_time(mixed $value): ?\DateTimeImmutable {
     return $date->format(DATE_ATOM) === $value ? $date : null;
 }
 
-function availability(\WP_REST_Request $request): \WP_REST_Response {
+function availability_models(): void {
     require_once __DIR__.'/generated/Model/ModelInterface.php';
     require_once __DIR__.'/generated/ObjectSerializer.php';
     foreach (['Availability', 'AvailabilityResponse', 'AvailabilityResponseData', 'ErrorResponseAvailability'] as $model) {
         require_once __DIR__.'/generated/Model/'.$model.'.php';
     }
+}
+
+function availability(\WP_REST_Request $request): \WP_REST_Response {
+    availability_models();
     if (!authorized($request)) return error(Error::ERROR_CODE_AUTHORIZATION_FAILURE);
     try {
         if (RateLimiter::too_many_attempts('tfc_gyg_availability', 120, 60)) {

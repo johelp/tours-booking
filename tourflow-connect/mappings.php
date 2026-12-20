@@ -119,7 +119,8 @@ function panel(): void {
     $url = ManagerPanel::url('tf-connect');
     $error = '';
     if ( ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ) {
-        $result = save_mapping( wp_unslash($_POST) );
+        $input = wp_unslash($_POST);
+        $result = isset($input['resume_gyg']) ? GYG\resume_notification($input) : save_mapping($input);
         if ( ! is_wp_error($result) ) {
             wp_safe_redirect( add_query_arg('saved','1',$url),303 );
             exit;

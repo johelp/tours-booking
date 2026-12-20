@@ -1,4 +1,4 @@
-# Conexiones de proveedor · Connect 0.11.0
+# Conexiones de proveedor · Connect 0.12.0
 
 ## GetYourGuide · Piloto de reservas por persona
 
@@ -39,7 +39,7 @@ curl --user "$TFC_GYG_USER" --get 'https://sandbox.tudominio.es/wp-json/tourflow
 1. GET /1/get-availabilities/ implementado localmente para horarios fijos y plazas individuales. Fechas locales inclusivas con desplazamiento, máximo 366 días. Sin Price over API. Un producto desconocido genera INVALID_PRODUCT y puede desactivar la opción. Un vínculo autorizado incompleto genera INTERNAL_SYSTEM_FAILURE. Comprobar tiempos bajo carga antes de homologar.
 2. POST /1/reserve/ y /1/cancel-reservation/ probados localmente. Retención de 60 minutos UTC con material compartido y liberación al cancelar o caducar. Los reintentos idénticos mantienen referencia y vencimiento. Para el piloto se exige al menos un adulto, una línea por categoría, ADULT, CHILD o INFANT según el tour. No se admiten grupos. Un carrito pendiente con cantidades distintas no reemplaza al original. El plazo del pago directo se conserva.
 3. POST /1/book/ confirma la misma fila, conserva el material y genera un código QR_CODE por plaza. Devuelve los mismos tickets al repetir. POST /1/cancel-booking/ valida producto, referencia de GetYourGuide y referencia de compra. Rechaza compras utilizadas, pasadas o ya canceladas. Para cambios se crea un nuevo carrito con la misma referencia de GetYourGuide y otra hora o cantidad, se confirma y luego se cancela la compra antigua. Es necesario disponer de cupo para ambas durante el cambio. Sin gestión de extras ni escaneo de tickets externos.
-4. POST /1/notify-availability-update saliente pendiente. Cola persistente, 202 aceptado, espera ante 429. Enviar cambios relevantes de cupo, cierres y reaperturas, sin reflejar a GYG sus propias reducciones.
+4. POST /1/notify-availability-update probado con receptor simulado. Ver configuración de avisos al final. No se ha realizado ningún envío al proveedor.
 5. Completar modalidades, validar en el portal y registrar los casos de certificación. [Documentación de disponibilidad](https://integrator.getyourguide.com/documentation/supplier_endpoints#operation/get-get-availabilities).
 
 ## Viator y Tripadvisor
@@ -56,3 +56,24 @@ curl --user "$TFC_GYG_USER" --get 'https://sandbox.tudominio.es/wp-json/tourflow
 ## Actualización desde 0.10.0
 
 Dejar vencer o cancelar los carritos de prueba anteriores antes de actualizar. Se crea la tabla local tfc_gyg_sales al iniciar el nuevo circuito. Los carritos antiguos carecen de su registro asociado. El piloto guarda el contacto principal, nombres facilitados y comentarios en la reserva. En la tabla auxiliar conserva horario, identificadores, tickets y bruto en unidades menores. Solo traslada el bruto al total del núcleo si ambas monedas son EUR. No registra ingresos en pasarelas ni envía correos de confirmación. Vaciar el sitio desechable tras las pruebas. No exponer tickets ni datos personales en registros.
+
+## Avisos de cupo en el laboratorio
+
+Activación opcional e independiente. Requiere TFC_GYG_TEST y TFC_GYG_PRODUCTS. Usar un WordPress desechable por operador. El servidor de producción del contrato está excluido. No activar salidas a la red hasta que GetYourGuide confirme el host y entregue las credenciales de ensayo para esa dirección.
+
+```php
+define('TFC_GYG_NOTIFY', true);
+define('TFC_GYG_NOTIFY_DAYS', 7);
+define('TFC_GYG_HIGH_DEMAND', ['KAYAK-DOBLE']);
+define('TFC_GYG_TEST_BASE', getenv('TFC_GYG_TEST_BASE'));
+define('TFC_GYG_OUT_USER', getenv('TFC_GYG_OUT_USER'));
+define('TFC_GYG_OUT_PASSWORD', getenv('TFC_GYG_OUT_PASSWORD'));
+```
+
+La base debe ser el origen HTTPS de pruebas autorizado bajo getyourguide.com, sin ruta. Se añade /1/notify-availability-update sin barra final. No reutilizar la contraseña de entrada. Sin destino válido el proceso observa cambios y conserva los avisos pendientes sin enviarlos. Configurar el destino correcto antes de empezar el ensayo oficial. Quitar TFC_GYG_NOTIFY detiene el proceso al siguiente init y conserva la cola de ese sitio.
+
+En /gestor → Canales se muestran última revisión, número de horarios pendientes, última aceptación y espera. Ante rechazo definitivo, revisar producto, autorización y datos antes de usar **Reanudar tras corregir** con un administrador. No confundir aceptación HTTP 202 con publicación verificada. Nunca entregar el acceso de WordPress al canal.
+
+WP-Cron intenta ejecutar tfc_gyg_notify_tick cada minuto. En sitios con poco tráfico hace falta un cron del servidor. Se comparan observaciones consecutivas del cupo absoluto de cada horario. Se inicia con una lectura local sin publicar catálogo. No hay un envío por cada escritura. Una ocupación que se cree y cancele entre dos lecturas no produce cambios visibles. Las actividades de fecha fija usan su propio día. El resto usa una ventana desde hoy de 1 a 60 días, por defecto 7. Las consultas ordinarias del canal siguen cubriendo los demás cambios y fechas.
+
+Se avisa al agotarse o reabrir, y al cambiar a menos de siete plazas en productos marcados de alta demanda dentro de los 60 días siguientes. Si aumentan las plazas ocupadas por GetYourGuide en ese mismo producto y hora, se omite la reducción. Las demás franjas que compartan material se recalculan por separado. Sincronizar cambios mixtos del mismo horario entre dos lecturas puede depender de la consulta del canal.
