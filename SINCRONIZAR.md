@@ -1,6 +1,6 @@
 # Continuar TourFlow desde otro equipo
 
-**[Connect 0.12.0 · Avisos de disponibilidad](RELEVO-GYG-0120.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md) · [Compras y tickets](RELEVO-GYG-0110.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas.
+**[Connect 0.13.0 · OCTO y admisión de Viator](RELEVO-OCTO-0130.md)** · [GetYourGuide](RELEVO-GYG-0120.md) · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas.
 
 
 La entrega 5.13.29 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.

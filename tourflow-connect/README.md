@@ -1,5 +1,6 @@
-# TourFlow Connect 0.12.0 · Laboratorio
+# TourFlow Connect 0.13.0 · Laboratorio
 
+Para la prueba independiente de catálogo y disponibilidad OCTO consultar [la matriz de canales](PLATAFORMAS.md).
 Plugin privado de pruebas para TourFlow 5.13.29. La consulta de cupo, el carrito y la confirmación de GetYourGuide tienen activación separada. Las retenciones escriben en el inventario de esta instalación. Ver [configuración y límites](PLATAFORMAS.md).
 
 Los avisos automáticos de cupo están desactivados por defecto. Consulta [activación y límites de WP-Cron](PLATAFORMAS.md#avisos-de-cupo-en-el-laboratorio) antes de habilitarlos.

@@ -30,6 +30,7 @@ function gyg_get($q,$auth=true) {
 }
 verify_gyg(!isset(rest_get_server()->get_routes()['/tourflow-gyg/1/book/?']) && !isset(rest_get_server()->get_routes()['/tourflow-gyg/1/cancel-booking/?']), 'read only mode hides booking routes');
 verify_gyg(!TourFlowConnect\GYG\notify_enabled() && !wp_next_scheduled(TourFlowConnect\GYG\NOTIFY_HOOK), 'outbound sync disabled by default');
+verify_gyg(!isset(rest_get_server()->get_routes()['/tourflow-octo/v1/supplier/?']), 'OCTO disabled by default');
 $p=$wpdb->prefix.'amir_';
 $limit='amir_rl_'.md5('tfc_gyg_availability');
 if (get_transient($limit)!==false || get_option(TourFlowConnect\MAPS,[])!==[]) exit(2);

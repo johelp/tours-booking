@@ -6,7 +6,7 @@ use TourFlow\Panel\ManagerPanel;
 defined( 'ABSPATH' ) || exit;
 
 const MAPS = 'tourflow_connect_lab_links';
-const CHANNELS = [ 'viator' => 'Viator', 'getyourguide' => 'GetYourGuide', 'tripadvisor' => 'Tripadvisor' ];
+const CHANNELS = [ 'viator' => 'Viator', 'getyourguide' => 'GetYourGuide', 'tripadvisor' => 'Tripadvisor', 'octo' => 'OCTO · Consulta' ];
 
 function can_manage(): bool {
     return enabled() && ( current_user_can('manage_amir_booking') || current_user_can('manage_options') );

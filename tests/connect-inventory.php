@@ -7,6 +7,12 @@ define('TOURFLOW_CONNECT_LAB', true);
 define('TFC_GYG_TEST', true);
 define('TFC_GYG_HOLDS', true);
 define('TFC_GYG_BOOKINGS', true);
+if (getenv('TF_TEST_OCTO')==='yes') {
+    define('TFC_OCTO_TEST',true);
+    define('TFC_OCTO_TOKEN',bin2hex(random_bytes(24)));
+    define('TFC_OCTO_SUPPLIER','laboratorio');
+    define('TFC_OCTO_PRODUCTS',['KAYAK-DOBLE']);
+}
 define('TFC_GYG_USER','fixture');
 define('TFC_GYG_PASSWORD', bin2hex(random_bytes(24)));
 define('TFC_GYG_PRODUCTS',['KAYAK-DOBLE','KAYAK-INDIVIDUAL']);
@@ -130,6 +136,10 @@ $quote=(new AmirBooking\Core\PricingEngine())->quote($ids[1],$slots[1],$day,5);
 stock_check($quote->is_valid() && $quote->total_mxn==150,'five passengers charged per person at 30 EUR');
 if (getenv('TF_TEST_NOTIFY')==='yes') {
     require __DIR__.'/gyg-notify-fixture.php';
+    exit;
+}
+if (getenv('TF_TEST_OCTO')==='yes') {
+    require __DIR__.'/octo-fixture.php';
     exit;
 }
 require __DIR__.'/gyg-holds-fixture.php';

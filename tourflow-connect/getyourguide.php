@@ -4,7 +4,7 @@ namespace TourFlowConnect\GYG;
 use AmirBooking\Core\RateLimiter;
 use TourFlowConnect\Generated\supplier\Model\{Availability, AvailabilityResponse, AvailabilityResponseData, ErrorResponseAvailability as Error};
 use TourFlowConnect\Generated\supplier\ObjectSerializer;
-use function TourFlowConnect\{enabled, all_mappings, execute_operation};
+use function TourFlowConnect\enabled;
 
 defined('ABSPATH') || exit;
 
@@ -82,31 +82,10 @@ function availability(\WP_REST_Request $request): \WP_REST_Response {
 
 /** One allowlisted GYG product maps to every linked start of one activity and equipment option. */
 function mapped_slots(string $id): array|string {
-    global $wpdb;
     if (!defined('TFC_GYG_PRODUCTS') || !is_array(TFC_GYG_PRODUCTS) || !in_array($id, TFC_GYG_PRODUCTS, true)) {
         return 'INVALID_PRODUCT';
     }
-    $slots = [];
-    $identity = null;
-    foreach (all_mappings() as $map) {
-        if (($map['channel'] ?? '') !== 'getyourguide' || ($map['product'] ?? '') !== $id) continue;
-        $tour = (int)$map['tour_id'];
-        $key = [$tour, $map['inventory'] ?? null];
-        $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT s.time_start, s.active, t.status, t.price_model, t.fixed_date, t.min_passengers, t.max_capacity
-             FROM {$wpdb->prefix}amir_tour_schedules s JOIN {$wpdb->prefix}amir_tours t ON s.tour_id=t.id
-             WHERE t.id=%d AND s.id=%d", $tour, $map['schedule_id']
-        ));
-        if (!$row || ($identity !== null && $key !== $identity) || isset($slots[$row->time_start])
-            || $row->price_model !== 'percapita' || (int)$row->max_capacity < 1) {
-            return 'INTERNAL_SYSTEM_FAILURE';
-        }
-        $identity = $key;
-        $slots[$row->time_start] = [$map, $row];
-    }
-    if (!$slots) return 'INTERNAL_SYSTEM_FAILURE';
-    ksort($slots);
-    return $slots;
+    return \TourFlowConnect\product_slots('getyourguide',$id);
 }
 
 function query_slots(string $id, \DateTimeImmutable $from, \DateTimeImmutable $to): \WP_REST_Response {
@@ -121,19 +100,8 @@ function query_slots(string $id, \DateTimeImmutable $from, \DateTimeImmutable $t
             if (!$when || $when->format('Y-m-d H:i:s') !== "$day $time" || $when < $from || $when > $to) continue;
             $remaining = 0;
             if ($row->active && $row->status === 'active' && empty($map['paused']) && $when->getTimestamp() > time()) {
-                $probe = new \WP_REST_Request('POST');
-                $probe->set_url_params(['operation'=>'availability']);
-                $probe->set_header('Content-Type','application/json');
-                $probe->set_body(wp_json_encode([
-                    'channel'=>'getyourguide','product'=>$id,'option'=>$map['option'],
-                    'date'=>$day,'adults'=>max(1,(int)$row->min_passengers),
-                ]));
-                $context = [];
-                $check = execute_operation($probe,$context);
-                if (is_wp_error($check) || !isset($check['remaining']) || $check['schedule_id'] !== (int)$map['schedule_id']) {
-                    return error(Error::ERROR_CODE_INTERNAL_SYSTEM_FAILURE);
-                }
-                $remaining = $check['available'] ? $check['remaining'] : 0;
+                $remaining = \TourFlowConnect\slot_vacancies($map,$day,max(1,(int)$row->min_passengers));
+                if ($remaining === null) return error(Error::ERROR_CODE_INTERNAL_SYSTEM_FAILURE);
             }
             $result[] = new Availability(['product_id'=>$id,'date_time'=>$when,'vacancies'=>$remaining]);
         }

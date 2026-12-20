@@ -7,6 +7,15 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 <section class="tfc">
   <div class="head"><h1>Canales</h1><span class="chip warn">Laboratorio</span></div>
   <p>Vincula cada opción externa a una salida de TourFlow. Las pruebas usan el inventario de esta instalación.</p>
+  <?php if (Octo\active()) : ?>
+    <details class="box">
+      <summary>OCTO · Solo lectura</summary>
+      <p>Catálogo y plazas por horario. Las reservas por OCTO están desactivadas.</p>
+      <p>Para cada producto autorizado vincula un código de opción por horario, con la misma actividad y el mismo lote.</p>
+      <p>Productos · <?php echo esc_html(implode(', ', TFC_OCTO_PRODUCTS)); ?></p>
+      <code><?php echo esc_html(rest_url('tourflow-octo/v1')); ?></code>
+    </details>
+  <?php endif; ?>
   <?php if (GYG\notify_enabled()) :
     $destination = GYG\notify_destination();
     $pause = (int)get_option(GYG\NOTIFY_PAUSE,0); ?>

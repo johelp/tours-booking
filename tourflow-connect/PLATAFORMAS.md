@@ -1,5 +1,8 @@
-# Conexiones de proveedor · Connect 0.12.0
+# Conexiones de proveedor · Connect 0.13.0
 
+## OCTO y Viator
+
+[Guía de consulta OCTO y preparación de Viator](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-OCTO-0130.md). OCTO se activa por separado, con token Bearer propio. Solo catálogo y disponibilidad. Viator sigue pendiente de admisión.
 ## GetYourGuide · Piloto de reservas por persona
 
 Usar solo el [WordPress desechable del laboratorio](SANDBOX.md) con TourFlow 5.13.29 DB 1.49.0. Configurar Europe/Madrid y enlaces permanentes. En /gestor → Canales vincular cada horario a GetYourGuide con producto KAYAK-DOBLE, opciones distintas, un mismo tour por persona, aforo finito y el mismo lote de dobles. Activar después en wp-config.php además de TOURFLOW_CONNECT_LAB.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.12.0
+ * Version: 0.13.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -15,6 +15,8 @@ defined( 'ABSPATH' ) || exit;
 require_once __DIR__ . '/inventory.php';
 require_once __DIR__ . '/mappings.php';
 require_once __DIR__ . '/events.php';
+require_once __DIR__ . '/product-slots.php';
+require_once __DIR__ . '/octo.php';
 require_once __DIR__ . '/getyourguide.php';
 require_once __DIR__ . '/gyg-reservations.php';
 require_once __DIR__ . '/gyg-bookings.php';
@@ -81,7 +83,8 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
     global $wpdb;
     $op = $request->get_url_params()['operation'];
     $p = $request->get_json_params();
-    if ( ! is_array( $p ) || ! in_array( $p['channel'] ?? null, [ 'viator', 'getyourguide', 'tripadvisor' ], true ) ) {
+    if ( ! is_array( $p ) || ! is_string($p['channel'] ?? null) || !isset(CHANNELS[$p['channel']])
+        || ($p['channel'] === 'octo' && $op !== 'availability') ) {
         return failure( 'invalid_channel', 400 );
     }
     $by_reference = in_array( $op, [ 'cancel', 'confirm', 'status' ], true );
