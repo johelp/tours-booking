@@ -65,19 +65,36 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
   <?php endif; ?>
   <?php if ($error) : ?><p role="alert" class="box warn"><?php echo esc_html($error); ?></p>
   <?php elseif (isset($_GET['saved'])) : ?><p role="status" class="box">Cambios guardados.</p><?php endif; ?>
-  <form class="box" id="tfc-form" method="post" action="<?php echo esc_url($url); ?>">
+  <form class="box" id="tfc-form" method="post" action="<?php echo esc_url(add_query_arg(array_filter(['edit'=>$edit,'departure'=>$selectedKey]),$url).'#tfc-form'); ?>">
     <h2><?php echo $editing ? 'Editar vínculo' : 'Nuevo vínculo'; ?></h2>
     <?php $fields($editing ? $edit : ''); ?>
-    <?php if ($slots) : ?>
+    <?php
+    $choices=$slots;
+    if ($departure) {
+        $choices=Viator\has_start($catalog,$departure)
+            ? array_filter($slots,static fn($s)=>$s['start']===$departure['start_time'].':00') : [];
+        $entry=$catalog['items'][$departure['product'].'/'.$departure['option']]??[];
+        ?>
+        <p><strong><?php echo esc_html($entry['name']??'Opción retirada del catálogo'); ?></strong></p>
+        <p><?php echo esc_html('Viator · '.$departure['product'].' / '.$departure['option'].' · '.$departure['start_time'].' · '.wp_timezone_string()); ?></p>
+        <?php foreach (['channel','product','option','supplier','start_time'] as $field) : ?>
+          <input type="hidden" name="<?php echo esc_attr($field); ?>" value="<?php echo esc_attr($departure[$field]); ?>">
+        <?php endforeach; ?>
+        <input type="hidden" name="catalog_revision" value="<?php echo esc_attr(revision($catalog)); ?>">
+        <?php if ($editing && !isset($editing['start_time'])) : ?><p>El vínculo anterior pasará a exigir esta hora en las consultas y reservas nuevas.</p><?php endif; ?>
+    <?php } ?>
+    <?php if ($choices) : ?>
     <div class="grid">
+      <?php if (!$departure) : ?>
       <label>Canal<select name="channel" required>
         <?php foreach (CHANNELS as $key=>$name) : ?><option value="<?php echo esc_attr($key); ?>" <?php selected($editing['channel']??'', $key); ?>><?php echo esc_html($name); ?></option><?php endforeach; ?>
       </select></label>
       <label>Código de producto<input name="product" required maxlength="80" pattern="[A-Za-z0-9._:\-]+" autocapitalize="off" placeholder="Ej. RUTA-12" value="<?php echo esc_attr($editing['product']??''); ?>"></label>
       <label>Código de opción<input name="option" required maxlength="80" pattern="[A-Za-z0-9._:\-]+" autocapitalize="off" placeholder="Ej. AM" value="<?php echo esc_attr($editing['option']??''); ?>"></label>
+      <?php endif; ?>
       <label class="wide">Actividad y horario<select name="slot" required>
         <option value="">Selecciona una salida</option>
-        <?php foreach ($slots as $key=>$slot) : ?><option value="<?php echo (int)$key; ?>" <?php selected($editing['schedule_id']??'', $key); ?>><?php echo esc_html($slot['label']); ?></option><?php endforeach; ?>
+        <?php foreach ($choices as $key=>$slot) : ?><option value="<?php echo (int)$key; ?>" <?php selected($editing['schedule_id']??'', $key); ?>><?php echo esc_html($slot['label']); ?></option><?php endforeach; ?>
       </select></label>
       <label class="wide">Material<select name="equipment">
         <option value="required">Requiere material o está por verificar</option>
@@ -89,7 +106,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
     </div>
     <p>Elige un lote vinculado a la actividad. Si hay alternativas, selecciona la que vende esta opción. Se aplican también los lotes obligatorios.</p>
     <div class="actions"><button class="primary" name="action" value="save"><?php echo $editing ? 'Guardar cambios' : 'Crear vínculo'; ?></button>
-    <?php if ($editing) : ?><a href="<?php echo esc_url($url); ?>">Cancelar</a><?php endif; ?></div>
+    <?php if ($editing || $departure) : ?><a href="<?php echo esc_url($url); ?>">Cancelar</a><?php endif; ?></div>
     <?php else : ?><p>Sin horarios compatibles. Activa un horario de una actividad propia con reserva directa.</p><?php endif; ?>
   </form>
   <h2>Vínculos (<?php echo count($rows)+count($code); ?>)</h2>
@@ -101,6 +118,9 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
       $managed = is_string($id);
       $slot = $slots[$row['schedule_id']??0] ?? null;
       $valid = $slot && $slot['tour_id']===(int)($row['tour_id']??0);
+      if (isset($row['start_time'])) {
+          $valid=$valid && $slot['start']===$row['start_time'].':00' && Viator\has_start($catalog,$row);
+      }
       $lotId = $row['inventory']['lot'] ?? '';
       $bound = $valid && $lotId && inventory_binding($lots, $slot['tour_id'], $lotId) === $row['inventory'];
       $state = !empty($row['paused']) ? 'En pausa' : (!$valid ? 'Revisar horario' :
@@ -111,7 +131,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
         <span class="chip <?php echo $state==='Listo para pruebas'?'':'warn'; ?>"><?php echo esc_html($state); ?></span>
       </div>
       <?php if ($bound) : ?><p>Material · <?php echo esc_html($lots[$lotId]['name']); ?></p><?php endif; ?>
-      <p>Producto <code><?php echo esc_html($row['product']??''); ?></code> · Opción <code><?php echo esc_html($row['option']??''); ?></code></p>
+      <p>Producto <code><?php echo esc_html($row['product']??''); ?></code> · Opción <code><?php echo esc_html(($row['option']??'').(isset($row['start_time'])?' · '.$row['start_time']:'')); ?></code></p>
       <strong><?php echo esc_html($valid ? $slot['label'] : 'Horario no disponible'); ?></strong>
       <?php if ($managed) : ?>
       <form class="actions" method="post" action="<?php echo esc_url($url); ?>">

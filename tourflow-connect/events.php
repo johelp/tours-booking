@@ -46,6 +46,7 @@ function mapping_key( array $row ): string {
     return hash('sha256',wp_json_encode([
         $row['channel'] ?? '', $row['product'] ?? '', $row['option'] ?? '',
         (int)($row['tour_id'] ?? 0), (int)($row['schedule_id'] ?? 0),
+        ...(isset($row['start_time']) ? [$row['supplier']??'', $row['start_time']] : []),
         ...(isset($row['inventory']) ? [$row['inventory']] : []),
     ]));
 }
@@ -142,7 +143,7 @@ function check_link(array $input) {
     if ( !can_manage() || !wp_verify_nonce($input['nonce']??'','tfc-probe') ) return failure('forbidden',403);
     $map = links_by_key()[(string)($input['link']??'')] ?? null;
     if ( !$map ) return failure('mapping_changed');
-    $payload = array_intersect_key($map,array_flip(['channel','product','option']));
+    $payload = array_intersect_key($map,array_flip(['channel','product','option','start_time']));
     $payload['date']=$input['date']??'';
     foreach ( ['adults','children','babies','observed_remaining'] as $name ) {
         $v=$input[$name]??'';

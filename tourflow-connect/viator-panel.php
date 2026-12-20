@@ -5,8 +5,16 @@ $admin=current_user_can('manage_options');
 $display=$preview['data']??$catalog;
 $saved=($_GET['catalog']??'')==='saved' && !$preview && !$viatorError;
 if (!$admin && !$display) return;
+$assigned=[];
+$orphaned=0;
+foreach (array_merge($rows,$code) as $linkId=>$link) {
+    if (($link['channel']??'')!=='viator') continue;
+    if (isset($link['start_time']) && !Viator\has_start($display,$link)) ++$orphaned;
+    $assigned[$link['product'].'/'.$link['option']][$link['start_time']??'legacy']=$linkId;
+}
+
 ?>
-<details class="box" id="tfc-viator" <?php echo ($preview || $viatorError || $saved)?'open':''; ?>>
+<details class="box" id="tfc-viator" <?php echo ($preview || $viatorError || $saved || isset($_GET['linked']))?'open':''; ?>>
   <summary>Viator · Catálogo CSV</summary>
   <p>Referencia local para preparar vínculos. La importación no activa la API ni modifica reservas o cupos.</p>
   <?php if ($viatorError) : ?><p role="alert" class="chip warn"><?php echo esc_html($viatorError); ?></p><?php endif; ?>
@@ -17,9 +25,12 @@ if (!$admin && !$display) return;
       $enabledCount=count(array_filter($entries,static fn($item)=>$item['api']));
   ?>
     <h2><?php echo $preview?'Vista previa':'Catálogo local'; ?> · <?php echo esc_html($display['supplier']); ?></h2>
-    <p><?php echo count(array_unique(array_column($entries,'product'))); ?> productos · <?php echo count($entries); ?> opciones ·
-      <?php echo array_sum(array_map('count',array_column($entries,'times'))); ?> horarios</p>
-    <p>Sin horario · <?php echo $missing; ?> · API habilitada según CSV · <?php echo $enabledCount; ?> de <?php echo count($entries); ?></p>
+    <p>Productos · <?php echo count(array_unique(array_column($entries,'product'))); ?> &nbsp; Opciones · <?php echo count($entries); ?>
+      &nbsp; Horarios · <?php echo array_sum(array_map('count',array_column($entries,'times'))); ?></p>
+    <p>Sin horario · <?php echo $missing; ?> &nbsp; API según CSV · <?php echo $enabledCount; ?> de <?php echo count($entries); ?></p>
+    <?php if ($orphaned) : ?>
+      <p class="chip warn"><?php echo $preview?'Vínculos que quedarían sin hora en el catálogo':'Vínculos sin hora en el catálogo'; ?> · <?php echo $orphaned; ?>. Revisa la lista de vínculos.</p>
+    <?php endif; ?>
     <?php if ($preview && $catalog) : ?>
       <p class="chip warn">Se reemplazará el catálogo local. Opciones ausentes en el nuevo archivo · <?php echo count(array_diff_key($catalog['items'],$entries)); ?></p>
     <?php endif; ?>
@@ -30,7 +41,30 @@ if (!$admin && !$display) return;
         <p><code><?php echo esc_html($entry['product']); ?></code> · <code><?php echo esc_html($entry['option']); ?></code>
         <?php echo esc_html($entry['label']); ?></p>
         <?php if (!$entry['times']) : ?><span class="chip warn">Revisar horario</span><?php endif; ?>
-        <?php foreach ($entry['times'] as $time) : ?><span class="chip"><?php echo esc_html($time); ?></span> <?php endforeach; ?>
+        <?php foreach ($entry['times'] as $time) :
+            if ($preview) { echo '<span class="chip">'.esc_html($time).'</span> '; continue; }
+            $pair=$entry['product'].'/'.$entry['option'];
+            $existing=$assigned[$pair]??[];
+            $linkId=$existing[$time]??$existing['legacy']??null;
+            $link=$rows[$linkId]??$code[$linkId]??null;
+            $local=$slots[$link['schedule_id']??0]??null;
+            $legacy=$link && !isset($link['start_time']);
+            $args=['departure'=>$pair.'/'.$time];
+            if (is_string($linkId)) $args['edit']=$linkId;
+        ?>
+          <div class="tfc-departure">
+            <div class="line"><strong><?php echo esc_html($time); ?></strong>
+            <?php if (is_int($linkId)) : ?><small>Por código</small>
+            <?php else : ?>
+              <a href="<?php echo esc_url(add_query_arg($args,$url).'#tfc-form'); ?>"><?php
+                echo $legacy?'Asignar hora':($link?'Editar':'Vincular'); ?></a>
+            <?php endif; ?></div>
+            <?php if ($link) : ?><small><?php
+                echo esc_html(($legacy?'Sin hora · ':'').(!empty($link['paused'])?'En pausa · ':'').
+                    ($local && $local['start']===$time.':00' && $local['tour_id']===(int)$link['tour_id']
+                        ? $local['label']:'Revisar salida local')); ?></small><?php endif; ?>
+          </div>
+        <?php endforeach; ?>
       </article>
     <?php endforeach; ?>
     </div>

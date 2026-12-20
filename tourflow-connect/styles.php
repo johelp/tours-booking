@@ -3,6 +3,7 @@ namespace TourFlowConnect;
 defined( 'ABSPATH' ) || exit;
 ?>
 <style>
+.tfc .tfc-departure{border-top:1px solid #d5e5e2;padding:6px 0}.tfc .tfc-departure a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;background:#e6f3f1;color:#075b4c;font-weight:650;text-decoration:none}
 .tfc #tfc-viator{scroll-margin-top:70px}.tfc #tfc-viator summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:650}.tfc #tfc-viator .box{margin:0;min-width:0}.tfc #tfc-viator h2{margin-top:16px}.tfc #tfc-viator .chip{margin:4px 0}
 .tfc .tfc-status{margin:16px 0;padding:16px;border-radius:18px;background:#e6f3f1}
 .tfc .tfc-status .box{margin:0;min-width:0;padding:14px}

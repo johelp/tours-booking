@@ -101,7 +101,7 @@ function handle(array $input,array $file): array|bool|\WP_Error {
     if ($input['viator']!=='confirm' || !$draft || $draft['token']!==($input['token']??null)) {
         return problem('La vista previa caducó o cambió. Vuelve a cargar el CSV.');
     }
-    $lock='tfc_csv_'.md5(DB_NAME.'/'.$wpdb->prefix);
+    $lock='tfclab_'.md5(DB_NAME.'/'.$wpdb->prefix.'amir_bookings');
     if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$lock))!==1) return problem('Hay otra importación en curso.');
     try {
         wp_cache_delete(CATALOG,'options');
@@ -114,4 +114,20 @@ function handle(array $input,array $file): array|bool|\WP_Error {
     } finally {
         $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
     }
+}
+
+// The catalog is site-specific. A removed start must never fall back to another departure.
+function has_start(array $catalog,array $map): bool {
+    return ($map['channel']??null)==='viator' && isset($map['supplier'],$map['start_time'])
+        && $map['supplier']===($catalog['supplier']??null)
+        && in_array($map['start_time'],$catalog['items'][$map['product'].'/'.$map['option']]['times']??[],true);
+}
+
+function departure(array $catalog,string $key): ?array {
+    if (!$catalog || substr_count($key,'/')!==2) return null;
+    [$product,$option,$time]=explode('/',$key);
+    $map=compact('product','option')+[
+        'channel'=>'viator','supplier'=>$catalog['supplier'],'start_time'=>$time,
+    ];
+    return has_start($catalog,$map)?$map:null;
 }

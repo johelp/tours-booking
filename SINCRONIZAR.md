@@ -1,6 +1,6 @@
 # Continuar TourFlow desde otro equipo
 
-**[Connect 0.18.0 · Importación local del catálogo Viator](RELEVO-VIATOR-0180.md)** · Próxima etapa propuesta 0.19.0, vinculación por horario. API de Viator pendiente.
+**[Connect 0.19.0 · Vínculos Viator por salida](RELEVO-VIATOR-0190.md)** · [Catálogo CSV](RELEVO-VIATOR-0180.md). Laboratorio local. API de Viator pendiente.
 
 **[Connect 0.17.0 · Modificaciones OCTO, grupos, horarios abiertos y diagnóstico](RELEVO-CONNECT-0170.md)** · [Reservas OCTO](RELEVO-OCTO-0140.md) · [GetYourGuide](RELEVO-GYG-0120.md). Laboratorio con TourFlow 5.13.31 DB 1.50.0.
 

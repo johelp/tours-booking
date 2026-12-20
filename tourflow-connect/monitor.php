@@ -62,7 +62,7 @@ require __DIR__.'/styles.php';
     <div class="grid">
       <label class="wide">Vínculo<select name="link" required>
         <?php foreach ($links as $hash=>$m) : ?>
-          <option value="<?php echo esc_attr($hash); ?>" <?php selected($form['link']??'',$hash); ?>><?php echo esc_html(CHANNELS[$m['channel']].' · '.$m['product'].' / '.$m['option'].' · '.($slots[$m['schedule_id']??0]['label']??'Revisar horario')); ?></option>
+          <option value="<?php echo esc_attr($hash); ?>" <?php selected($form['link']??'',$hash); ?>><?php echo esc_html(CHANNELS[$m['channel']].' · '.$m['product'].' / '.$m['option'].(isset($m['start_time'])?' · '.$m['start_time']:'').' · '.($slots[$m['schedule_id']??0]['label']??'Revisar horario')); ?></option>
         <?php endforeach; ?>
       </select></label>
       <label>Fecha local<input type="date" name="date" required value="<?php echo esc_attr($form['date']??current_time('Y-m-d')); ?>"></label>
@@ -92,7 +92,7 @@ require __DIR__.'/styles.php';
         <small><?php echo esc_html(wp_date('d/m H:i:s',(int)$e['happened']).' · '.CHANNELS[$e['channel']]); ?></small>
         <div class="line"><strong><?php echo esc_html(OPERATIONS[$e['operation']]); ?></strong>
         <span class="chip <?php echo $issue?'warn':''; ?>"><?php echo esc_html(event_label($e['result']).($e['replayed']?' · Repetida':'')); ?></span></div>
-        <p><?php echo esc_html(implode(' · ',array_filter([$e['service_date'],$m ? $m['product'].' / '.$m['option']:'',$e['booking_ref']]))); ?></p>
+        <p><?php echo esc_html(implode(' · ',array_filter([$e['service_date'],$m ? $m['product'].' / '.$m['option'].(isset($m['start_time'])?' · '.$m['start_time']:''):'',$e['booking_ref']]))); ?></p>
         <?php if ($e['remaining']!==null) : ?><p>TourFlow <?php echo (int)$e['remaining']; ?> · Observado <?php echo $e['observed']===null?'—':(int)$e['observed']; ?></p><?php endif; ?>
         <?php if ($m && $e['operation']==='availability' && $e['party']) : ?>
           <form method="post" class="actions" action="<?php echo esc_url($url.'#probe'); ?>">

@@ -1,4 +1,6 @@
-# Conexiones de proveedor · Connect 0.18.0
+# Conexiones de proveedor · Connect 0.19.0
+
+[Vincular cada hora de Viator a una salida local](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0190.md). Consultas de laboratorio por hora con start_time.
 
 [Guía del catálogo CSV de Viator](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0180.md). Solo referencia local, sin sincronización con el proveedor.
 

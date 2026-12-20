@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.18.0
+ * Version: 0.19.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -99,6 +99,12 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
         }
     }
     $channel = $p['channel'];
+    if (!$by_reference && $channel==='viator' && array_key_exists('start_time',$p)) {
+        if (!is_string($p['start_time']) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$p['start_time'])) {
+            return failure('invalid_start_time',400);
+        }
+        $keys[]='start_time';
+    }
     // Only the authenticated adapter supplies this argument, never the REST body.
     $gateway = $octo ? 'tfc_octo' : ($gyg ? 'tfc_gyg' : 'tfc_lab');
     $guard = $octo ?? $gyg;
@@ -121,6 +127,7 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             $party[$key] = $n;
         }
         $identity = [ $p['product'], $p['option'], $day, $party ];
+        if (isset($p['start_time'])) $identity[]=$p['start_time'];
         if ($gyg) $identity[] = [$gyg['start'], $gyg['map']['schedule_id'], $gyg['activity'], $gyg['model'], $gyg['api_start']];
         if ($octo) $identity[] = $octo['digest'];
         $fingerprint = hash( 'sha256', wp_json_encode( $identity ) );
@@ -210,7 +217,8 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
             if ( $by_reference ) return failure( 'unknown_reference', 404 );
             $maps = array_values( array_filter( all_mappings(),
                 static fn($m) => ($m['channel'] ?? null) === $channel && ($m['product'] ?? null) === $p['product']
-                    && ($m['option'] ?? null) === $p['option'] ) );
+                    && ($m['option'] ?? null) === $p['option']
+                    && ($channel!=='viator' || ($m['start_time']??null)===($p['start_time']??null)) ) );
             if ( count($maps) !== 1 ) return failure( 'mapping_missing_or_ambiguous' );
             $map = $maps[0];
             $context['mapping']=mapping_key($map);
@@ -283,6 +291,10 @@ function slot_plan(array $map,array $items,string $day,array $party,?array $guar
     ) );
     if ( $wpdb->last_error ) return failure( 'retry', 503 );
     if ( ! $t || $t->request_only || $t->custom_quote || $t->provider_id ) return failure( 'unsupported_tour' );
+    if (($map['channel']??null)==='viator' && isset($map['start_time'])
+        && ($t->slot_start!==$map['start_time'].':00' || !Viator\has_start(get_option(Viator\CATALOG,[]),$map))) {
+        return failure('mapping_changed');
+    }
     if ($guard && ($t->slot_start !== $guard['time'] || $t->price_model !== ($guard['model'] ?? 'percapita')
         || (int)$t->max_capacity < 1 || ($t->fixed_date && $day !== $t->fixed_date)
         || $guard['start'] <= time())) return failure('sold_out');
