@@ -1,4 +1,6 @@
-# Validación de reservas de marketplaces · Connect 0.17.0
+# Validación de reservas de marketplaces · Connect 0.18.0
+
+[Guía del catálogo CSV de Viator](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0180.md). Solo referencia local, sin sincronización con el proveedor.
 
 [Cambios OCTO, grupos privados, horario abierto y diagnóstico móvil](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-CONNECT-0170.md). Las modalidades se activan por producto.
 Para probar la consulta, el carrito y los avisos de GetYourGuide consulta [la configuración adicional](PLATAFORMAS.md). El resto de esta guía describe el laboratorio interno.

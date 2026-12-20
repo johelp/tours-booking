@@ -7,6 +7,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 <section class="tfc">
   <div class="head"><h1>Canales</h1><span class="chip warn">Laboratorio</span></div>
   <?php require __DIR__."/dashboard.php"; ?>
+  <?php require __DIR__."/viator-panel.php"; ?>
   <?php if (Octo\active()) : ?>
     <details class="box">
       <summary><?php echo Octo\writes_enabled() ? 'OCTO · Reservas de prueba' : 'OCTO · Solo lectura'; ?></summary>
@@ -105,7 +106,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
       $state = !empty($row['paused']) ? 'En pausa' : (!$valid ? 'Revisar horario' :
           (!$bound && (($row['requires_equipment']??true)!==false || (class_exists(\AmirBooking\Core\Equipment::class) && \AmirBooking\Core\Equipment::linked((int)$row['tour_id']))) ? 'Material sin verificar' : 'Listo para pruebas'));
       ?>
-    <article class="box">
+    <article class="box tfc-link">
       <div class="line"><h3><?php echo esc_html(CHANNELS[$row['channel']??'']??'Canal externo'); ?></h3>
         <span class="chip <?php echo $state==='Listo para pruebas'?'':'warn'; ?>"><?php echo esc_html($state); ?></span>
       </div>
@@ -126,7 +127,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 <script>
 document.getElementById('tfc-search')?.addEventListener('input',function(){
   const term=this.value.trim().toLowerCase();
-  const items=document.querySelectorAll('.tfc article');
+  const items=document.querySelectorAll('.tfc .tfc-link');
   items.forEach(item=>item.hidden=!item.textContent.toLowerCase().includes(term));
   document.getElementById('tfc-empty').hidden=Array.from(items).some(item=>!item.hidden);
 });

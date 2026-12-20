@@ -118,7 +118,19 @@ function panel(): void {
     if ( ! can_manage() ) wp_die('Acceso restringido.');
     $url = ManagerPanel::url('tf-connect');
     $error = '';
-    if ( ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ) {
+    $preview=null;
+    $viatorError='';
+    $catalog=get_option(Viator\CATALOG,[]);
+    $post=($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+    if ($post && isset($_POST['viator'])) {
+        $result=Viator\handle(wp_unslash($_POST),$_FILES['catalog']??[]);
+        if ($result===true) {
+            wp_safe_redirect(add_query_arg('catalog','saved',$url).'#tfc-viator',303);
+            exit;
+        }
+        if (is_wp_error($result)) $viatorError=$result->get_error_message();
+        else $preview=$result;
+    } elseif ($post) {
         $input = wp_unslash($_POST);
         $result = isset($input['resume_gyg']) ? GYG\resume_notification($input) : save_mapping($input);
         if ( ! is_wp_error($result) ) {

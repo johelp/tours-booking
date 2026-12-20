@@ -1,4 +1,6 @@
-# TourFlow Connect 0.17.0 · Laboratorio
+# TourFlow Connect 0.18.0 · Laboratorio
+
+[Guía del catálogo CSV de Viator](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0180.md). Solo referencia local, sin sincronización con el proveedor.
 
 [Cambios OCTO, grupos privados, horario abierto y diagnóstico móvil](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-CONNECT-0170.md). Las modalidades se activan por producto.
 Para la prueba independiente de catálogo, disponibilidad y reservas OCTO consultar [la matriz de canales](PLATAFORMAS.md).
