@@ -33,7 +33,7 @@ function authorized(\WP_REST_Request $request): bool {
     return is_string($pair) && hash_equals(TFC_GYG_USER.':'.TFC_GYG_PASSWORD, $pair);
 }
 
-function response(AvailabilityResponse|Error $body): \WP_REST_Response {
+function response(\TourFlowConnect\Generated\supplier\Model\ModelInterface $body): \WP_REST_Response {
     return new \WP_REST_Response(ObjectSerializer::sanitizeForSerialization($body), 200, [
         'Content-Type'=>'application/json; charset=UTF-8', 'Cache-Control'=>'private, no-store',
     ]);
@@ -77,12 +77,12 @@ function availability(\WP_REST_Request $request): \WP_REST_Response {
 }
 
 /** One allowlisted GYG product maps to every linked start of one activity and equipment option. */
-function query_slots(string $id, \DateTimeImmutable $from, \DateTimeImmutable $to): \WP_REST_Response {
+function mapped_slots(string $id): array|string {
     global $wpdb;
     if (!defined('TFC_GYG_PRODUCTS') || !is_array(TFC_GYG_PRODUCTS) || !in_array($id, TFC_GYG_PRODUCTS, true)) {
-        return error(Error::ERROR_CODE_INVALID_PRODUCT);
+        return 'INVALID_PRODUCT';
     }
-    $slots = $result = [];
+    $slots = [];
     $identity = null;
     foreach (all_mappings() as $map) {
         if (($map['channel'] ?? '') !== 'getyourguide' || ($map['product'] ?? '') !== $id) continue;
@@ -95,13 +95,20 @@ function query_slots(string $id, \DateTimeImmutable $from, \DateTimeImmutable $t
         ));
         if (!$row || ($identity !== null && $key !== $identity) || isset($slots[$row->time_start])
             || $row->price_model !== 'percapita' || (int)$row->max_capacity < 1) {
-            return error(Error::ERROR_CODE_INTERNAL_SYSTEM_FAILURE);
+            return 'INTERNAL_SYSTEM_FAILURE';
         }
         $identity = $key;
         $slots[$row->time_start] = [$map, $row];
     }
-    if (!$slots) return error(Error::ERROR_CODE_INTERNAL_SYSTEM_FAILURE);
+    if (!$slots) return 'INTERNAL_SYSTEM_FAILURE';
     ksort($slots);
+    return $slots;
+}
+
+function query_slots(string $id, \DateTimeImmutable $from, \DateTimeImmutable $to): \WP_REST_Response {
+    $slots = mapped_slots($id);
+    if (is_string($slots)) return error($slots);
+    $result = [];
     for ($date=$from->setTime(0,0); $date <= $to; $date=$date->modify('+1 day')) {
         $day = $date->format('Y-m-d');
         foreach ($slots as $time=>[$map,$row]) {

@@ -1,8 +1,6 @@
 # Roadmap de TourFlow para turismo activo
 
-**[Connect 0.9.0 · Disponibilidad GetYourGuide en pruebas](RELEVO-GYG-090.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md).
-
-**[Connect 0.8.0 · Laboratorio de inventario y canales](RELEVO-CONNECT-080.md)** · [Estado de las API de proveedores](tourflow-connect/PLATAFORMAS.md). Usar el núcleo de operaciones DB 1.48.0 en un sitio de pruebas independiente de RC3.
+**[Connect 0.10.0 · Carrito de GetYourGuide](RELEVO-GYG-0100.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas. Historial de [disponibilidad](RELEVO-GYG-090.md) e [inventario](RELEVO-CONNECT-080.md).
 
 
 **[RC3 · Estado y pruebas del plugin](RELEVO-RC3.md)** · [Contrato de reservas para webs y aplicaciones](API-RESERVAS-RC3.md). La guía de RC2 se conserva como historial.
@@ -73,7 +71,7 @@ En 5.13.27 hay fichas propias y externas, actividades habilitadas, idiomas, titu
 45. Ensayo local de avisos de WhatsApp, sin envío.
 46. Revisión en Chromium de 320 a 1280 píxeles y lectura de QR en captura. Pendiente probar etiquetas impresas en el punto de alquiler.
 
-Connect mantiene bloqueados los tours con material o límite de personal hasta validar el flujo del proveedor. Siguen pendientes las pruebas de extremo a extremo con los marketplaces.
+Connect permite ensayar el carrito con lotes vinculados. Falta validar con el proveedor las restricciones de personal y la venta completa. Siguen pendientes las pruebas de extremo a extremo con los marketplaces.
 
 ## 6. Automatización de WhatsApp · alcance por definir
 

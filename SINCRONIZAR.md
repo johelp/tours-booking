@@ -1,11 +1,9 @@
 # Continuar TourFlow desde otro equipo
 
-**[Connect 0.9.0 · Disponibilidad GetYourGuide en pruebas](RELEVO-GYG-090.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md).
-
-**[Connect 0.8.0 · Laboratorio de inventario y canales](RELEVO-CONNECT-080.md)** · [Estado de las API de proveedores](tourflow-connect/PLATAFORMAS.md). Usar el núcleo de operaciones DB 1.48.0 en un sitio de pruebas independiente de RC3.
+**[Connect 0.10.0 · Carrito de GetYourGuide](RELEVO-GYG-0100.md)** · [Configurar el piloto](tourflow-connect/PLATAFORMAS.md). Solo con TourFlow 5.13.29 DB 1.49.0 en pruebas. Historial de [disponibilidad](RELEVO-GYG-090.md) e [inventario](RELEVO-CONNECT-080.md).
 
 
-La entrega 5.13.28 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.
+La entrega 5.13.29 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.
 
 ## Primera copia para desarrollo
 

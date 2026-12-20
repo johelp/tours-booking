@@ -43,6 +43,7 @@ try {
     $expected = $columns();
     check_schema( count( $expected ) === 17 && $version === '1.49.0', 'Fresh activation' );
     check_schema( in_array( 'equipment_selection', $expected[$bookings], true )
+        && in_array( 'hold_until_utc', $expected[$bookings], true )
         && in_array( 'option_stock', $expected[$prices], true ), 'Fresh columns' );
     echo "OK fresh activation (17 tables)\n";
 

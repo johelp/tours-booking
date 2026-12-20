@@ -1,25 +1,27 @@
-# Conexiones de proveedor · Connect 0.9.0
+# Conexiones de proveedor · Connect 0.10.0
 
 ## GetYourGuide · Piloto de disponibilidad
 
-Usar solo el [WordPress desechable del laboratorio](SANDBOX.md) con TourFlow 5.13.28 DB 1.48.0. Configurar Europe/Madrid y enlaces permanentes. En /gestor → Canales vincular cada horario a GetYourGuide con producto KAYAK-DOBLE, opciones distintas, un mismo tour por persona, aforo finito y el mismo lote de dobles. Activar después en wp-config.php además de TOURFLOW_CONNECT_LAB.
+Usar solo el [WordPress desechable del laboratorio](SANDBOX.md) con TourFlow 5.13.29 DB 1.49.0. Configurar Europe/Madrid y enlaces permanentes. En /gestor → Canales vincular cada horario a GetYourGuide con producto KAYAK-DOBLE, opciones distintas, un mismo tour por persona, aforo finito y el mismo lote de dobles. Activar después en wp-config.php además de TOURFLOW_CONNECT_LAB.
 
 ```php
 define('TFC_GYG_USER', getenv('TFC_GYG_USER'));
 define('TFC_GYG_PASSWORD', getenv('TFC_GYG_PASSWORD'));
 define('TFC_GYG_PRODUCTS', ['KAYAK-DOBLE']);
 define('TFC_GYG_TEST', true);
+// Opcional, habilita escrituras en el inventario de ensayo.
+define('TFC_GYG_HOLDS', true);
 ```
 
 Crear secretos exclusivos de ensayo en el servidor. Usar un usuario sin dos puntos y una contraseña aleatoria. No reutilizar WordPress, el acceso al portal ni las credenciales de salida que asignará GetYourGuide. Evitar guardar cabeceras en registros. Desactivar TFC_GYG_TEST para retirar la ruta.
 
 ### Formulario Test Configuration
 
-- System Type → primera opción, **Reservation System** para múltiples operadores. El piloto es **Time point for Individuals**. Cinco personas compran cinco plazas aunque ocupen tres kayaks. Las cuatro casillas aparecen marcadas en la captura. El [contrato multicliente](https://integrator.getyourguide.com/documentation/overview) exige también grupos y periodos de apertura, pendientes de implementación.
+- System Type → confirmar con GetYourGuide si admite una integración independiente por cliente. Reservation System corresponde al software para múltiples operadores. Custom system for a single supplier solo si aprueban esa clasificación para la instalación. El piloto es **Time point for Individuals**. Cinco personas compran cinco plazas aunque ocupen tres kayaks. Las cuatro casillas aparecen marcadas en la captura. El [contrato multicliente](https://integrator.getyourguide.com/documentation/overview) exige también grupos y periodos de apertura, pendientes de implementación.
 - Username y Password → valores de los dos secretos de entrada anteriores. Introducirlos solo en el portal oficial.
 - Host → dominio público de pruebas sin protocolo ni ruta, por ejemplo sandbox.tudominio.es. Port → 443. Path propuesto → `/wp-json/tourflow-gyg` para WordPress en raíz si el portal añade `/1/get-availabilities/`. Verificar la URL compuesta antes de enviar.
 - Comprobar HTTPS real, reenvío de Authorization a PHP, ausencia de caché, redirecciones y barreras de inicio de sesión. Probar desde fuera con y sin credenciales. Esperar JSON con data.availabilities o errorCode AUTHORIZATION_FAILURE, ambos HTTP 200. Nunca compartir rutas privadas /lab. La captura por sí sola no acredita conectividad.
-- Una integración comparte credenciales entre proveedores. Para varios WordPress se necesita una entrada común con identificadores únicos y enrutamiento aislado por operador. Este piloto cubre un solo sitio.
+- Cada cliente tiene su propio WordPress, cuenta de proveedor, productos y stock. Separar las cuentas comerciales de las credenciales técnicas del integrador. Confirmar con GetYourGuide si permite un host y secretos por instalación. No distribuir credenciales comunes entre clientes. El piloto conecta un único sitio, sin servidor central.
 
 Ejemplo de comprobación de lectura sobre una fecha futura de verano en Madrid. Reemplazar dominio y fecha. curl pide la contraseña de forma interactiva.
 
@@ -33,7 +35,7 @@ curl --user "$TFC_GYG_USER" --get 'https://sandbox.tudominio.es/wp-json/tourflow
 ### Secuencia de integración
 
 1. GET /1/get-availabilities/ implementado localmente para horarios fijos y plazas individuales. Fechas locales inclusivas con desplazamiento, máximo 366 días. Sin Price over API. Un producto desconocido genera INVALID_PRODUCT y puede desactivar la opción. Un vínculo autorizado incompleto genera INTERNAL_SYSTEM_FAILURE. Comprobar tiempos bajo carga antes de homologar.
-2. POST /1/reserve/ y /1/cancel-reservation/ pendientes. Retener y liberar material de forma atómica. Proponer 60 minutos por canal según la guía de reserva, por encima del mínimo de 15 del esquema. Mantener independientes los pagos directos.
+2. POST /1/reserve/ y /1/cancel-reservation/ probados localmente. Retención de 60 minutos UTC con material compartido y liberación al cancelar o caducar. Los reintentos idénticos mantienen referencia y vencimiento. Para el piloto se exige al menos un adulto, una línea por categoría, ADULT, CHILD o INFANT según el tour. No se admiten modificaciones con la misma referencia ni grupos. El plazo del pago directo se conserva.
 3. POST /1/book/ y /1/cancel-booking/ pendientes. Confirmar la retención existente mediante confirm. El book interno crea otra venta. Guardar referencias, tickets y respuesta para reintentos idénticos. Distinguir modificaciones con la misma referencia GYG y cancelación de la venta anterior.
 4. POST /1/notify-availability-update saliente pendiente. Cola persistente, 202 aceptado, espera ante 429. Enviar cambios relevantes de cupo, cierres y reaperturas, sin reflejar a GYG sus propias reducciones.
 5. Completar modalidades, validar en el portal y registrar los casos de certificación. [Documentación de disponibilidad](https://integrator.getyourguide.com/documentation/supplier_endpoints#operation/get-get-availabilities).

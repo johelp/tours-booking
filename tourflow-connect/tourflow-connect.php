@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.9.0
+ * Version: 0.10.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -16,11 +16,13 @@ require_once __DIR__ . '/inventory.php';
 require_once __DIR__ . '/mappings.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/getyourguide.php';
+require_once __DIR__ . '/gyg-reservations.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
         && defined( 'TOURFLOW_CONNECT_LAB' ) && TOURFLOW_CONNECT_LAB === true
-        && defined( 'AMIR_VERSION' ) && version_compare( AMIR_VERSION, '5.13.28', '>=' )
+        && defined( 'AMIR_VERSION' ) && version_compare( AMIR_VERSION, '5.13.29', '>=' )
+        && version_compare(get_option('amir_db_version','0'),'1.49.0','>=')
         && inventory_supported();
 }
 
@@ -55,14 +57,17 @@ function expire_holds( string $table, string $condition ): bool {
     global $wpdb;
     $cutoff = gmdate( 'Y-m-d H:i:s', current_time('timestamp') - PendingExpiry::expire_mins() * 60 );
     $rows = $wpdb->get_results( $wpdb->prepare(
-        "SELECT id, tour_id, tour_date FROM {$table}
-         WHERE payment_gateway='tfc_lab' AND status='pending' AND created_at <= %s AND payment_failed_at IS NULL",
-        $cutoff
+        "SELECT id, tour_id, tour_date, payment_gateway FROM {$table}
+         WHERE status='pending' AND (
+            (payment_gateway='tfc_lab' AND created_at <= %s AND payment_failed_at IS NULL)
+            OR (payment_gateway='tfc_gyg' AND hold_until_utc <= %d)
+         )",
+        $cutoff, time()
     ) . ' AND ' . $condition );
     if ( $wpdb->last_error ) return false;
     foreach ( $rows as $row ) {
         $changed = $wpdb->update( $table, [ 'status' => 'payment_expired' ], [
-            'id' => $row->id, 'status' => 'pending', 'payment_gateway' => 'tfc_lab',
+            'id' => $row->id, 'status' => 'pending', 'payment_gateway'=>$row->payment_gateway,
         ] );
         if ( false === $changed ) return false;
         if ( $changed ) invalidate_month( (int)$row->tour_id, $row->tour_date );
@@ -70,7 +75,7 @@ function expire_holds( string $table, string $condition ): bool {
     return true;
 }
 
-function execute_operation( \WP_REST_Request $request, array &$context ) {
+function execute_operation( \WP_REST_Request $request, array &$context, ?array $gyg = null ) {
     global $wpdb;
     $op = $request->get_url_params()['operation'];
     $p = $request->get_json_params();
@@ -86,7 +91,10 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
         }
     }
     $channel = $p['channel'];
-    $ref = 'LAB-' . strtoupper( substr( hash( 'sha256', $channel . '/' . ( $p['reference'] ?? '' ) ), 0, 16 ) );
+    // Only the authenticated adapter supplies this argument, never the REST body.
+    $gateway = $gyg ? 'tfc_gyg' : 'tfc_lab';
+    $ref = ($gyg ? 'GYG-' : 'LAB-') . strtoupper( substr( hash( 'sha256', $channel . '/' . ( $p['reference'] ?? '' ) ), 0, 16 ) );
+    if ($gyg && $by_reference && $ref !== $gyg['reservation']) return failure('unknown_reference');
     $table = $wpdb->prefix . 'amir_bookings';
     if ( ! $by_reference ) {
         $day = $p['date'] ?? '';
@@ -100,7 +108,9 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             if ( ! is_int( $n ) || $n < (int) ( $key === 'adults' ) || $n > 255 ) return failure( 'invalid_party', 400 );
             $party[$key] = $n;
         }
-        $fingerprint = hash( 'sha256', wp_json_encode( [ $p['product'], $p['option'], $day, $party ] ) );
+        $identity = [ $p['product'], $p['option'], $day, $party ];
+        if ($gyg) $identity[] = [$gyg['start'], $gyg['map']['schedule_id'], $gyg['activity']];
+        $fingerprint = hash( 'sha256', wp_json_encode( $identity ) );
     }
     if ( $op === 'availability' && array_key_exists( 'observed_remaining', $p ) ) {
         $observed = $p['observed_remaining'];
@@ -134,10 +144,14 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
         ) );
         if ( $wpdb->last_error ) return failure( 'retry', 503 );
         if ( $old ) {
-            if ( $old->payment_gateway !== 'tfc_lab' || $old->booking_source !== $channel || $old->gateway_reference !== $p['reference'] ) {
+            if ( $old->payment_gateway !== $gateway || $old->booking_source !== $channel || $old->gateway_reference !== $p['reference'] ) {
                 return failure( 'reference_conflict' );
             }
             if ( ! $by_reference && $old->gateway_charge_id !== $fingerprint ) return failure( 'reference_conflict' );
+            if ($gyg) {
+                if ($old->status === 'confirmed') return failure('reference_conflict');
+                $context['expires'] = (int)$old->hold_until_utc;
+            }
             $tour = (int) $old->tour_id;
             $day = $old->tour_date;
             $context['day']=$day;
@@ -174,13 +188,21 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             if ( ! empty( $map['paused'] ) ) return failure( 'mapping_paused' );
             $tour = (int) ($map['tour_id'] ?? 0);
             $slot = (int) ($map['schedule_id'] ?? 0);
+            if ($gyg && $map !== $gyg['map']) return failure('mapping_changed');
             $t = $wpdb->get_row( $wpdb->prepare(
-                "SELECT t.* FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
+                "SELECT t.*, s.time_start AS slot_start FROM {$wpdb->prefix}amir_tours t JOIN {$wpdb->prefix}amir_tour_schedules s ON s.tour_id=t.id
                  WHERE t.id=%d AND s.id=%d AND t.status='active' AND s.active=1 FOR UPDATE", $tour, $slot
             ) );
             if ( $wpdb->last_error ) return failure( 'retry', 503 );
             if ( ! $t || $t->request_only || $t->custom_quote || $t->provider_id ) return failure( 'unsupported_tour' );
+            if ($gyg && ($t->slot_start !== $gyg['time'] || $t->price_model !== 'percapita'
+                || (int)$t->max_capacity < 1 || ($t->fixed_date && $day !== $t->fixed_date)
+                || $gyg['start'] <= time())) return failure('sold_out');
             $size = array_sum($party);
+            if ($gyg && ($size < $t->min_passengers || $size > $t->max_capacity)) {
+                $context['limits'] = ['min'=>max(1,(int)$t->min_passengers), 'max'=>(int)$t->max_capacity];
+                return failure('participant_limits');
+            }
             if ( ( ! $t->allow_children && $party['children'] ) || ( ! $t->allow_babies && $party['babies'] ) ||
                 $size < $t->min_passengers ) return failure( 'party_restricted' );
             $inventory = inventory_capacity($map, $items, $tour, $slot, $day, $size);
@@ -212,11 +234,12 @@ function execute_operation( \WP_REST_Request $request, array &$context ) {
             $status = $op === 'hold' ? 'pending' : 'confirmed';
             $created = current_time('mysql');
             if ($selection !== null) $party['equipment_selection'] = $selection;
+            if ($gyg) $party['hold_until_utc'] = $context['expires'] = time() + HOUR_IN_SECONDS;
             $insert = $wpdb->insert( $table, $party + [
                 'tour_id' => $tour, 'schedule_id' => $slot, 'tour_date' => $day, 'status' => $status,
                 'booking_source' => $channel, 'booking_ref' => $ref, 'access_token' => BookingManager::generate_access_token(),
                 'customer_name' => 'TourFlow LAB', 'customer_email' => 'test@example.invalid',
-                'payment_gateway' => 'tfc_lab', 'gateway_reference' => $p['reference'], 'gateway_charge_id' => $fingerprint,
+                'payment_gateway' => $gateway, 'gateway_reference' => $p['reference'], 'gateway_charge_id' => $fingerprint,
                 'internal_notes' => 'LAB · ' . $channel . ' · ' . $p['reference'], 'created_at' => $created,
                 'confirmed_at' => $status === 'confirmed' ? $created : null,
             ] );

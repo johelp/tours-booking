@@ -9,9 +9,9 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
   <p>Vincula cada opción externa a una salida de TourFlow. Las pruebas usan el cupo local y no se envían a los marketplaces.</p>
   <?php if (defined('TFC_GYG_TEST') && TFC_GYG_TEST === true) : ?>
     <details class="box">
-      <summary>GetYourGuide · Consulta de cupo en pruebas</summary>
+      <summary>GetYourGuide · Pruebas de esta instalación</summary>
       <p>Usa el mismo producto para todos los horarios de una opción. Elige un código de opción distinto por hora y conserva la misma actividad y el mismo lote.</p>
-      <p>La consulta requiere HTTPS, credenciales de prueba y un producto autorizado. Las reservas externas permanecen desactivadas.</p>
+      <p>La consulta requiere HTTPS, credenciales de prueba y un producto autorizado. <?php echo GYG\holds_enabled() ? 'Carrito activo. Las retenciones descuentan plazas y material durante 60 minutos.' : 'Solo lectura. El carrito está desactivado.'; ?></p>
       <code><?php echo esc_html(rest_url('tourflow-gyg/1/get-availabilities/')); ?></code>
     </details>
   <?php endif; ?>
