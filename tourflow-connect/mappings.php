@@ -136,7 +136,15 @@ function panel(): void {
     $viatorError='';
     $catalog=get_option(Viator\CATALOG,[]);
     $post=($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
-    if ($post && isset($_POST['viator'])) {
+    $siteError='';
+    if ($post && isset($_POST['viator_site'])) {
+        $result=Viator\save_profile(wp_unslash($_POST));
+        if ($result===true) {
+            wp_safe_redirect(add_query_arg('site_saved','1',$url).'#tfc-site',303);
+            exit;
+        }
+        $siteError=$result->get_error_message();
+    } elseif ($post && isset($_POST['viator'])) {
         $result=Viator\handle(wp_unslash($_POST),$_FILES['catalog']??[]);
         if ($result===true) {
             wp_safe_redirect(add_query_arg('catalog','saved',$url).'#tfc-viator',303);

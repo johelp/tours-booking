@@ -1,5 +1,7 @@
 # Roadmap de TourFlow para turismo activo
 
+**[Connect 0.20.0 · Perfil Viator por instalación y guía de sandbox](RELEVO-VIATOR-0200.md)** · TourFlow 5.13.31 DB 1.50.0. Pruebas internas, sin conexión externa con Viator.
+
 **[Connect 0.19.0 · Vínculos Viator por salida](RELEVO-VIATOR-0190.md)** · [Catálogo CSV](RELEVO-VIATOR-0180.md). Laboratorio local. API de Viator pendiente.
 
 **[Connect 0.17.0 · Modificaciones OCTO, grupos, horarios abiertos y diagnóstico](RELEVO-CONNECT-0170.md)** · [Reservas OCTO](RELEVO-OCTO-0140.md) · [GetYourGuide](RELEVO-GYG-0120.md). Laboratorio con TourFlow 5.13.31 DB 1.50.0.

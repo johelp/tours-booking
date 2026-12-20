@@ -1,4 +1,6 @@
-# Validación de reservas de marketplaces · Connect 0.19.0
+# Validación de reservas de marketplaces · Connect 0.20.0
+
+[Configurar el proveedor de Viator por instalación](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0200.md). En staging se empieza en revisión. Para simular reservas activar el perfil de pruebas.
 
 [Vincular cada hora de Viator a una salida local](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0190.md). Consultas de laboratorio por hora con start_time.
 
@@ -8,7 +10,7 @@
 Para probar la consulta, el carrito y los avisos de GetYourGuide consulta [la configuración adicional](PLATAFORMAS.md). El resto de esta guía describe el laboratorio interno.
 ## 1. Preparar WordPress
 
-Instala TourFlow 5.13.31 y después Connect 0.17.0 en un WordPress desechable con PHP 8.1 o superior e InnoDB. Usa HTTPS, datos ficticios y zona Europe/Madrid para La Herradura. Aísla correos, pagos, mensajes, tareas programadas y conexiones externas. Toma una instantánea inicial. El laboratorio consume plazas y escribe reservas en esa instalación.
+Instala TourFlow 5.13.31 y después Connect 0.20.0 en un WordPress desechable con PHP 8.1 o superior e InnoDB. Usa HTTPS, datos ficticios y zona Europe/Madrid para La Herradura. Aísla correos, pagos, mensajes, tareas programadas y conexiones externas. Toma una instantánea inicial. El laboratorio consume plazas y escribe reservas en esa instalación.
 
 En wp-config.php, antes de cargar wp-settings.php, ajusta las constantes existentes o añádelas una sola vez. Nunca reclasifiques producción como staging.
 

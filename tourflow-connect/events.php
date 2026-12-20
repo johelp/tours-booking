@@ -170,6 +170,7 @@ function event_label(string $result): string {
         'invalid_date'=>'Fecha no válida','invalid_party'=>'Revisa las cantidades de participantes',
         'invalid_quantity'=>'Cantidad inválida','unknown_reference'=>'Referencia desconocida',
         'unsupported_tour'=>'Actividad u horario no disponible','reference_conflict'=>'Referencia en conflicto',
+        'viator_review'=>'Revisa el perfil de Viator antes de reservar.','invalid_start_time'=>'Selecciona una hora de Viator.',
         'mapping_changed'=>'El vínculo cambió. Vuelve a seleccionarlo.','retry'=>'Servicio ocupado. Reintenta más tarde.',
         'forbidden'=>'Acceso denegado o sesión caducada.','manual_review'=>'Revisar manualmente',
     ][$result] ?? $result;

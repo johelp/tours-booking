@@ -82,7 +82,7 @@ function stage(string $csv): array|\WP_Error {
     $data=parse_catalog($csv);
     if (is_wp_error($data)) return $data;
     $old=get_option(CATALOG,[]);
-    if ($old && $old['supplier']!==$data['supplier']) return problem('Este sitio ya tiene otro proveedor de Viator.');
+    if (!accepts_supplier($data['supplier']) || ($old && $old['supplier']!==$data['supplier'])) return problem('Este sitio ya tiene otro proveedor de Viator.');
     $preview=['data'=>$data,'revision'=>revision($old),'token'=>wp_generate_uuid4()];
     if (!set_transient(preview_key(),$preview,10*MINUTE_IN_SECONDS)) return problem('No se pudo preparar la vista previa.');
     return $preview;
@@ -105,8 +105,10 @@ function handle(array $input,array $file): array|bool|\WP_Error {
     if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,5)',$lock))!==1) return problem('Hay otra importación en curso.');
     try {
         wp_cache_delete(CATALOG,'options');
+        wp_cache_delete(PROFILE,'options');
         wp_cache_delete('notoptions','options');
         $old=get_option(CATALOG,[]);
+        if (!accepts_supplier($draft['data']['supplier'])) return problem('El proveedor no coincide con esta instalación.');
         if (revision($old)!==$draft['revision']) return problem('El catálogo cambió. Repite la vista previa.');
         if ($old!==$draft['data'] && !update_option(CATALOG,$draft['data'],false)) return problem('No se pudo guardar el catálogo.');
         delete_transient(preview_key());

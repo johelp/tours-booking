@@ -80,8 +80,8 @@ expect_mapping(count(all_mappings())===1,'preserved code mapping');
 
 // A single Viator option can have multiple independent departures.
 use TourFlowConnect\Viator as V;
-if (get_option(V\CATALOG,null)!==null) exit(2);
-register_shutdown_function(static function(){delete_option(V\CATALOG);});
+if (get_option(V\CATALOG,null)!==null || get_option(V\PROFILE,null)!==null) exit(2);
+register_shutdown_function(static function(){delete_option(V\CATALOG);delete_option(V\PROFILE);});
 $catalog=V\parse_catalog(implode(',',V\HEADER)."\n".'001,Demo,RUTA-12,Ruta en bicicleta,AM,10:00 15:00,DEFAULT,,,,,,FALSE');
 $wpdb->insert($prefix.'tour_schedules',['tour_id'=>$tour,'time_start'=>'15:00','time_end'=>'17:00']);
 $later=$wpdb->insert_id;
@@ -122,6 +122,34 @@ if (getenv('TF_RENDER_DEPARTURES')) {
     ManagerPanel::maybe_render();
 }
 $ref=['reference'=>$slug];
+$profileForm=static function($mode='review'){
+    return ['supplier'=>'001','mode'=>$mode,'nonce'=>wp_create_nonce('tfc-viator-site'),
+        'revision'=>V\site_form_key(get_option(V\PROFILE,[]),get_option(V\CATALOG,[]))];
+};
+$form=$profileForm();
+expect_mapping(is_wp_error(V\save_profile(['nonce'=>'bad']+$form)),'site nonce');
+expect_mapping(is_wp_error(V\save_profile(['supplier'=>'002']+$form)),'site supplier');
+wp_set_current_user($uid);
+expect_mapping(is_wp_error(V\save_profile($profileForm())),'manager cannot configure site');
+wp_set_current_user(1);
+expect_mapping(V\save_profile($form)===true,'site review');
+expect_mapping(is_wp_error(V\save_profile($form)),'stale site form');
+expect_mapping(lookup_mapping($early+$ref,'hold')['code']==='viator_review','review blocks holds');
+expect_mapping(lookup_mapping($early)['remaining']===4,'review permits availability');
+$zone='America/Cancun';
+$home='https://example.invalid';
+add_filter('pre_option_timezone_string',static function()use(&$zone){return $zone;});
+add_filter('pre_option_home',static function()use(&$home){return $home;});
+expect_mapping(is_wp_error(V\save_profile($profileForm('test'))),'isolation confirmation required');
+$testForm=['verified'=>'yes']+$profileForm('test');
+expect_mapping(V\save_profile($testForm)===true,'enable local test');
+expect_mapping(lookup_mapping($payload+$ref,'book')['code']==='invalid_start_time','test requires exact start');
+$home='https://clone.invalid';
+expect_mapping(lookup_mapping($early+$ref,'book')['code']==='viator_review','clone blocked');
+$home='https://example.invalid';
+$zone='Europe/Madrid';
+expect_mapping(lookup_mapping($early+$ref,'hold')['code']==='viator_review','zone drift blocked');
+$zone='America/Cancun';
 expect_mapping(lookup_mapping($early+$ref,'hold')['status']==='pending','hold morning seats');
 expect_mapping(lookup_mapping($early+$ref,'hold')['replayed']===true,'idempotent hold');
 expect_mapping(lookup_mapping($late+$ref,'hold')['code']==='reference_conflict','reference cannot switch times');
@@ -133,6 +161,8 @@ update_option(V\CATALOG,$catalog,false);
 expect_mapping(lookup_mapping($early)['code']==='mapping_changed','removed start blocked');
 expect_mapping($create('10:00',$slot,$oldId)->get_error_code()==='mapping_changed','stale form blocked');
 
+expect_mapping(V\save_profile($profileForm())===true,'return to review');
+expect_mapping(lookup_mapping(['channel'=>'viator']+$ref,'confirm')['code']==='viator_review','review blocks confirmations');
 expect_mapping(lookup_mapping(['channel'=>'viator']+$ref,'cancel')['status']==='cancelled_client','cancel after removal by reference');
 
 unset($_GET['departure'],$_GET['edit']);

@@ -1,4 +1,6 @@
-# TourFlow Connect 0.19.0 · Laboratorio
+# TourFlow Connect 0.20.0 · Laboratorio
+
+[Configurar el proveedor de Viator por instalación](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0200.md). En staging se empieza en revisión. Para simular reservas activar el perfil de pruebas.
 
 [Vincular cada hora de Viator a una salida local](https://github.com/johelp/tours-booking/blob/tourflow/operaciones/RELEVO-VIATOR-0190.md). Consultas de laboratorio por hora con start_time.
 

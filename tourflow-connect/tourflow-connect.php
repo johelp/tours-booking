@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.19.0
+ * Version: 0.20.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -24,6 +24,7 @@ require_once __DIR__ . '/gyg-bookings.php';
 require_once __DIR__ . '/gyg-notify.php';
 require_once __DIR__ . '/connections.php';
 require_once __DIR__ . '/viator.php';
+require_once __DIR__ . '/viator-site.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
@@ -154,6 +155,12 @@ function execute_operation( \WP_REST_Request $request, array &$context, ?array $
     }
     $committed = false;
     try {
+        if ($channel==='viator' && in_array($op,['hold','book','confirm'],true)) {
+            foreach ([Viator\PROFILE,Viator\CATALOG,'notoptions'] as $name) wp_cache_delete($name,'options');
+            $siteMode=Viator\site_mode(get_option(Viator\PROFILE,[]),get_option(Viator\CATALOG,[]));
+            if (!in_array($siteMode,['test','local'],true)) return failure('viator_review',403);
+            if ($siteMode==='test' && !$by_reference && !isset($p['start_time'])) return failure('invalid_start_time',400);
+        }
         $scope = $by_reference ? $wpdb->prepare( 'booking_ref=%s', $ref ) : $wpdb->prepare( 'tour_date BETWEEN DATE_SUB(%s, INTERVAL 2 DAY) AND DATE_ADD(%s, INTERVAL 2 DAY)', $day, $day );
         if ( ! expire_holds( $table, $scope ) ) return failure( 'retry', 503 );
         if ( false === $wpdb->query( 'START TRANSACTION' ) ) return failure( 'storage_error', 503 );

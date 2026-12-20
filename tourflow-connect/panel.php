@@ -7,6 +7,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 <section class="tfc">
   <div class="head"><h1>Canales</h1><span class="chip warn">Laboratorio</span></div>
   <?php require __DIR__."/dashboard.php"; ?>
+  <?php require __DIR__.'/viator-settings.php'; ?>
   <?php require __DIR__."/viator-panel.php"; ?>
   <?php if (Octo\active()) : ?>
     <details class="box">
