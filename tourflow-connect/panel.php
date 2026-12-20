@@ -6,7 +6,7 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
 <?php require __DIR__.'/styles.php'; ?>
 <section class="tfc">
   <div class="head"><h1>Canales</h1><span class="chip warn">Laboratorio</span></div>
-  <p>Vincula cada opción externa a una salida de TourFlow. Las pruebas usan el inventario de esta instalación.</p>
+  <?php require __DIR__."/dashboard.php"; ?>
   <?php if (Octo\active()) : ?>
     <details class="box">
       <summary><?php echo Octo\writes_enabled() ? 'OCTO · Reservas de prueba' : 'OCTO · Solo lectura'; ?></summary>
@@ -64,7 +64,6 @@ $lots = inventory_supported() ? \AmirBooking\Core\Equipment::catalog() : [];
   <?php endif; ?>
   <?php if ($error) : ?><p role="alert" class="box warn"><?php echo esc_html($error); ?></p>
   <?php elseif (isset($_GET['saved'])) : ?><p role="status" class="box">Cambios guardados.</p><?php endif; ?>
-  <div class="actions"><a href="<?php echo esc_url(\TourFlow\Panel\ManagerPanel::url('tf-monitor')); ?>">Actividad de canales →</a></div>
   <form class="box" id="tfc-form" method="post" action="<?php echo esc_url($url); ?>">
     <h2><?php echo $editing ? 'Editar vínculo' : 'Nuevo vínculo'; ?></h2>
     <?php $fields($editing ? $edit : ''); ?>

@@ -18,10 +18,14 @@ add_action('rest_api_init', static function () {
     ]);
 });
 
-function authorized(\WP_REST_Request $request): bool {
-    if (!is_ssl() || !defined('TFC_GYG_USER') || !defined('TFC_GYG_PASSWORD')
+function credentials_configured(): bool {
+    return !(!defined('TFC_GYG_USER') || !defined('TFC_GYG_PASSWORD')
         || !is_string(TFC_GYG_USER) || !is_string(TFC_GYG_PASSWORD)
-        || TFC_GYG_USER === '' || TFC_GYG_PASSWORD === '' || str_contains(TFC_GYG_USER, ':')) return false;
+        || TFC_GYG_USER === '' || TFC_GYG_PASSWORD === '' || str_contains(TFC_GYG_USER, ':'));
+}
+
+function authorized(\WP_REST_Request $request): bool {
+    if (!is_ssl() || !credentials_configured()) return false;
     $header = $request->get_header('authorization');
     if ($header === null && isset($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'])) {
         $pair = $_SERVER['PHP_AUTH_USER'].':'.$_SERVER['PHP_AUTH_PW'];

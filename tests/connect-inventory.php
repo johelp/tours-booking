@@ -142,10 +142,25 @@ foreach (['Tour','Rental','Buffer','After','Single'] as $i=>$option) {
     stock_check(link_lot($channel,$option,$slots[$i===4?1:$i],$i===4?$single:$double)===true,"link $option");
     $bodies[$i]=compact('channel','option')+['product'=>product_for($option),'adults'=>1,'date'=>$day];
 }
+foreach (['gyg','octo'] as $key) {
+    delete_transient('tfc_incident_'.$key);
+}
+register_shutdown_function(static function(){
+    foreach (['gyg','octo'] as $key) delete_transient('tfc_incident_'.$key);
+});
+$probe=new WP_REST_Request('GET','/tourflow-gyg/1/get-availabilities/');
+$probe->set_header('authorization','Basic '.base64_encode('fixture:wrong'));
+rest_do_request($probe);
+$event=get_transient('tfc_incident_gyg');
+stock_check(($event['reason']??'')==='auth' && count($event)===3,'GYG HTTP 200 auth incident without payload');
+if (getenv('TF_RENDER_PANEL') && defined('TFC_OCTO_TEST')) link_lot('octo','Rental',$slots[1],$double);
 ob_start();
 TourFlowConnect\panel();
 $html=ob_get_clean();
 stock_check(str_contains($html,'Material · Doble') && str_contains($html,'lot:'.$single),'panel shows mapped stock');
+stock_check(str_contains($html,'Revisa HTTPS y las credenciales') && !str_contains($html,TFC_GYG_PASSWORD),'safe incident in dashboard');
+TourFlowConnect\record_incident(new WP_REST_Response(['data'=>[]]),[],$probe);
+stock_check(!get_transient('tfc_incident_gyg'),'same operation clears incident');
 if (getenv("TF_RENDER_PANEL")) {
     $_COOKIE[TourFlow\Panel\ManagerAuth::COOKIE_NAME]=TourFlow\Panel\ManagerAuth::issue_token(1);
     $GLOBALS["wp_query"]->set(TourFlow\Panel\ManagerPanel::QUERY_VAR,"tf-connect");

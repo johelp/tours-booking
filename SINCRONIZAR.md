@@ -1,9 +1,9 @@
 # Continuar TourFlow desde otro equipo
 
-**[Connect 0.14.0 · Reservas OCTO](RELEVO-OCTO-0140.md)** · [Admisión de Viator](RELEVO-OCTO-0130.md) · [GetYourGuide](RELEVO-GYG-0120.md). Solo con TourFlow 5.13.30 DB 1.50.0 en pruebas.
+**[Connect 0.17.0 · Modificaciones OCTO, grupos, horarios abiertos y diagnóstico](RELEVO-CONNECT-0170.md)** · [Reservas OCTO](RELEVO-OCTO-0140.md) · [GetYourGuide](RELEVO-GYG-0120.md). Laboratorio con TourFlow 5.13.31 DB 1.50.0.
 
 
-La entrega 5.13.30 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.
+La entrega 5.13.31 está en la rama `tourflow/operaciones` de [johelp/tours-booking](https://github.com/johelp/tours-booking/tree/tourflow/operaciones). Usa una cuenta con acceso al repositorio.
 
 ## Primera copia para desarrollo
 

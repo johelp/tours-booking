@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TourFlow Connect · Laboratorio
  * Description: Pruebas privadas de reservas externas. Solo en entornos aislados.
- * Version: 0.16.0
+ * Version: 0.17.0
  * Requires PHP: 8.1
  * Requires Plugins: amir-booking
  */
@@ -22,6 +22,7 @@ require_once __DIR__ . '/getyourguide.php';
 require_once __DIR__ . '/gyg-reservations.php';
 require_once __DIR__ . '/gyg-bookings.php';
 require_once __DIR__ . '/gyg-notify.php';
+require_once __DIR__ . '/connections.php';
 
 function enabled(): bool {
     return in_array( wp_get_environment_type(), [ 'local', 'development', 'staging' ], true )
