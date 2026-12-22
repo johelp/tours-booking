@@ -665,6 +665,33 @@ class ManagerPanel {
 	// ==================== SHELL / NAV ====================
 
 	/**
+	 * Los formularios de filtro de las pantallas reusadas de wp-admin
+	 * (Reservas, Liquidación de partners, Modo campo...) son `<form method="get">`
+	 * sin `action`: enviarían a la URL actual con SOLO sus campos, perdiendo
+	 * `tourflow_manager_page`, y WordPress mostraría el blog. Se les agrega la
+	 * acción correcta y el campo oculto del panel. Los que ya traen `action`
+	 * (Panel rápido) no se tocan.
+	 */
+	private static function fix_get_forms( string $html ): string {
+		$page   = (string) get_query_var( self::QUERY_VAR );
+		$action = esc_url( get_site_url( null, '/index.php' ) );
+		if ( $page === '' ) {
+			return $html;
+		}
+		return preg_replace_callback(
+			'/<form\b([^>]*)>/i',
+			function ( $m ) use ( $page, $action ) {
+				$attrs = $m[1];
+				if ( ! preg_match( '/method\s*=\s*["\']get["\']/i', $attrs ) || preg_match( '/\baction\s*=/i', $attrs ) ) {
+					return $m[0];
+				}
+				return '<form' . $attrs . ' action="' . $action . '"><input type="hidden" name="' . esc_attr( self::QUERY_VAR ) . '" value="' . esc_attr( $page ) . '">';
+			},
+			$html
+		);
+	}
+
+	/**
 	 * Sin `wp_head()`/`wp_footer()` — HTML propio completo. Carga el CSS de
 	 * admin de WordPress (common/forms/buttons/dashicons) + admin.css/
 	 * panel.css propios, para poder reusar `.button`/`.notice`/`.wrap`/
@@ -747,7 +774,7 @@ do_action( 'tourflow_manager_panel_head' );
 </head>
 <body class="wp-core-ui tfp-body<?php echo $with_nav ? '' : ' tfp-body--login'; ?>">
 <?php
-echo $body;
+echo self::fix_get_forms( $body );
 if ( $with_media ) {
 	wp_print_scripts();
 	wp_print_media_templates();

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  TourFlow
  * Description:  Sistema de reservas y gestión de tours para operadoras. Sin WooCommerce. Multisite ready.
- * Version:      5.14.0-rc1.6
+ * Version:      5.14.0-rc1.7
  * Author:       TourFlow
  * Text Domain:  amir-booking
  * Domain Path:  /languages
@@ -14,7 +14,7 @@
 defined( 'ABSPATH' ) || exit;
 
 // ── Constantes ────────────────────────────────────────────────────────────────
-define( 'AMIR_VERSION',     '5.14.0-rc1.6' );
+define( 'AMIR_VERSION',     '5.14.0-rc1.7' );
 define( 'AMIR_PLUGIN_FILE', __FILE__ );
 define( 'AMIR_PLUGIN_DIR',  plugin_dir_path( __FILE__ ) );
 define( 'AMIR_PLUGIN_URL',  plugin_dir_url( __FILE__ ) );
