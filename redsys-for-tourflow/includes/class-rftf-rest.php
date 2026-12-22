@@ -40,6 +40,13 @@ class Rest {
 			return new \WP_REST_Response( [ 'received' => true ], 200 ); // notificación que no nos interesa procesar
 		}
 
+		// Cobros adicionales (núcleo 5.13.50+): tienen su propia referencia.
+		$charge = self::find_charge( $event );
+		if ( $charge ) {
+			self::handle_charge_event( $gateway, $charge, $event );
+			return new \WP_REST_Response( [ 'received' => true ], 200 );
+		}
+
 		global $wpdb;
 		$booking = $wpdb->get_row( $wpdb->prepare(
 			"SELECT * FROM {$wpdb->prefix}amir_bookings WHERE gateway_reference = %s",
@@ -88,5 +95,89 @@ class Rest {
 		}
 
 		return new \WP_REST_Response( [ 'received' => true ], 200 );
+	}
+
+	/**
+	 * El cobro adicional al que corresponde la notificación, o null. Si el
+	 * pedido ya no está guardado (un intento anterior, descartado tras un
+	 * rechazo) se reconoce por Ds_MerchantData, que viaja dentro de los
+	 * parámetros firmados.
+	 */
+	private static function find_charge( PaymentEvent $event ): ?object {
+		if ( ! class_exists( '\AmirBooking\Core\BookingCharges' ) ) {
+			return null; // núcleo anterior a los cobros adicionales
+		}
+		$charge = \AmirBooking\Core\BookingCharges::by_reference( (string) $event->gateway_reference );
+		if ( $charge ) {
+			return $charge;
+		}
+
+		$raw  = (string) ( $event->raw['DS_MERCHANTDATA'] ?? '' );
+		$data = json_decode( $raw, true )
+			?: json_decode( html_entity_decode( rawurldecode( $raw ), ENT_QUOTES ), true );
+		$ref  = is_array( $data ) ? (string) ( $data['booking_ref'] ?? '' ) : '';
+		$id   = Gateway::charge_id_from_ref( $ref );
+		if ( ! $id ) {
+			return null;
+		}
+
+		$charge  = \AmirBooking\Core\BookingCharges::get( $id );
+		$booking = $charge ? ( new \AmirBooking\Core\BookingManager() )->get_booking( (int) $charge->booking_id ) : null;
+		// La referencia completa tiene que coincidir, no solo el número de cobro.
+		return $booking && $ref === $booking->booking_ref . '-C' . $id ? $charge : null;
+	}
+
+	private static function handle_charge_event( Gateway $gateway, object $charge, PaymentEvent $event ): void {
+		PaymentEventLogger::log(
+			(int) $charge->booking_id, $gateway->id(), 'webhook_' . $event->type, $event->reason, $event->raw
+		);
+
+		if ( $event->type === PaymentEvent::FAILED ) {
+			// Redsys no deja repetir un número de pedido: el próximo intento
+			// del cliente necesita uno nuevo.
+			if ( method_exists( '\AmirBooking\Core\BookingCharges', 'discard_attempt' ) ) {
+				\AmirBooking\Core\BookingCharges::discard_attempt( (int) $charge->id, (string) $event->gateway_reference );
+			}
+			return;
+		}
+
+		if ( $event->type !== PaymentEvent::SUCCEEDED ) {
+			return;
+		}
+
+		// Un segundo pedido aprobado del mismo cobro es plata cobrada dos veces:
+		// no se devuelve solo, se deja avisado.
+		if ( in_array( $charge->status, [ 'paid', 'refunded' ], true ) ) {
+			if ( (string) $charge->gateway_charge_id !== (string) $event->charge_reference ) {
+				self::flag_duplicate_payment( $gateway, $charge, (string) $event->charge_reference );
+			}
+			return;
+		}
+
+		\AmirBooking\Core\BookingCharges::mark_paid( (int) $charge->id, (string) $event->charge_reference, $gateway->id() );
+	}
+
+	private static function flag_duplicate_payment( Gateway $gateway, object $charge, string $order ): void {
+		global $wpdb;
+		$message = sprintf( 'El cobro "%s" recibió un segundo pago (pedido Redsys %s). Devolvelo desde el portal de Redsys.', $charge->concept, $order );
+
+		// Redsys reintenta las notificaciones: un solo aviso por pedido.
+		$seen = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM {$wpdb->prefix}amir_payment_events
+			 WHERE booking_id = %d AND event_type = 'duplicate_charge_payment' AND message = %s",
+			(int) $charge->booking_id, $message
+		) );
+		if ( $seen > 0 ) {
+			return;
+		}
+
+		PaymentEventLogger::log( (int) $charge->booking_id, $gateway->id(), 'duplicate_charge_payment', $message );
+		$wpdb->insert( "{$wpdb->prefix}amir_notifications", [
+			'type'    => 'duplicate_charge_payment',
+			'title'   => 'Cobro adicional pagado dos veces',
+			'message' => $message,
+			'data'    => wp_json_encode( [ 'booking_id' => (int) $charge->booking_id ] ),
+			'is_read' => 0,
+		], [ '%s', '%s', '%s', '%s', '%d' ] );
 	}
 }

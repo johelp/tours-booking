@@ -20,23 +20,17 @@ final class Plugin {
 
     private function __construct() {}
 
-    /**
-     * ¿Está activo el módulo de habitaciones? Solo existe en Pro Max y se
-     * puede apagar en Configuración → Módulos (los datos no se borran).
-     * Default '1': los sitios que ya usan habitaciones no cambian.
-     */
-    public static function rooms_enabled(): bool {
-        return AMIR_EDITION === 'pro_max' && (string) get_option( 'amir_module_rooms', '1' ) === '1';
-    }
-
     public function init(): void {
+        // Antes que cualquier registro: ver Modules::seed_default().
+        \TourFlow\Core\Modules::seed_default();
+
         // ── Custom Post Type ──────────────────────────────────────────────
         ( new \AmirBooking\CPT\TourPostType() )->register();
 
         // Habitaciones (Pro Max, CONTRIBUTING.md § 16) — namespace nuevo
         // TourFlow\, no-op si AMIR_EDITION !== 'pro_max' (ver
         // RoomPostType::register()).
-        if ( self::rooms_enabled() && class_exists( \TourFlow\Rooms\RoomPostType::class ) ) {
+        if ( class_exists( \TourFlow\Rooms\RoomPostType::class ) ) {
             ( new \TourFlow\Rooms\RoomPostType() )->register();
         }
         if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomConfirmationEmail::class ) ) {
@@ -45,6 +39,11 @@ final class Plugin {
         }
         if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Cart\CartConfirmationEmail::class ) ) {
             add_action( 'flow_cart_confirmed', [ \TourFlow\Cart\CartConfirmationEmail::class, 'send_for' ] );
+            // Aviso al admin consolidado por carrito (pedido del cliente
+            // 2026-11-19) — mismo hook, mismo "único ganador" que ya evita
+            // duplicados; send_confirmation() suprime el aviso individual
+            // por ítem cuando hay cart_group_id, ver class-email-dispatcher.php.
+            add_action( 'flow_cart_confirmed', [ new \AmirBooking\Emails\EmailDispatcher(), 'notify_admin_cart_confirmed' ] );
         }
 
         // Google Calendar, un solo sentido (Pro Max, § 15.4/§ 16 CONTRIBUTING.md).
@@ -93,6 +92,7 @@ final class Plugin {
             ( new \AmirBooking\Api\ToursController() )->register_routes();
             ( new \AmirBooking\Api\AvailabilityController() )->register_routes();
             ( new \AmirBooking\Api\BookingController() )->register_routes();
+            ( new \AmirBooking\Api\ChargeController() )->register_routes();
             ( new \AmirBooking\Api\PricesController() )->register_routes();
             ( new \AmirBooking\Api\NotificationsController() )->register_routes();
             // Formularios de Contacto/Grupos del frontend headless (pedido
@@ -117,14 +117,14 @@ final class Plugin {
 
             // Habitaciones (Pro Max, CONTRIBUTING.md § 16) — namespace REST
             // nuevo flow/v1, no-op si AMIR_EDITION !== 'pro_max'.
-            if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomBookingController::class ) ) {
+            if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Rooms\RoomBookingController::class ) ) {
                 ( new \TourFlow\Rooms\RoomBookingController() )->register_routes();
             }
-            if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Cart\CartController::class ) ) {
+            if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Cart\CartController::class ) ) {
                 ( new \TourFlow\Cart\CartController() )->register_routes();
             }
             // Flujo continuo (§ 16.15 CONTRIBUTING.md) — destacados/catálogo por rango de fechas.
-            if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Discovery\DiscoveryController::class ) ) {
+            if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Discovery\DiscoveryController::class ) ) {
                 ( new \TourFlow\Discovery\DiscoveryController() )->register_routes();
             }
         } );
@@ -189,19 +189,19 @@ final class Plugin {
 
         // Pro Max: buscador de habitaciones (§ 16 CONTRIBUTING.md) — sin
         // alias amir_*, es feature nueva, no hay contenido viejo que migrar.
-        if ( self::rooms_enabled() && class_exists( \TourFlow\Rooms\RoomShortcodes::class ) ) {
+        if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Rooms\RoomShortcodes::class ) ) {
             add_shortcode( 'flow_room_search', [ \TourFlow\Rooms\RoomShortcodes::class, 'room_search' ] );
             add_shortcode( 'flow_room_list',   [ \TourFlow\Rooms\RoomShortcodes::class, 'room_list'   ] );
         }
 
         // Pro Max: flujo continuo de descubrimiento (§ 16.15 CONTRIBUTING.md).
-        if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Discovery\DiscoveryShortcodes::class ) ) {
+        if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Discovery\DiscoveryShortcodes::class ) ) {
             add_shortcode( 'flow_discovery', [ \TourFlow\Discovery\DiscoveryShortcodes::class, 'discovery' ] );
         }
 
         // Pro Max: flujo Explorar, búsqueda-primero (§ 16.46 CONTRIBUTING.md)
         // — convive con flow_discovery, no lo reemplaza.
-        if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Discovery\ExploreShortcodes::class ) ) {
+        if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Discovery\ExploreShortcodes::class ) ) {
             add_shortcode( 'flow_explore', [ \TourFlow\Discovery\ExploreShortcodes::class, 'explore' ] );
 
             // Barra de búsqueda standalone para el hero de un home, redirige
@@ -215,7 +215,7 @@ final class Plugin {
         // catálogo de Extras globales (TourFlow → 🎁 Extras globales) y el
         // checkout de carrito existente, no tiene sentido en Lite/Pro sin
         // esa pantalla admin.
-        if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Cart\ProductShortcode::class ) ) {
+        if ( \TourFlow\Core\Modules::promax() && class_exists( \TourFlow\Cart\ProductShortcode::class ) ) {
             add_shortcode( 'flow_product', [ \TourFlow\Cart\ProductShortcode::class, 'product' ] );
         }
 
@@ -246,7 +246,7 @@ final class Plugin {
         // — el monto quedaba calculado en la base sin avisarle nunca a la
         // pasarela. Se resuelve acá contra el gateway con el que se cobró
         // esa reserva específica (no necesariamente el gateway "default").
-        add_action( 'amir_process_gateway_refund', function ( int $booking_id, float $refund_mxn ) {
+        add_action( 'amir_process_gateway_refund', function ( int $booking_id, float $refund_mxn, ?object $charge = null ) {
             global $wpdb;
             $booking = $wpdb->get_row( $wpdb->prepare(
                 "SELECT * FROM {$wpdb->prefix}amir_bookings WHERE id = %d", $booking_id
@@ -255,8 +255,13 @@ final class Plugin {
                 return;
             }
 
-            $gateway          = \AmirBooking\Payments\PaymentGatewayFactory::for_booking( $booking );
-            $charge_reference = $booking->gateway_charge_id ?: $booking->stripe_charge_id;
+            // $charge: cobro adicional (BookingCharges), con su propia pasarela y cargo.
+            $gateway          = $charge
+                ? \AmirBooking\Payments\PaymentGatewayFactory::make( (string) $charge->payment_gateway )
+                : \AmirBooking\Payments\PaymentGatewayFactory::for_booking( $booking );
+            $charge_reference = $charge
+                ? (string) $charge->gateway_charge_id
+                : ( $booking->gateway_charge_id ?: $booking->stripe_charge_id );
 
             if ( ! $gateway || ! $gateway->is_configured() || empty( $charge_reference ) ) {
                 \AmirBooking\Payments\PaymentEventLogger::log(
@@ -276,7 +281,7 @@ final class Plugin {
                 '',
                 [ 'amount_mxn' => $refund_mxn, 'charge_reference' => $charge_reference ]
             );
-        }, 10, 2 );
+        }, 10, 3 );
 
         // ── Marketplace de proveedores: ledger de liquidación ─────────────
         // BookingManager::provider_approve() dispara esta acción — genera

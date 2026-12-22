@@ -44,7 +44,7 @@ class ReportsPage {
 
         $summary = $this->get_summary( $from, $until );
         $by_tour = $this->get_by_tour( $from, $until );
-        $by_room = AMIR_EDITION === 'pro_max' ? $this->get_by_room( $from, $until ) : [];
+        $by_room = \TourFlow\Core\Modules::promax() ? $this->get_by_room( $from, $until ) : [];
         $by_source = $this->get_by_source( $from, $until );
         $by_month  = $this->get_by_month();
         ?>
@@ -170,7 +170,7 @@ class ReportsPage {
                habitaciones no aparece ahí. Esta tabla lo muestra aparte para
                que "por tour" + "por habitación" reconcilien con el KPI
                "Ingresos" de arriba (que sí incluye todo, sin JOIN). -->
-          <?php if ( AMIR_EDITION === 'pro_max' ) : ?>
+          <?php if ( \TourFlow\Core\Modules::promax() ) : ?>
           <div class="ab-section">
             <h3>🛏 <?php echo esc_html( $this->tt( 'Ingresos por habitación', 'Revenue by room' ) ); ?></h3>
             <?php if (empty($by_room)) : ?>

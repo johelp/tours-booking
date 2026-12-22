@@ -1596,3 +1596,174 @@ msgstr[1] "%d sites need a database update."
 
 msgid "Pago no completado"
 msgstr "Payment not completed"
+
+msgid "La política de cancelación no se guardó (se mantiene la anterior). Revisá que el tramo parcial sea más cercano a la salida que el reembolso total, y que el porcentaje esté entre 1 y 99."
+msgstr "The cancellation policy was not saved (the previous one stays). Check that the partial tier is closer to departure than the full refund, and that the percentage is between 1 and 99."
+
+msgid "Ninguna reserva individual puede tener menos personas que este número (ej. un tour que solo tiene sentido operar en pareja o más). Para exigir un total por salida (ej. 15 personas en el bus) usá \"Mínimo por salida\", más abajo."
+msgstr "No single booking can have fewer people than this number (e.g. a tour that only makes sense for two or more). To require a total per departure (e.g. 15 people on the bus), use \"Minimum per departure\" below."
+
+msgid "👥 Totales por salida (opcional)"
+msgstr "👥 Totals per departure (optional)"
+
+msgid "Una <strong>salida</strong> es este tour en una fecha, <strong>sumando todos sus horarios</strong> (ej. un bus con dos puntos de encuentro). Dejá 0 para no usarlo."
+msgstr "A <strong>departure</strong> is this tour on one date, <strong>adding up all its time slots</strong> (e.g. a bus with two meeting points). Leave 0 to not use it."
+
+msgid "Cupo máximo por salida"
+msgstr "Maximum per departure"
+
+msgid "Tope compartido entre todos los horarios. La \"Capacidad máxima\" de arriba sigue siendo el tope de cada horario: gana el más ajustado. No aplica a precio por grupo."
+msgstr "Limit shared by all time slots. The \"Maximum capacity\" above is still the limit of each slot: the tighter one applies. Not used for group pricing."
+
+msgid "Mínimo por salida"
+msgstr "Minimum per departure"
+
+msgid "Solo avisa por email al administrador si la salida no llega con las reservas confirmadas. No bloquea reservas ni cancela nada."
+msgstr "Only emails the administrator if the departure falls short with confirmed bookings. It does not block bookings or cancel anything."
+
+msgid "Avisar con cuántos días de anticipación"
+msgstr "How many days ahead to warn"
+
+msgid "Si prometés avisar al cliente con 7 días, poné 9 o 10 para tener margen."
+msgstr "If you promise to notify customers 7 days ahead, use 9 or 10 to have some margin."
+
+msgid "días antes"
+msgstr "days before"
+
+msgid "horas antes"
+msgstr "hours before"
+
+msgid "↩️ Cancelaciones y reembolsos"
+msgstr "↩️ Cancellations and refunds"
+
+msgid "Cuánto se devuelve cuando <strong>el cliente</strong> cancela. Las cancelaciones por clima o por mínimo no alcanzado devuelven siempre el 100%. Cada reserva guarda la política vigente al momento de reservar: cambiarla acá no afecta reservas ya hechas."
+msgstr "How much is refunded when <strong>the customer</strong> cancels. Weather and minimum-not-reached cancellations always refund 100%. Each booking keeps the policy in force when it was made: changing it here does not affect existing bookings."
+
+msgid "Estándar: 7 días o más 100% · 3 a 6 días 50% · menos de 3 sin reembolso"
+msgstr "Standard: 7 days or more 100% · 3 to 6 days 50% · less than 3 no refund"
+
+msgid "Personalizada para este tour"
+msgstr "Custom for this tour"
+
+msgid "Precargar: 7 días / 48 horas"
+msgstr "Preset: 7 days / 48 hours"
+
+msgid "Precargar: 14 días / 7 días"
+msgstr "Preset: 14 days / 7 days"
+
+msgid "Reembolso total (100%) si cancela al menos…"
+msgstr "Full refund (100%) if cancelled at least…"
+
+msgid "Reembolso parcial si cancela al menos…"
+msgstr "Partial refund if cancelled at least…"
+
+msgid "Dejalo vacío si no hay tramo parcial."
+msgstr "Leave empty if there is no partial tier."
+
+msgid "Porcentaje del reembolso parcial"
+msgstr "Partial refund percentage"
+
+msgid "\"Días\" cuenta días de calendario. \"Horas\" cuenta horas exactas hasta la hora de inicio del horario reservado, según la zona horaria de Ajustes → Generales."
+msgstr "\"Days\" counts calendar days. \"Hours\" counts exact hours until the start time of the booked slot, in the time zone set in Settings → General."
+
+msgid "Lo que ve el cliente:"
+msgstr "What the customer sees:"
+
+msgid "Descripción (ES), opcional"
+msgstr "Description (ES), optional"
+
+msgid "🚌 Salidas"
+msgstr "🚌 Departures"
+
+msgid "El \"Mín. personas por reserva\" no puede ser mayor que la \"Capacidad máxima\" — se ajustó automáticamente para que el tour siga siendo reservable. Revisá los dos campos en ⚙ Configuración del tour."
+msgstr "The \"Min. people per booking\" cannot be higher than the \"Maximum capacity\" — it was adjusted automatically so the tour can still be booked. Check both fields in ⚙ Tour settings."
+
+msgid "❓ Preguntas frecuentes (FAQ)"
+msgstr "❓ FAQ"
+
+msgid "Ir a:"
+msgstr "Go to:"
+
+msgid "Menor número aparece primero en las grillas/catálogos del sitio. Dos tours con el mismo número se ordenan por nombre."
+msgstr "Lower numbers appear first in the site grids and catalogues. Two tours with the same number are sorted by name."
+
+msgid "👇 Las secciones de acá abajo responden una sola pregunta: <strong>¿cómo se abre la disponibilidad de este tour?</strong> Normalmente activás como mucho una — si dejás todo sin tildar, el tour usa el calendario normal (días de la semana + reglas de Disponibilidad)."
+msgstr "👇 The sections below answer a single question: <strong>how does availability open for this tour?</strong> You normally turn on one at most — if you leave everything unticked, the tour uses the normal calendar (weekdays + Availability rules)."
+
+msgid "El cliente paga solo este % online al reservar (flujo Explorar/combinado) — el resto lo cobrás después, en efectivo el día de la experiencia o mandando un link de pago desde la reserva. Aplica solo a este tour — las habitaciones tienen su propio % de depósito, configurable en su propio editor."
+msgstr "The customer pays only this % online when booking (Explore/combined flow) — you collect the rest later, in cash on the day of the experience or by sending a payment link from the booking. Applies to this tour only — rooms have their own deposit %, set in their own editor."
+
+msgid "🪪 Manifiesto de pasajeros"
+msgstr "🪪 Passenger manifest"
+
+msgid "Para tours que necesitan el nombre de cada persona (ej. seguro, briefing de seguridad) y no solo la cantidad — la mayoría de los tours no lo necesita. Con esto activo, el widget pide un nombre por cada adulto/niño (los bebés quedan afuera) antes de confirmar, y esos nombres aparecen en el manifiesto PDF de TourFlow → Reportes."
+msgstr "For tours that need each person's name (e.g. insurance, safety briefing) and not just the headcount — most tours do not need it. When on, the widget asks for a name for each adult/child (babies excluded) before confirming, and those names appear in the PDF manifest under TourFlow → Reports."
+
+msgid "Requiere nombre de cada integrante"
+msgstr "Require the name of each person"
+
+msgid "Nota extra en el email de confirmación (ES)"
+msgstr "Extra note in the confirmation email (ES)"
+
+msgid "Ej: Este tour requiere pasaporte vigente."
+msgstr "E.g. This tour requires a valid passport (Spanish)."
+
+msgid "Extra note in the confirmation email (EN)"
+msgstr "Extra note in the confirmation email (EN)"
+
+msgid "Ex: This tour requires a valid passport."
+msgstr "E.g. This tour requires a valid passport."
+
+msgid "Se agrega solo al email de CONFIRMACIÓN de este tour puntual, sin tocar la plantilla general de todos los tours. Vacío = no se agrega nada."
+msgstr "Added only to the CONFIRMATION email of this tour, without touching the general template used by all tours. Empty = nothing is added."
+
+msgid "Pregunta (ES)"
+msgstr "Question (ES)"
+
+msgid "Question (EN)"
+msgstr "Question (EN)"
+
+msgid "Respuesta (ES)"
+msgstr "Answer (ES)"
+
+msgid "Answer (EN)"
+msgstr "Answer (EN)"
+
+msgid "Opcional — si no cargas preguntas, esta sección no se muestra en la página del tour. Útil para dudas puntuales de ESTE tour (ej. \"¿Puedo ir solo?\", \"¿Qué pasa si llueve?\") — para algo válido en todo el sitio, mejor una página de FAQ aparte."
+msgstr "Optional — if you add no questions, this section is not shown on the tour page. Useful for questions about THIS tour (e.g. \"Can I go alone?\", \"What if it rains?\") — for anything that applies to the whole site, a separate FAQ page is better."
+
+msgid "Agregar pregunta"
+msgstr "Add question"
+
+msgid "Opciones con nombre, precio fijo c/u (ej. \"Ulivo $56\")"
+msgstr "Named options, each at a fixed price (e.g. \"Ulivo $56\")"
+
+msgid "⚠ Cambiar esto oculta o muestra secciones enteras de precio más abajo en esta misma pantalla — si no ves el bloque que esperabas, revisá que este selector tenga el valor correcto."
+msgstr "⚠ Changing this hides or shows whole price sections further down this screen — if you do not see the block you expected, check that this selector has the right value."
+
+msgid "Nombre de la opción (ES) — ej. \"Ulivo\""
+msgstr "Option name (ES) — e.g. \"Ulivo\""
+
+msgid "Option name (EN) — e.g. \"Ulivo\""
+msgstr "Option name (EN) — e.g. \"Ulivo\""
+
+msgid "En qué consiste (ES) — opcional"
+msgstr "What it includes (ES) — optional"
+
+msgid "What it includes (EN) — optional"
+msgstr "What it includes (EN) — optional"
+
+msgid "Opciones con precio fijo (%s)"
+msgstr "Fixed-price options (%s)"
+
+msgid "Cada opción es un precio fijo total, elijan 2 o 4 personas — no se multiplica por cantidad de gente. El cliente elige UNA al reservar."
+msgstr "Each option is a fixed total price, whether 2 or 4 people choose it — it is not multiplied by the number of people. The customer picks ONE when booking."
+
+msgid "Agregar opción"
+msgstr "Add option"
+
+msgid "La parte \"d12345678\" de la URL de tu página en TripAdvisor (tripadvisor.com/Attraction_Review-...-<strong>d12345678</strong>-...). Reservado para una integración futura — todavía no se usa en ningún lado del sitio."
+msgstr "The \"d12345678\" part of your TripAdvisor page URL (tripadvisor.com/Attraction_Review-...-<strong>d12345678</strong>-...). Reserved for a future integration — not used anywhere on the site yet."
+
+msgid "El slug de tu actividad en GetYourGuide (getyourguide.com/.../<strong>activity-123456</strong>/). Reservado para una integración futura — todavía no se usa en ningún lado del sitio."
+msgstr "Your activity slug on GetYourGuide (getyourguide.com/.../<strong>activity-123456</strong>/). Reserved for a future integration — not used anywhere on the site yet."

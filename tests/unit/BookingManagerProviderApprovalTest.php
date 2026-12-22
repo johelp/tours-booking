@@ -139,33 +139,28 @@ final class BookingManagerProviderApprovalTest extends TestCase {
     }
 
     /**
-     * Depósito parcial ("Depósito parcial por tour") — un cobro que llega
-     * sobre una reserva YA 'confirmed' con saldo de depósito pendiente es
-     * el pago del SALDO, no una confirmación nueva: confirm() debe marcar
-     * balance_paid_at y devolver true SIN tocar `status` (la reserva ya
-     * estaba confirmada, no hay que reconfirmarla ni reenviar el voucher).
+     * Depósito parcial: la segunda llamada para el mismo pago del depósito (el
+     * webhook ya confirmó mientras el navegador esperaba a la pasarela) no
+     * puede marcar el saldo como cobrado. El saldo se registra solo como cobro
+     * aparte (BookingCharges) o a mano desde el panel.
      */
-    public function test_confirm_marks_balance_paid_instead_of_reconfirming_when_deposit_balance_pending(): void {
-        $fake              = $GLOBALS['wpdb'];
-        $fake->booking_row = $this->booking_row( [
-            'status'          => 'confirmed',
-            'item_type'       => 'tour',
-            'deposit_pct'     => 20,
-            'balance_paid_at' => null,
-        ] );
+    public function test_confirm_never_marks_the_deposit_balance_as_paid(): void {
+        foreach ( [ 'ch_deposit_123', 'ch_other', '' ] as $charge_id ) {
+            $GLOBALS['wpdb']   = $fake = new FakeWpdb();
+            $fake->booking_row = $this->booking_row( [
+                'status'            => 'confirmed',
+                'item_type'         => 'tour',
+                'deposit_pct'       => 20,
+                'balance_paid_at'   => null,
+                'gateway_charge_id' => 'ch_deposit_123',
+            ] );
 
-        $manager = new BookingManager();
-        $ok      = $manager->confirm( 1, 'ch_balance_123' );
+            $ok = ( new BookingManager() )->confirm( 1, $charge_id );
 
-        $this->assertTrue( $ok );
-        // Query atómica condicionada a balance_paid_at IS NULL (hallazgo de
-        // auditoría de seguridad, 2026-09-24, ver class-coupon-engine.php/
-        // class-booking-manager.php) — $wpdb->update() no puede expresar
-        // "IS NULL" en el WHERE, por eso no pasa por last_update_data.
-        $sql = $fake->queries[0] ?? '';
-        $this->assertStringContainsString( 'balance_paid_at', $sql );
-        $this->assertStringContainsString( 'IS NULL', $sql );
-        $this->assertArrayNotHasKey( 'status', $fake->last_update_data );
+            $this->assertFalse( $ok );
+            $this->assertStringNotContainsString( 'balance_paid_at', implode( "\n", $fake->queries ) );
+            $this->assertSame( [], $fake->updates );
+        }
     }
 
     /**

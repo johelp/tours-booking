@@ -164,6 +164,10 @@ class BookingController {
             'addons'           => $this->sanitize_addons_param( $request->get_param( 'addons' ) ),
             'policy_accepted'  => (bool) $request->get_param( 'policy_accepted' ),
             'terms_accepted'   => (bool) $request->get_param( 'terms_accepted' ),
+            // price_model='fixed_options' (pedido 2026-11-18) — id de la
+            // opción elegida; ignorado por BookingManager para cualquier
+            // otro modelo de precio.
+            'option_id'        => $request->get_param( 'option_id' ) ?? 0,
             'source'           => 'direct',
         ] );
 
@@ -321,6 +325,24 @@ class BookingController {
             return new \WP_REST_Response( [ 'error' => 'Esta reserva no está esperando pago.' ], 422 );
         }
 
+        // El saldo de un depósito es un cobro aparte (BookingCharges), con su
+        // propia referencia: la de la reserva identifica el depósito ya cobrado.
+        if ( $is_balance_payment ) {
+            $charge  = \AmirBooking\Core\BookingCharges::balance_charge( $booking );
+            $started = is_object( $charge ) ? \AmirBooking\Core\BookingCharges::start_payment( $charge ) : [ 'success' => false ];
+            if ( empty( $started['success'] ) ) {
+                return new \WP_REST_Response( [ 'success' => false, 'error' => 'Error al inicializar el pago. Intenta de nuevo.' ], 500 );
+            }
+            return new \WP_REST_Response( array_merge( [
+                'success'         => true,
+                'booking_ref'     => $booking->booking_ref,
+                'booking_id'      => (int) $booking->id,
+                'total_mxn'       => (float) $charge->amount_mxn,
+                'balance_payment' => true,
+                'gateway'         => $started['gateway'],
+            ], $started['payload'] ), 200 );
+        }
+
         // OJO: `payment_gateway` en la fila tiene DEFAULT 'stripe' a nivel de
         // columna (class-installer.php) — para una reserva que todavía NUNCA
         // tuvo un intento de cobro real (manual con "awaiting_payment", o
@@ -350,10 +372,6 @@ class BookingController {
         if ( ! $is_balance_payment && ( $booking->item_type ?? 'tour' ) === 'tour' && (int) ( $booking->deposit_pct ?? 0 ) > 0 ) {
             $charge_now = round( (float) $booking->total_mxn * (int) $booking->deposit_pct / 100, 2 );
         }
-        if ( $is_balance_payment ) {
-            $deposit_charged = round( (float) $booking->total_mxn * (int) $booking->deposit_pct / 100, 2 );
-            $charge_now       = round( (float) $booking->total_mxn - $deposit_charged, 2 );
-        }
         $booking_result = new \AmirBooking\Core\BookingResult(
             true, (int) $booking->id, $booking->booking_ref, $charge_now
         );
@@ -381,40 +399,22 @@ class BookingController {
         }
 
         global $wpdb;
-        if ( $is_balance_payment ) {
-            // NUNCA pisar `status`/`created_at` acá — la reserva ya está
-            // `confirmed` de verdad (el tour/cupo ya está reservado), esto es
-            // solo el cobro del saldo. Pisar `created_at` además rearmaría
-            // el cronómetro de expiración de 'pending' sobre una reserva que
-            // ni siquiera está en ese estado.
-            $wpdb->update(
-                "{$wpdb->prefix}amir_bookings",
-                [
-                    'stripe_payment_intent' => $payment->reference,
-                    'gateway_reference'     => $payment->reference,
-                ],
-                [ 'id' => $booking->id ],
-                [ '%s', '%s' ],
-                [ '%d' ]
-            );
-        } else {
-            $wpdb->update(
-                "{$wpdb->prefix}amir_bookings",
-                [
-                    'status'                => 'pending',
-                    'stripe_payment_intent' => $payment->reference,
-                    'payment_gateway'       => $gateway->id(),
-                    'gateway_reference'     => $payment->reference,
-                    // El cronómetro de expiración de 'pending' se cuenta desde
-                    // created_at — si no se reinicia acá, una reserva de wishlist
-                    // vieja quedaría "ya expirada" apenas pasa a pending.
-                    'created_at'            => current_time( 'mysql' ),
-                ],
-                [ 'id' => $booking->id ],
-                [ '%s', '%s', '%s', '%s', '%s' ],
-                [ '%d' ]
-            );
-        }
+        $wpdb->update(
+            "{$wpdb->prefix}amir_bookings",
+            [
+                'status'                => 'pending',
+                'stripe_payment_intent' => $payment->reference,
+                'payment_gateway'       => $gateway->id(),
+                'gateway_reference'     => $payment->reference,
+                // El cronómetro de expiración de 'pending' se cuenta desde
+                // created_at — si no se reinicia acá, una reserva de wishlist
+                // vieja quedaría "ya expirada" apenas pasa a pending.
+                'created_at'            => current_time( 'mysql' ),
+            ],
+            [ 'id' => $booking->id ],
+            [ '%s', '%s', '%s', '%s', '%s' ],
+            [ '%d' ]
+        );
 
         \AmirBooking\Payments\PaymentEventLogger::log(
             (int) $booking->id, $gateway->id(), 'created', '', [ 'reference' => $payment->reference ]
@@ -425,7 +425,7 @@ class BookingController {
             'booking_ref'     => $booking->booking_ref,
             'booking_id'      => (int) $booking->id,
             'total_mxn'       => $charge_now,
-            'balance_payment' => $is_balance_payment,
+            'balance_payment' => false,
             'gateway'         => $gateway->id(),
         ], $payment->client_payload ), 200 );
     }
@@ -465,9 +465,11 @@ class BookingController {
         global $wpdb;
         $wpdb->update(
             "{$wpdb->prefix}amir_bookings",
-            [ 'status' => 'cancellation_requested' ],
+            // La hora del pedido es la que decide el tramo de reembolso,
+            // aunque el operador lo apruebe días después.
+            [ 'status' => 'cancellation_requested', 'cancellation_requested_at' => current_time( 'mysql' ) ],
             [ 'id' => (int)$booking->id ],
-            [ '%s' ], [ '%d' ]
+            [ '%s', '%s' ], [ '%d' ]
         );
 
         // Notificar al admin
@@ -618,6 +620,12 @@ class BookingController {
             return new \WP_REST_Response( [ 'error' => 'Datos incorrectos' ], 403 );
         }
 
+        // Con una solicitud en revisión decide el operador (cancel() la
+        // aceptaría, pero eso es para el panel).
+        if ( $booking->status === 'cancellation_requested' ) {
+            return new \WP_REST_Response( [ 'error' => 'Ya hay una solicitud de cancelación en revisión.' ], 422 );
+        }
+
         $result = $manager->cancel( (int) $booking->id, 'client' );
 
         if ( ! $result->success ) {
@@ -653,7 +661,8 @@ class BookingController {
             (int) ( $request->get_param( 'babies' ) ?? 0 ),
             sanitize_text_field( $request->get_param( 'coupon_code' ) ?? '' ),
             $this->sanitize_addons_param( $request->get_param( 'addons' ) ),
-            sanitize_text_field( $request->get_param( 'lang' ) ?? 'es' )
+            sanitize_text_field( $request->get_param( 'lang' ) ?? 'es' ),
+            (int) ( $request->get_param( 'option_id' ) ?? 0 )
         );
 
         if ( ! $quote->is_valid() ) {
@@ -755,6 +764,18 @@ class BookingController {
 
         if ( ! $booking ) {
             return new \WP_REST_Response( [ 'error' => 'Reserva no encontrada' ], 404 );
+        }
+
+        // ¿Es el pago de un cobro adicional (ej. el saldo) de esta reserva?
+        $charge = \AmirBooking\Core\BookingCharges::by_reference( (string) $pi_id );
+        if ( $charge && (int) $charge->booking_id === $booking_id ) {
+            $state = \AmirBooking\Core\BookingCharges::verify( $charge );
+            if ( $state !== 'paid' ) {
+                return new \WP_REST_Response( [ 'error' => $state === 'unverifiable'
+                    ? 'No se pudo verificar el pago. La confirmación llegará por email en breve.'
+                    : 'Pago no completado' ], $state === 'unverifiable' ? 503 : 402 );
+            }
+            return new \WP_REST_Response( [ 'confirmed' => true, 'booking_ref' => $booking->booking_ref ], 200 );
         }
 
         // Si ya está confirmada, devolver el ref sin hacer nada
@@ -963,6 +984,12 @@ class BookingController {
         }
 
         if ( $booking->status === 'confirmed' ) {
+            // Saldo de depósito pagado por Mercado Pago y todavía sin registrar.
+            foreach ( \AmirBooking\Core\BookingCharges::for_booking( $booking_id ) as $charge ) {
+                if ( $charge->status === 'pending' && $charge->payment_gateway === 'mercadopago' ) {
+                    \AmirBooking\Core\BookingCharges::verify( $charge );
+                }
+            }
             return rest_ensure_response( [ 'confirmed' => true, 'booking_ref' => $booking->booking_ref ] );
         }
 
@@ -1017,6 +1044,18 @@ class BookingController {
         $event = $gateway->parse_webhook_event( $payload );
         if ( ! $event ) {
             return new \WP_REST_Response( [ 'received' => true ], 200 ); // tipo de evento que no nos interesa
+        }
+
+        // Cobros adicionales: tienen su propia referencia.
+        $charge = \AmirBooking\Core\BookingCharges::by_reference( (string) $event->gateway_reference );
+        if ( $charge ) {
+            \AmirBooking\Payments\PaymentEventLogger::log(
+                (int) $charge->booking_id, $gateway->id(), 'webhook_' . $event->type, $event->reason, $event->raw
+            );
+            if ( $event->type === \AmirBooking\Payments\PaymentEvent::SUCCEEDED ) {
+                \AmirBooking\Core\BookingCharges::mark_paid( (int) $charge->id, (string) $event->charge_reference, $gateway->id() );
+            }
+            return new \WP_REST_Response( [ 'received' => true ], 200 );
         }
 
         global $wpdb;
@@ -1149,6 +1188,7 @@ class BookingController {
             'policy_accepted'  => [ 'required' => false, 'type' => 'boolean' ],
             'terms_accepted'   => [ 'required' => false, 'type' => 'boolean' ],
             'addons'           => [ 'required' => false, 'type' => 'array' ],
+            'option_id'        => [ 'required' => false, 'type' => 'integer', 'minimum' => 0 ],
         ];
     }
 }

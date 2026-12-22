@@ -29,6 +29,7 @@ class Installer {
         'payment_events',
         'coupons',
         'provider_payouts',
+        'booking_charges',
     ];
 
     // ── Activación ────────────────────────────────────────────────────────
@@ -72,6 +73,7 @@ class Installer {
             switch_to_blog( $blog_id );
         }
 
+        \TourFlow\Core\Modules::seed_default(); // antes de crear tablas y páginas
         self::create_tables();
         self::insert_default_data();
         self::schedule_cron_jobs();
@@ -187,7 +189,7 @@ class Installer {
             id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
             slug            VARCHAR(100) NOT NULL,
             status          ENUM('active','draft','archived') NOT NULL DEFAULT 'draft',
-            price_model     ENUM('percapita','group') NOT NULL DEFAULT 'percapita',
+            price_model     ENUM('percapita','group','fixed_options') NOT NULL DEFAULT 'percapita',
             name_es         VARCHAR(255) NOT NULL DEFAULT '',
             name_en         VARCHAR(255) NOT NULL DEFAULT '',
             description_es  LONGTEXT,
@@ -205,6 +207,9 @@ class Installer {
             min_age_child      TINYINT UNSIGNED NOT NULL DEFAULT 4,
             max_capacity       SMALLINT UNSIGNED NOT NULL DEFAULT 0,
             min_passengers     TINYINT UNSIGNED NOT NULL DEFAULT 1,
+            departure_min_pax    SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+            departure_max_pax    SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+            departure_alert_days TINYINT UNSIGNED NOT NULL DEFAULT 7,
             languages          VARCHAR(255) DEFAULT '[]',
             meeting_point_es   TEXT,
             meeting_point_en   TEXT,
@@ -238,6 +243,7 @@ class Installer {
             deposit_pct        TINYINT UNSIGNED NOT NULL DEFAULT 0,
             skip_upsell        TINYINT(1) NOT NULL DEFAULT 0,
             require_participant_names TINYINT(1) NOT NULL DEFAULT 0,
+            cancellation_policy TEXT,
             provider_id        INT UNSIGNED DEFAULT NULL,
             provider_charge_mode ENUM('immediate','on_approval') NOT NULL DEFAULT 'immediate',
             category_slugs     LONGTEXT,
@@ -270,15 +276,31 @@ class Installer {
         ) $charset;" );
 
         // ── amir_prices ───────────────────────────────────────────────────
+        // person_type='option' (price_model='fixed_options', pedido del
+        // cliente 2026-11-18): variantes de precio fijo CON NOMBRE dentro de
+        // un mismo tour — ej. "Ulivo $56", para retiros de fecha fija
+        // vendidos "por pieza/habitación" (Sicilia Mia en Caliafarm es el
+        // caso real). A diferencia de 'group' (bandas de 1-2/3-4/5-6
+        // personas SIN nombre propio, un límite numérico), acá cada fila es
+        // una opción con su propia identidad — el total es option_name_*
+        // + price_mxn, sin importar cuántas personas elija el cliente
+        // (confirmado con el cliente: el desglose de adultos/niños/bebés
+        // sigue preguntándose para el manifiesto, pero NO afecta el precio).
+        // group_min/group_max quedan NULL en estas filas — no aplican.
         dbDelta( "CREATE TABLE {$wpdb->prefix}amir_prices (
             id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
             tour_id      INT UNSIGNED NOT NULL,
             schedule_id  INT UNSIGNED,
-            person_type  ENUM('adult','child','baby','group') NOT NULL DEFAULT 'adult',
+            person_type  ENUM('adult','child','baby','group','option') NOT NULL DEFAULT 'adult',
             group_min    TINYINT UNSIGNED,
             group_max    TINYINT UNSIGNED,
             price_mxn    DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             provider_cost_mxn DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            option_name_es VARCHAR(190) DEFAULT NULL,
+            option_name_en VARCHAR(190) DEFAULT NULL,
+            option_desc_es TEXT,
+            option_desc_en TEXT,
+            option_stock SMALLINT UNSIGNED DEFAULT NULL,
             valid_from   DATE,
             valid_until  DATE,
             PRIMARY KEY (id),
@@ -382,6 +404,9 @@ class Installer {
             tour_id                  INT UNSIGNED DEFAULT NULL,
             schedule_id              INT UNSIGNED DEFAULT NULL,
             room_id                  INT UNSIGNED DEFAULT NULL,
+            price_option_id          INT UNSIGNED DEFAULT NULL,
+            price_option_label_es    VARCHAR(190) DEFAULT NULL,
+            price_option_label_en    VARCHAR(190) DEFAULT NULL,
             cart_group_id            VARCHAR(36) DEFAULT NULL,
             google_calendar_event_id VARCHAR(255) DEFAULT NULL,
             partner_id               INT UNSIGNED,
@@ -426,6 +451,9 @@ class Installer {
             refund_amount_mxn        DECIMAL(10,2) DEFAULT 0.00,
             deposit_pct              TINYINT UNSIGNED NOT NULL DEFAULT 0,
             balance_paid_at          DATETIME DEFAULT NULL,
+            cancellation_policy      TEXT,
+            cancellation_requested_at DATETIME DEFAULT NULL,
+            partial_refunded_mxn     DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             qr_code_path             VARCHAR(500) DEFAULT '',
             pdf_voucher_path         VARCHAR(500) DEFAULT '',
             special_requests         TEXT,
@@ -483,9 +511,39 @@ class Installer {
             unit_price_mxn  DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             total_mxn       DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             name_snapshot   VARCHAR(255) NOT NULL DEFAULT '',
+            refunded_at     DATETIME DEFAULT NULL,
+            refunded_mxn    DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             PRIMARY KEY (id),
             KEY booking_id (booking_id),
             KEY addon_id (addon_id)
+        ) $charset;" );
+
+        // ── amir_booking_charges ──────────────────────────────────────────
+        // Cobros adicionales de una reserva (BookingCharges): cada uno con su
+        // link de pago y su referencia en la pasarela.
+        dbDelta( "CREATE TABLE {$wpdb->prefix}amir_booking_charges (
+            id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            booking_id        INT UNSIGNED NOT NULL,
+            kind              VARCHAR(20) NOT NULL DEFAULT 'extra',
+            addon_id          INT UNSIGNED NOT NULL DEFAULT 0,
+            concept           VARCHAR(255) NOT NULL DEFAULT '',
+            amount_mxn        DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            status            VARCHAR(20) NOT NULL DEFAULT 'pending',
+            token             VARCHAR(64) NOT NULL,
+            payment_gateway   VARCHAR(20) NOT NULL DEFAULT '',
+            gateway_reference VARCHAR(255) DEFAULT NULL,
+            gateway_charge_id VARCHAR(255) NOT NULL DEFAULT '',
+            client_payload    TEXT,
+            refunded_mxn      DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            refunded_alone    TINYINT(1) NOT NULL DEFAULT 0,
+            created_by        VARCHAR(100) NOT NULL DEFAULT '',
+            created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            paid_at           DATETIME DEFAULT NULL,
+            refunded_at       DATETIME DEFAULT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY token (token),
+            KEY booking_id (booking_id),
+            KEY gateway_reference (gateway_reference)
         ) $charset;" );
 
         // ── amir_payment_events ───────────────────────────────────────────
@@ -795,6 +853,11 @@ class Installer {
         }
     }
 
+    /** Para cuando los módulos Pro Max se prenden desde Configuración. */
+    public static function ensure_discovery_page(): void {
+        self::create_discovery_page();
+    }
+
     /**
      * Crea la página /book/ con [flow_discovery] — punto de entrada del
      * flujo continuo de descubrimiento (Pro Max, § 16.15/16.18 CONTRIBUTING.md).
@@ -805,7 +868,7 @@ class Installer {
      * con un shortcode inerte en Lite/Pro.
      */
     private static function create_discovery_page(): void {
-        if ( AMIR_EDITION !== 'pro_max' ) {
+        if ( ! \TourFlow\Core\Modules::promax() ) {
             return;
         }
 
@@ -891,7 +954,7 @@ class Installer {
             'amir_company_name', 'amir_company_tagline_es', 'amir_company_tagline_en',
             'amir_email_recs_es', 'amir_email_recs_en',
             'amir_voucher_recs_es', 'amir_voucher_recs_en',
-            'amir_license_plan', 'amir_license_key',
+            'amir_license_plan', 'amir_license_key', 'amir_module_promax',
         );
         foreach ( $options as $option ) {
             delete_option( $option );
@@ -1645,6 +1708,90 @@ class Installer {
         }
         if ( ! in_array( 'marketing_opt_in_at', $booking_cols_mkt, true ) ) {
             $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN marketing_opt_in_at DATETIME DEFAULT NULL AFTER marketing_opt_in" );
+        }
+
+        // 1.46.0 — price_model='fixed_options' (pedido del cliente
+        // 2026-11-18): variantes de precio fijo CON NOMBRE dentro de un
+        // mismo tour (ej. "Ulivo $56"), para retiros de fecha fija vendidos
+        // "por pieza" (Sicilia Mia en Caliafarm). Ver create_tables() para
+        // el detalle completo del diseño.
+        $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_tours MODIFY COLUMN price_model ENUM('percapita','group','fixed_options') NOT NULL DEFAULT 'percapita'" );
+        $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices MODIFY COLUMN person_type ENUM('adult','child','baby','group','option') NOT NULL DEFAULT 'adult'" );
+        $price_cols_opt = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_prices" );
+        if ( ! in_array( 'option_name_es', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_name_es VARCHAR(190) DEFAULT NULL AFTER provider_cost_mxn" );
+        }
+        if ( ! in_array( 'option_name_en', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_name_en VARCHAR(190) DEFAULT NULL AFTER option_name_es" );
+        }
+        if ( ! in_array( 'option_desc_es', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_desc_es TEXT AFTER option_name_en" );
+        }
+        if ( ! in_array( 'option_desc_en', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_desc_en TEXT AFTER option_desc_es" );
+        }
+
+        $booking_cols_opt = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
+        if ( ! in_array( 'price_option_id', $booking_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN price_option_id INT UNSIGNED DEFAULT NULL AFTER room_id" );
+        }
+        if ( ! in_array( 'price_option_label_es', $booking_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN price_option_label_es VARCHAR(190) DEFAULT NULL AFTER price_option_id" );
+        }
+        if ( ! in_array( 'price_option_label_en', $booking_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN price_option_label_en VARCHAR(190) DEFAULT NULL AFTER price_option_label_es" );
+        }
+
+        // 1.47.0 — política de cancelación por tour (NULL = estándar 7d/3d),
+        // copiada en cada reserva al crearla, y hora en que el cliente pidió
+        // cancelar (es la que decide el tramo de reembolso).
+        $tour_cols_pol = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_tours" );
+        if ( ! in_array( 'cancellation_policy', $tour_cols_pol, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_tours ADD COLUMN cancellation_policy TEXT AFTER require_participant_names" );
+        }
+        $booking_cols_pol = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
+        if ( ! in_array( 'cancellation_policy', $booking_cols_pol, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN cancellation_policy TEXT AFTER balance_paid_at" );
+        }
+        if ( ! in_array( 'cancellation_requested_at', $booking_cols_pol, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN cancellation_requested_at DATETIME DEFAULT NULL AFTER cancellation_policy" );
+        }
+
+        // 1.48.0 — mínimo y cupo máximo por SALIDA (tour + fecha, sumando
+        // todos los horarios). 0 = sin uso. min_passengers (por reserva) no
+        // cambia.
+        $tour_cols_dep = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_tours" );
+        if ( ! in_array( 'departure_min_pax', $tour_cols_dep, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_tours ADD COLUMN departure_min_pax SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER min_passengers" );
+        }
+        if ( ! in_array( 'departure_max_pax', $tour_cols_dep, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_tours ADD COLUMN departure_max_pax SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER departure_min_pax" );
+        }
+        if ( ! in_array( 'departure_alert_days', $tour_cols_dep, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_tours ADD COLUMN departure_alert_days TINYINT UNSIGNED NOT NULL DEFAULT 7 AFTER departure_max_pax" );
+        }
+
+        // 1.49.0 — anulación de un extra con reembolso (sin cancelar la reserva).
+        $booking_cols_ref = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
+        if ( ! in_array( 'partial_refunded_mxn', $booking_cols_ref, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN partial_refunded_mxn DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER cancellation_requested_at" );
+        }
+        $addon_cols_ref = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_booking_addons" );
+        if ( $addon_cols_ref && ! in_array( 'refunded_at', $addon_cols_ref, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_booking_addons ADD COLUMN refunded_at DATETIME DEFAULT NULL AFTER name_snapshot" );
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_booking_addons ADD COLUMN refunded_mxn DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER refunded_at" );
+        }
+
+        // 1.51.0 — cupo por opción en price_model='fixed_options' (pedido
+        // explícito del cliente, 2026-12-04: "a los tours que tiene modo de
+        // precio por variante fijas debemos poder limitar la cantidad de
+        // cada variante — ej. Sicilia Mia, solo tenemos una de cada una").
+        // NULL = sin límite (mismo criterio que max_capacity=0 en
+        // amir_tours, pero NULL acá porque 0 unidades disponibles SÍ debe
+        // poder significar "agotada", a diferencia de "sin límite").
+        $price_cols_stock = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_prices" );
+        if ( ! in_array( 'option_stock', $price_cols_stock, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_stock SMALLINT UNSIGNED DEFAULT NULL AFTER option_desc_en" );
         }
 
         self::create_tables();

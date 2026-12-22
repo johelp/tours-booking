@@ -8,6 +8,9 @@ defined( 'ABSPATH' ) || exit;
  */
 class SettingsPage {
 
+    /** Si el último guardado prendió o apagó algún módulo (el menú ya estaba armado). */
+    private bool $modules_changed = false;
+
     /** @var array|null Resultado de la última importación de tours, para render_import_result(). */
     private ?array $import_result = null;
 
@@ -79,9 +82,19 @@ class SettingsPage {
             echo '<div class="notice notice-success is-dismissible"><p>✓ ' . esc_html( sprintf( $this->tt( '%d tour(s) sincronizados correctamente con la base de datos.', '%d tour(s) synced successfully with the database.' ), $count ) ) . '</p></div>';
         }
 
+        // Activar "requiere nombre de cada integrante" en todos los tours existentes de una vez.
+        if ( isset($_POST['amir_activate_participant_names_nonce']) && wp_verify_nonce($_POST['amir_activate_participant_names_nonce'],'amir_activate_participant_names') ) {
+            $count = $this->activate_participant_names_all_tours();
+            echo '<div class="notice notice-success is-dismissible"><p>✓ ' . esc_html( sprintf( $this->tt( 'Activado en %d tour(s) existentes.', 'Activated on %d existing tour(s).' ), $count ) ) . '</p></div>';
+        }
+
         if ( isset($_POST['amir_settings_nonce']) && wp_verify_nonce($_POST['amir_settings_nonce'],'amir_settings') ) {
             $this->save_settings();
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $this->tt( 'Configuración guardada.', 'Settings saved.' ) ) . '</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $this->tt( 'Configuración guardada.', 'Settings saved.' ) );
+            if ( $this->modules_changed ) {
+                echo ' <a href="' . esc_url( admin_url( 'admin.php?page=amir-settings&tab=modules' ) ) . '">' . esc_html( $this->tt( 'Recargar para actualizar el menú', 'Reload to update the menu' ) ) . '</a>';
+            }
+            echo '</p></div>';
         }
 
         // Desconectar Google Calendar
@@ -106,28 +119,38 @@ class SettingsPage {
         if ( isset($_POST['amir_import_demo_nonce']) && wp_verify_nonce($_POST['amir_import_demo_nonce'],'amir_import_demo') ) {
             $this->import_result = $this->handle_import_demo_tours();
         }
+
+        $tabs = [
+            'payments'  => $this->tt( 'Pagos y moneda', 'Payments & currency' ),
+            'bookings'  => $this->tt( 'Reservas y avisos', 'Bookings & alerts' ),
+            'site'      => $this->tt( 'Idiomas y sitio web', 'Languages & website' ),
+        ];
+        if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) {
+            $tabs['integrations'] = $this->tt( 'Integraciones', 'Integrations' );
+        }
+        $tabs['modules'] = $this->tt( 'Módulos', 'Modules' );
+        $tabs['tools']   = $this->tt( 'Herramientas', 'Tools' );
+        // Al volver de Google o de una herramienta, abrir donde está el resultado.
+        $fallback = '';
+        if ( isset( $_GET['google_connected'] ) || isset( $_GET['google_error'] ) || isset( $_POST['amir_google_disconnect_nonce'] ) ) {
+            $fallback = 'integrations';
+        } elseif ( isset( $_POST['amir_sync_nonce'] ) || isset( $_POST['amir_import_tours_nonce'] ) || isset( $_POST['amir_import_demo_nonce'] ) ) {
+            $fallback = 'tools';
+        }
+        $active_tab = SettingsUi::active_tab( $tabs, $fallback );
         ?>
         <div class="wrap ab-admin-wrap">
-        <style>
-        .ab-admin-wrap{max-width:860px}
-        .ab-settings-section{background:#fff;border:1px solid #e1f5ee;border-radius:10px;padding:20px 22px;margin-bottom:20px}
-        .ab-settings-section h3{font-size:15px;font-weight:700;color:#1D9E75;margin:0 0 16px;padding-bottom:10px;border-bottom:1px solid #e1f5ee}
-        .ab-field{margin-bottom:14px}
-        .ab-field label{display:block;font-size:13px;font-weight:600;color:#1a2e24;margin-bottom:5px}
-        .ab-field input,.ab-field select,.ab-field textarea{border:1px solid #c3d9d0;border-radius:6px;padding:8px 11px;font-size:13px;width:100%;max-width:420px;box-sizing:border-box;font-family:inherit}
-        .ab-field input:focus,.ab-field select:focus,.ab-field textarea:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 2px rgba(29,158,117,.15)}
-        .ab-hint{font-size:11px;color:#5a7068;margin-top:3px}
-        .ab-field-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-        </style>
+        <?php SettingsUi::styles(); ?>
 
-        <h1>⚙ <?php echo esc_html( $this->tt( 'Configuración', 'Settings' ) ); ?></h1>
-        <p style="color:#5a7068;font-size:13px;max-width:70ch;margin-top:-8px;">
-          <?php echo wp_kses_post( sprintf(
-            $this->tt( 'Configuración operativa — pasarelas de pago, moneda, idiomas, módulos. Colores, marca y textos de cara al cliente viven en %s.', 'Operational settings — payment gateways, currency, languages, modules. Colors, branding, and customer-facing texts live in %s.' ),
-            '<a href="' . esc_url( admin_url('admin.php?page=amir-personalization') ) . '">🎨 ' . esc_html( $this->tt('Personalización','Personalization') ) . '</a>'
-          ) ); ?>
-        </p>
-        <form method="post">
+        <h1><?php echo esc_html( $this->tt( 'Configuración', 'Settings' ) ); ?></h1>
+        <?php
+        SettingsUi::screen_switcher( 'amir-settings', [
+            'amir-settings'        => [ $this->tt( 'Configuración', 'Settings' ), $this->tt( 'Cómo funciona: cobros, reservas, idiomas e integraciones.', 'How it works: payments, bookings, languages and integrations.' ) ],
+            'amir-personalization' => [ $this->tt( 'Personalización', 'Personalization' ), $this->tt( 'Qué ve tu cliente: marca, widget, emails, voucher y textos.', 'What your customer sees: branding, widget, emails, voucher and texts.' ) ],
+        ] );
+        SettingsUi::tabs( 'amir-settings', $tabs, $active_tab );
+        ?>
+        <form method="post" id="amir-settings-form">
           <?php wp_nonce_field('amir_settings','amir_settings_nonce'); ?>
 
           <!-- Pasarela de pago activa -->
@@ -155,7 +178,7 @@ class SettingsPage {
               'mercadopago' => 'Mercado Pago',
           ] );
           ?>
-          <div class="ab-settings-section">
+          <div data-ab-panel="payments" class="ab-settings-section">
             <h3>🔀 <?php echo esc_html( $this->tt( 'Pasarela de pago', 'Payment gateway' ) ); ?></h3>
             <div class="ab-field">
               <label><?php echo esc_html( $this->tt( 'Pasarela activa', 'Active gateway' ) ); ?></label>
@@ -187,7 +210,7 @@ class SettingsPage {
           </div>
 
           <!-- Stripe -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="payments" class="ab-settings-section">
             <h3>💳 Stripe</h3>
             <div class="ab-field">
               <label><?php echo esc_html( $this->tt( 'Modo', 'Mode' ) ); ?></label>
@@ -203,7 +226,7 @@ class SettingsPage {
               </div>
               <div class="ab-field">
                 <label>Secret Key TEST</label>
-                <input type="password" name="amir_stripe_sk_test" value="<?php echo esc_attr(get_option('amir_stripe_sk_test','')); ?>" placeholder="sk_test_…" />
+                <input type="password" autocomplete="new-password" name="amir_stripe_sk_test" value="<?php echo esc_attr(get_option('amir_stripe_sk_test','')); ?>" placeholder="sk_test_…" />
               </div>
             </div>
             <div class="ab-field-row">
@@ -213,18 +236,18 @@ class SettingsPage {
               </div>
               <div class="ab-field">
                 <label>Secret Key LIVE</label>
-                <input type="password" name="amir_stripe_sk_live" value="<?php echo esc_attr(get_option('amir_stripe_sk_live','')); ?>" placeholder="sk_live_…" />
+                <input type="password" autocomplete="new-password" name="amir_stripe_sk_live" value="<?php echo esc_attr(get_option('amir_stripe_sk_live','')); ?>" placeholder="sk_live_…" />
               </div>
             </div>
             <div class="ab-field">
               <label>Webhook Secret</label>
-              <input type="password" name="amir_stripe_webhook_secret" value="<?php echo esc_attr(get_option('amir_stripe_webhook_secret','')); ?>" placeholder="whsec_…" />
+              <input type="password" autocomplete="new-password" name="amir_stripe_webhook_secret" value="<?php echo esc_attr(get_option('amir_stripe_webhook_secret','')); ?>" placeholder="whsec_…" />
               <p class="ab-hint"><?php echo esc_html( $this->tt( 'URL del webhook en Stripe:', 'Webhook URL in Stripe:' ) ); ?> <code><?php echo rest_url('amir/v1/bookings/stripe-webhook'); ?></code></p>
             </div>
           </div>
 
           <!-- Mercado Pago -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="payments" class="ab-settings-section">
             <h3>💙 Mercado Pago</h3>
             <?php $this->render_mp_activation_guide(); ?>
             <div class="ab-field">
@@ -237,22 +260,22 @@ class SettingsPage {
             <div class="ab-field-row">
               <div class="ab-field">
                 <label>Access Token TEST</label>
-                <input type="password" name="amir_mp_access_token_test" value="<?php echo esc_attr(get_option('amir_mp_access_token_test','')); ?>" placeholder="TEST-…" />
+                <input type="password" autocomplete="new-password" name="amir_mp_access_token_test" value="<?php echo esc_attr(get_option('amir_mp_access_token_test','')); ?>" placeholder="TEST-…" />
               </div>
               <div class="ab-field">
                 <label>Access Token LIVE</label>
-                <input type="password" name="amir_mp_access_token_live" value="<?php echo esc_attr(get_option('amir_mp_access_token_live','')); ?>" placeholder="APP_USR-…" />
+                <input type="password" autocomplete="new-password" name="amir_mp_access_token_live" value="<?php echo esc_attr(get_option('amir_mp_access_token_live','')); ?>" placeholder="APP_USR-…" />
               </div>
             </div>
             <div class="ab-field">
               <label>Webhook Secret</label>
-              <input type="password" name="amir_mp_webhook_secret" value="<?php echo esc_attr(get_option('amir_mp_webhook_secret','')); ?>" placeholder="<?php echo esc_attr( $this->tt( 'Clave secreta de la integración…', 'Integration secret key…' ) ); ?>" />
+              <input type="password" autocomplete="new-password" name="amir_mp_webhook_secret" value="<?php echo esc_attr(get_option('amir_mp_webhook_secret','')); ?>" placeholder="<?php echo esc_attr( $this->tt( 'Clave secreta de la integración…', 'Integration secret key…' ) ); ?>" />
               <p class="ab-hint"><?php echo esc_html( $this->tt( 'URL del webhook en Mercado Pago:', 'Webhook URL in Mercado Pago:' ) ); ?> <code><?php echo rest_url('amir/v1/bookings/mercadopago-webhook'); ?></code> — <?php echo esc_html( $this->tt( 'la clave secreta la genera MP en Tus integraciones → Webhooks.', 'the secret key is generated by MP in Your integrations → Webhooks.' ) ); ?></p>
             </div>
           </div>
 
           <!-- General -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="bookings" class="ab-settings-section">
             <h3>⚙ <?php echo esc_html( $this->tt( 'General', 'General' ) ); ?></h3>
             <div class="ab-field-row">
               <div class="ab-field">
@@ -261,7 +284,7 @@ class SettingsPage {
               </div>
               <div class="ab-field">
                 <label><?php echo esc_html( $this->tt( 'WhatsApp de contacto (solo números)', 'Contact WhatsApp (numbers only)' ) ); ?></label>
-                <input type="text" name="amir_wa_phone" value="<?php echo esc_attr(get_option('amir_wa_phone','')); ?>" placeholder="5219831649541" />
+                <input type="text" name="amir_wa_phone" value="<?php echo esc_attr(get_option('amir_wa_phone','')); ?>" placeholder="393331234567" />
               </div>
             </div>
             <div class="ab-field-row">
@@ -296,11 +319,47 @@ class SettingsPage {
                 <label><?php echo esc_html( $this->tt( 'Días post-tour para email de reseña', 'Days after tour for review email' ) ); ?></label>
                 <input type="number" name="amir_review_delay_days" value="<?php echo esc_attr(get_option('amir_review_delay_days','1')); ?>" min="1" max="7" />
               </div>
+              <div class="ab-field">
+                <label><?php echo esc_html( $this->tt( 'Prefijo de número de reserva', 'Booking number prefix' ) ); ?></label>
+                <input type="text" name="amir_booking_ref_prefix" maxlength="10"
+                       value="<?php echo esc_attr(get_option('amir_booking_ref_prefix','BK')); ?>"
+                       placeholder="BK" style="max-width:140px;text-transform:uppercase;" />
+                <p class="ab-hint"><?php echo wp_kses_post( sprintf(
+                  $this->tt( 'Ejemplo: %s. Solo letras y números. Las reservas ya creadas conservan su número.', 'Example: %s. Letters and numbers only. Existing bookings keep their number.' ),
+                  '<strong>' . esc_html( get_option( 'amir_booking_ref_prefix', 'BK' ) ?: 'BK' ) . '-' . esc_html( date( 'Y' ) ) . '-00001</strong>'
+                ) ); ?></p>
+              </div>
+            </div>
+            <div class="ab-field">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="hidden" name="amir_voucher_pdf_enabled" value="0" />
+                <input type="checkbox" name="amir_voucher_pdf_enabled" value="1"
+                       <?php checked( get_option( 'amir_voucher_pdf_enabled', '1' ), '1' ); ?>
+                       style="width:auto;" />
+                <?php echo esc_html( $this->tt( 'Ofrecer el voucher PDF en el email de confirmación', 'Offer the PDF voucher in the confirmation email' ) ); ?>
+              </label>
+              <p class="ab-hint"><?php echo esc_html( $this->tt(
+                  'Desactivá esto si no querés lidiar con el diseño del PDF (TCPDF soporta mucho menos estilo que un email normal) — el cliente sigue recibiendo el email de confirmación con todos los datos de la reserva y el link para ver su estado, pero sin el botón de descargar el voucher. El PDF personalizable (TourFlow → Emails personalizados → 🎫 Voucher PDF, si tenés ese satélite instalado) sigue disponible si preferís eso en vez de ocultarlo.',
+                  'Turn this off if you don\'t want to deal with the PDF\'s design (TCPDF supports much less styling than a regular email) — the customer still gets the confirmation email with every booking detail and the link to check its status, just without the download-voucher button. The customizable PDF (TourFlow → Custom Emails → 🎫 PDF Voucher, if you have that satellite installed) is still available if you\'d rather use that instead of hiding it.'
+              ) ); ?></p>
+            </div>
+            <div class="ab-field">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="hidden" name="amir_require_participant_names_default" value="0" />
+                <input type="checkbox" name="amir_require_participant_names_default" value="1"
+                       <?php checked( get_option( 'amir_require_participant_names_default', '0' ), '1' ); ?>
+                       style="width:auto;" />
+                <?php echo esc_html( $this->tt( 'Requerir nombre de cada integrante en los tours nuevos (por defecto)', 'Require each participant\'s name on new tours (by default)' ) ); ?>
+              </label>
+              <p class="ab-hint"><?php echo esc_html( $this->tt(
+                  'Hace que cualquier tour que crees de ahora en más pida el nombre de cada persona (adultos y niños, no bebés) en vez de solo la cantidad — seguís pudiendo destildarlo tour por tour en el editor si alguno no lo necesita. No afecta a los tours que ya existen: para activarlo también en ellos, usá el botón en Configuración → Herramientas → Sincronización de tours.',
+                  'Makes any tour you create from now on ask for each person\'s name (adults and children, not infants) instead of just the count — you can still uncheck it tour by tour in the editor if one doesn\'t need it. This doesn\'t affect tours that already exist — to turn it on for those too, use the button in Settings → Tools → Tour sync.'
+              ) ); ?></p>
             </div>
           </div>
 
           <!-- Moneda -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="payments" class="ab-settings-section">
             <h3>💰 <?php echo esc_html( $this->tt( 'Moneda', 'Currency' ) ); ?></h3>
             <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
               <?php echo esc_html( $this->tt(
@@ -335,7 +394,7 @@ class SettingsPage {
           </div>
 
           <!-- Idiomas -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="site" class="ab-settings-section">
             <h3>🌐 <?php echo esc_html( $this->tt( 'Idiomas', 'Languages' ) ); ?></h3>
             <?php if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) : ?>
             <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
@@ -362,7 +421,7 @@ class SettingsPage {
           </div>
 
           <!-- Tipo de cambio de referencia -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="payments" class="ab-settings-section">
             <h3>💱 <?php echo esc_html( $this->tt( 'Tipo de cambio de referencia (USD)', 'Reference exchange rate (USD)' ) ); ?></h3>
             <?php if ( $currency === 'USD' ) : ?>
               <p class="ab-hint" style="margin:0;"><?php echo esc_html( $this->tt( 'Tu moneda ya es USD — no aplica conversión de referencia.', 'Your currency is already USD — no reference conversion applies.' ) ); ?></p>
@@ -386,7 +445,7 @@ class SettingsPage {
           </div>
 
           <!-- Integraciones -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="bookings" class="ab-settings-section">
             <h3>🔗 <?php echo esc_html( $this->tt( 'URLs de reseñas', 'Review URLs' ) ); ?></h3>
             <div class="ab-field">
               <label><?php echo esc_html( $this->tt( 'URL de reseñas en Google (Google Place Review Link)', 'Google review URL (Google Place Review Link)' ) ); ?></label>
@@ -402,7 +461,7 @@ class SettingsPage {
 
           <?php if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) : ?>
           <!-- Marketing: píxeles — Pro y superior -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="integrations" class="ab-settings-section">
             <h3>📣 <?php echo esc_html( $this->tt( 'Marketing (píxeles)', 'Marketing (pixels)' ) ); ?></h3>
             <p class="ab-hint" style="margin:0 0 14px;">
               <?php echo wp_kses_post( $this->tt(
@@ -432,7 +491,7 @@ class SettingsPage {
           </div>
 
           <!-- Consentimiento de cookies — gatea la carga de los píxeles de arriba -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="integrations" class="ab-settings-section">
             <h3>🍪 <?php echo esc_html( $this->tt( 'Consentimiento de cookies', 'Cookie consent' ) ); ?></h3>
             <p class="ab-hint" style="margin:0 0 14px;">
               <?php echo esc_html( $this->tt(
@@ -460,7 +519,7 @@ class SettingsPage {
           <?php endif; ?>
 
           <!-- CORS + URL pública: frontend headless externo -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="site" class="ab-settings-section">
             <h3>🌐 <?php echo esc_html( $this->tt( 'Frontend externo', 'External frontend' ) ); ?></h3>
             <p class="ab-hint" style="margin:0 0 14px;">
               <?php echo wp_kses_post( $this->tt(
@@ -471,14 +530,15 @@ class SettingsPage {
             <div class="ab-field">
               <label><?php echo esc_html( $this->tt( 'URL pública del sitio', 'Public site URL' ) ); ?></label>
               <input type="text" name="amir_public_site_url" value="<?php echo esc_attr( get_option( 'amir_public_site_url', '' ) ); ?>"
-                     placeholder="https://caliafarm.com" />
+                     placeholder="https://www.example.com" />
               <p class="ab-hint"><?php echo wp_kses_post( $this->tt(
-                'A dónde deben apuntar los links que reciben tus clientes por email o en el voucher PDF (verificar una reserva, pagar el saldo, "ver otros tours") — el dominio de tu frontend, NO el de este WordPress. Si lo dejás vacío, esos links van al dominio de este mismo WordPress, que en una instalación headless casi seguro no es donde tus clientes deben aterrizar.',
-                'Where the links your customers get by email or in the PDF voucher should point (verify a booking, pay the balance, "browse other tours") — your frontend\'s domain, NOT this WordPress\'s. Left empty, those links go to this same WordPress\'s domain, which in a headless setup is almost certainly not where your customers should land.'
+                'A dónde deben apuntar los links que reciben tus clientes por email o en el voucher PDF (verificar una reserva, pagar el saldo, "ver otros tours") — el dominio de tu frontend, NO el de este WordPress. Si lo dejás vacío, esos links van al dominio de este mismo WordPress, que en una instalación headless casi seguro no es donde tus clientes deben aterrizar. Los links de Partners (TourFlow → 🤝 Partners) también usan este dominio directo, sin ruta extra (bug real 2026-12-03, ver CONTRIBUTING.md § 16.148).',
+                'Where the links your customers get by email or in the PDF voucher should point (verify a booking, pay the balance, "browse other tours") — your frontend\'s domain, NOT this WordPress\'s. Left empty, those links go to this same WordPress\'s domain, which in a headless setup is almost certainly not where your customers should land. Partner links (TourFlow → 🤝 Partners) also use this domain directly, with no extra path (real bug 2026-12-03, see CONTRIBUTING.md § 16.148).'
               ) ); ?></p>
             </div>
             <div class="ab-field">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400;">
+                <input type="hidden" name="amir_cors_enabled" value="0" />
                 <input type="checkbox" name="amir_cors_enabled" value="1"
                        <?php checked( get_option( 'amir_cors_enabled', '1' ), '1' ); ?>
                        style="accent-color:#1D9E75;width:auto;" />
@@ -492,7 +552,7 @@ class SettingsPage {
             <div class="ab-field">
               <label><?php echo esc_html( $this->tt( 'Dominios permitidos (uno por línea)', 'Allowed domains (one per line)' ) ); ?></label>
               <textarea name="amir_cors_allowed_origins" rows="3"
-                        placeholder="https://caliafarm.com"><?php
+                        placeholder="https://www.example.com"><?php
                 echo esc_textarea( implode( "\n", \AmirBooking\Core\Cors::allowed_origins() ) );
               ?></textarea>
               <p class="ab-hint"><?php echo wp_kses_post( $this->tt(
@@ -503,7 +563,7 @@ class SettingsPage {
           </div>
 
           <!-- Módulos -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="modules" class="ab-settings-section">
             <h3>🧩 <?php echo esc_html( $this->tt( 'Módulos', 'Modules' ) ); ?></h3>
             <p class="ab-hint" style="margin-top:-8px;margin-bottom:14px;"><?php echo esc_html( $this->tt( 'Apagá lo que esta instalación no use — se oculta del menú (los datos que ya existan no se borran, por si lo volvés a activar después).', "Turn off what this installation doesn't use — it hides from the menu (any existing data isn't deleted, in case you turn it back on later)." ) ); ?></p>
             <?php
@@ -518,12 +578,16 @@ class SettingsPage {
             }
             if ( AMIR_EDITION === 'pro_max' ) {
                 $modules = [
-                    'amir_module_rooms' => [ 'label' => '🛏 ' . $this->tt('Habitaciones','Rooms'), 'hint' => $this->tt('Oculta "Habitaciones", su disponibilidad y los shortcodes de habitaciones; el buscador no ofrece alojamiento. Las reservas y datos existentes no se borran.','Hides "Rooms", room availability and the room shortcodes; search stops offering lodging. Existing bookings and data are kept.') ],
+                    'amir_module_promax' => [
+                        'label' => '🛏 ' . $this->tt( 'Módulos Pro Max: habitaciones, flujos Discovery/Explore, carrito y extras globales', 'Pro Max modules: rooms, Discovery/Explore flows, cart and global extras' ),
+                        'hint'  => $this->tt( 'Apagado, el sitio se comporta como Pro. Al prenderlo se publica la página /book/ (si no existe) y la ficha de cada tour usa el flujo con extras.', 'Off, the site behaves like Pro. Turning it on publishes the /book/ page (if missing) and each tour page uses the flow with extras.' ),
+                    ],
                 ] + $modules;
             }
             foreach ( $modules as $opt => $m ) : ?>
               <div class="ab-field">
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400;">
+                  <input type="hidden" name="<?php echo esc_attr($opt); ?>" value="0" />
                   <input type="checkbox" name="<?php echo esc_attr($opt); ?>" value="1"
                          <?php checked( get_option($opt, '1'), '1' ); ?>
                          style="accent-color:#1D9E75;width:auto;" />
@@ -534,21 +598,12 @@ class SettingsPage {
             <?php endforeach; ?>
           </div>
 
-          <!-- Peligro -->
-          <div class="ab-settings-section" style="border-color:#fecaca;">
-            <h3 style="color:#e24b4a;">⚠ <?php echo esc_html( $this->tt( 'Zona de peligro', 'Danger zone' ) ); ?></h3>
-            <div class="ab-field">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                <input type="checkbox" name="amir_delete_data_on_uninstall" value="1"
-                       <?php checked(get_option('amir_delete_data_on_uninstall','0'),'1'); ?>
-                       style="accent-color:#e24b4a;width:auto;" />
-                <?php echo esc_html( $this->tt( 'Eliminar todas las tablas y datos al desinstalar el plugin', 'Delete all tables and data when uninstalling the plugin' ) ); ?>
-              </label>
-              <p class="ab-hint" style="color:#e24b4a;">⚠ <?php echo esc_html( $this->tt( 'Activar solo si deseas eliminar permanentemente todos los datos del plugin al desinstalarlo.', 'Enable only if you want to permanently delete all of the plugin\'s data when uninstalling it.' ) ); ?></p>
-            </div>
-          </div>
-
-          <button type="submit" class="button button-primary" style="padding:10px 28px;font-size:14px;"><?php echo esc_html( $this->tt( 'Guardar configuración', 'Save settings' ) ); ?></button>
+          <?php SettingsUi::save_bar(
+            $this->tt( 'Guardar configuración', 'Save settings' ),
+            $this->tt( 'Hay cambios sin guardar', 'You have unsaved changes' ),
+            array_values( array_diff( array_keys( $tabs ), [ 'tools' ] ) ),
+            $active_tab
+          ); ?>
         </form>
 
         <!-- Sincronización de tours — form independiente, fuera del form de -->
@@ -556,7 +611,7 @@ class SettingsPage {
         <!-- el navegador cierra el form exterior antes de tiempo y el botón -->
         <!-- "Guardar configuración" queda fuera de cualquier form, sin poder -->
         <!-- enviarse nunca). -->
-        <div class="ab-settings-section" style="border-color:#9FE1CB;">
+        <div data-ab-panel="tools" class="ab-settings-section" style="border-color:#9FE1CB;">
           <h3>🔄 <?php echo esc_html( $this->tt( 'Sincronización de tours', 'Tour sync' ) ); ?></h3>
           <p style="font-size:13px;color:#5a7068;margin:0 0 14px;">
             <?php echo esc_html( $this->tt( 'Si los tours no aparecen en Disponibilidad, Reservas o Reportes, usa este botón para sincronizar todos los tours publicados con la base de datos del plugin.', "If tours don't show up in Availability, Bookings, or Reports, use this button to sync all published tours with the plugin's database." ) ); ?>
@@ -579,10 +634,24 @@ class SettingsPage {
             <?php wp_nonce_field('amir_sync_tours','amir_sync_nonce'); ?>
             <button type="submit" class="button button-primary">🔄 <?php echo esc_html( $this->tt( 'Sincronizar todos los tours ahora', 'Sync all tours now' ) ); ?></button>
           </form>
+
+          <div style="margin-top:20px;padding-top:18px;border-top:1px dashed #c3d9d0;">
+            <h4 style="margin:0 0 8px;font-size:13px;color:#1a2e24;">🪪 <?php echo esc_html( $this->tt( 'Nombre de cada integrante en los tours que ya existen', "Each participant's name on tours that already exist" ) ); ?></h4>
+            <p style="font-size:13px;color:#5a7068;margin:0 0 12px;">
+              <?php echo esc_html( $this->tt(
+                'El checkbox de más arriba (Configuración → Reservas) solo aplica a los tours que crees de ahora en más. Este botón activa "Requiere nombre de cada integrante" en TODOS los tours que ya tenés cargados, de una sola vez — las reservas ya hechas no se modifican, solo empiezan a pedirse nombres en las reservas nuevas de esos tours.',
+                'The checkbox above (Settings → Bookings) only applies to tours you create from now on. This button turns on "Requires each participant\'s name" on ALL the tours you already have loaded, in one go — existing bookings aren\'t changed, new bookings on those tours just start asking for names.'
+              ) ); ?>
+            </p>
+            <form method="post" onsubmit="return confirm('<?php echo esc_js( $this->tt( '¿Activar "Requiere nombre de cada integrante" en todos los tours existentes?', 'Turn on "Requires each participant\'s name" on all existing tours?' ) ); ?>');">
+              <?php wp_nonce_field('amir_activate_participant_names','amir_activate_participant_names_nonce'); ?>
+              <button type="submit" class="button">🪪 <?php echo esc_html( $this->tt( 'Activar en todos los tours existentes', 'Activate on all existing tours' ) ); ?></button>
+            </form>
+          </div>
         </div>
 
         <!-- Importar tours desde JSON — CONTRIBUTING.md § 15.9 -->
-        <div class="ab-settings-section" style="border-color:#9FE1CB;">
+        <div data-ab-panel="tools" class="ab-settings-section" style="border-color:#9FE1CB;">
           <h3>📥 <?php echo esc_html( $this->tt( 'Importar tours desde JSON', 'Import tours from JSON' ) ); ?></h3>
           <p style="font-size:13px;color:#5a7068;margin:0 0 14px;">
             <?php echo wp_kses_post( $this->tt(
@@ -612,7 +681,32 @@ class SettingsPage {
             </form>
           </div>
         </div>
+        <form method="post">
+          <?php wp_nonce_field('amir_settings','amir_settings_nonce'); ?>
+          <!-- Peligro -->
+          <div data-ab-panel="tools" class="ab-settings-section" style="border-color:#fecaca;">
+            <h3 style="color:#e24b4a;">⚠ <?php echo esc_html( $this->tt( 'Zona de peligro', 'Danger zone' ) ); ?></h3>
+            <div class="ab-field">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="hidden" name="amir_delete_data_on_uninstall" value="0" />
+                <input type="checkbox" name="amir_delete_data_on_uninstall" value="1"
+                       <?php checked(get_option('amir_delete_data_on_uninstall','0'),'1'); ?>
+                       style="accent-color:#e24b4a;width:auto;" />
+                <?php echo esc_html( $this->tt( 'Eliminar todas las tablas y datos al desinstalar el plugin', 'Delete all tables and data when uninstalling the plugin' ) ); ?>
+              </label>
+              <p class="ab-hint" style="color:#e24b4a;">⚠ <?php echo esc_html( $this->tt( 'Activar solo si deseas eliminar permanentemente todos los datos del plugin al desinstalarlo.', 'Enable only if you want to permanently delete all of the plugin\'s data when uninstalling it.' ) ); ?></p>
+            </div>
+            <button type="submit" class="button"><?php echo esc_html( $this->tt( 'Guardar esta opción', 'Save this option' ) ); ?></button>
+          </div>
+        </form>
+        <?php if ( AMIR_EDITION === 'pro_max' ) : ?>
+        <!-- Fuera del formulario principal: un <form> anidado lo cerraba antes de tiempo. -->
+        <form method="post" id="amir-gcal-disconnect" onsubmit="return confirm('<?php echo esc_js( $this->tt( '¿Desconectar Google Calendar? Las reservas van a dejar de sincronizarse hasta que reconectes.', 'Disconnect Google Calendar? Bookings will stop syncing until you reconnect.' ) ); ?>');">
+          <?php wp_nonce_field( 'amir_google_disconnect', 'amir_google_disconnect_nonce' ); ?>
+        </form>
+        <?php endif; ?>
         </div>
+        <?php SettingsUi::script(); ?>
         <?php
     }
 
@@ -708,7 +802,7 @@ class SettingsPage {
         $client_secret = get_option( 'amir_google_client_secret', '' );
         $connected     = \AmirBooking\Core\GoogleCalendarSync::is_connected();
         ?>
-        <div class="ab-settings-section">
+        <div data-ab-panel="integrations" class="ab-settings-section">
           <h3>📅 Google Calendar</h3>
           <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
             <?php echo esc_html( $this->tt(
@@ -734,7 +828,7 @@ class SettingsPage {
             </div>
             <div class="ab-field">
               <label>Client Secret</label>
-              <input type="password" name="amir_google_client_secret" value="<?php echo esc_attr( $client_secret ); ?>" placeholder="GOCSPX-…" />
+              <input type="password" autocomplete="new-password" name="amir_google_client_secret" value="<?php echo esc_attr( $client_secret ); ?>" placeholder="GOCSPX-…" />
             </div>
           </div>
           <div class="ab-field">
@@ -748,10 +842,7 @@ class SettingsPage {
 
           <?php if ( $connected ) : ?>
             <p style="font-size:13px;font-weight:700;color:#1D9E75;margin:14px 0;">✓ <?php echo esc_html( $this->tt( 'Conectado', 'Connected' ) ); ?></p>
-            <form method="post" onsubmit="return confirm('<?php echo esc_js( $this->tt( '¿Desconectar Google Calendar? Las reservas van a dejar de sincronizarse hasta que reconectes.', 'Disconnect Google Calendar? Bookings will stop syncing until you reconnect.' ) ); ?>');">
-              <?php wp_nonce_field( 'amir_google_disconnect', 'amir_google_disconnect_nonce' ); ?>
-              <button type="submit" class="button"><?php echo esc_html( $this->tt( 'Desconectar', 'Disconnect' ) ); ?></button>
-            </form>
+            <button type="submit" form="amir-gcal-disconnect" class="button"><?php echo esc_html( $this->tt( 'Desconectar', 'Disconnect' ) ); ?></button>
           <?php elseif ( $client_id && $client_secret ) : ?>
             <p class="ab-hint" style="margin:0 0 10px;"><?php echo esc_html( $this->tt( 'Guardá el Client ID/Secret (botón "Guardar configuración" más abajo) antes de conectar — si los cambiás ahora, conectá después de guardar.', 'Save the Client ID/Secret ("Save settings" button below) before connecting — if you change them now, connect after saving.' ) ); ?></p>
             <a href="<?php echo esc_url( \AmirBooking\Core\GoogleCalendarSync::authorize_url() ); ?>" class="button button-primary"><?php echo esc_html( $this->tt( 'Conectar con Google Calendar', 'Connect with Google Calendar' ) ); ?></a>
@@ -792,6 +883,20 @@ class SettingsPage {
         }
 
         return $count;
+    }
+
+    /**
+     * Pedido del cliente (2026-12-04, panel rápido): quiere nombre de cada
+     * integrante en TODOS sus tours, no tour por tour. En vez de migrar el
+     * default global (afectaría a Visit Sicily Experiences y Amir Adventours,
+     * que comparten este núcleo) esto es un botón explícito, solo para esta
+     * instalación, sobre los tours que ya existen — los tours nuevos se
+     * cubren con el checkbox de arriba, `amir_require_participant_names_default`.
+     */
+    private function activate_participant_names_all_tours(): int {
+        global $wpdb;
+        $table = $wpdb->prefix . 'amir_tours';
+        return (int) $wpdb->query( "UPDATE {$table} SET require_participant_names = 1 WHERE require_participant_names = 0" );
     }
 
     private function save_settings(): void {
@@ -838,16 +943,38 @@ class SettingsPage {
             }
         }
 
-        $delete = isset($_POST['amir_delete_data_on_uninstall']) ? '1' : '0';
-        update_option('amir_delete_data_on_uninstall', $delete);
-
-        // Módulos — checkbox ausente en $_POST cuando está destildado
-        $module_opts = [ 'amir_module_marketplace', 'amir_module_wishlist', 'amir_module_partners' ];
-        if ( AMIR_EDITION === 'pro_max' ) {
-            $module_opts[] = 'amir_module_rooms';
+        // Checkboxes: cada uno manda un 0 oculto, así "destildado" llega como
+        // '0' y lo que no vino en este envío no se toca.
+        $flags = [ 'amir_delete_data_on_uninstall', 'amir_cors_enabled', 'amir_module_partners', 'amir_voucher_pdf_enabled', 'amir_require_participant_names_default' ];
+        if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) {
+            $flags[] = 'amir_module_marketplace';
+            $flags[] = 'amir_module_wishlist';
         }
-        foreach ( $module_opts as $module_opt ) {
-            update_option( $module_opt, isset( $_POST[ $module_opt ] ) ? '1' : '0' );
+        if ( AMIR_EDITION === 'pro_max' ) {
+            $flags[] = 'amir_module_promax';
+        }
+        foreach ( $flags as $flag ) {
+            if ( ! isset( $_POST[ $flag ] ) ) {
+                continue;
+            }
+            $value  = $_POST[ $flag ] === '1' ? '1' : '0';
+            $before = (string) get_option( $flag, '1' );
+            update_option( $flag, $value );
+            if ( $before !== $value && strpos( $flag, 'amir_module_' ) === 0 ) {
+                $this->modules_changed = true;
+                if ( $flag === 'amir_module_promax' ) {
+                    if ( $value === '1' ) {
+                        \AmirBooking\Core\Installer::ensure_discovery_page();
+                    }
+                    delete_option( 'rewrite_rules' ); // WordPress las regenera en la próxima carga
+                }
+            }
+        }
+
+        // Prefijo de reserva: solo letras/números en mayúscula, sin espacios.
+        if ( isset( $_POST['amir_booking_ref_prefix'] ) ) {
+            $prefix = strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_POST['amir_booking_ref_prefix'] ) ) );
+            update_option( 'amir_booking_ref_prefix', $prefix !== '' ? substr( $prefix, 0, 10 ) : 'BK' );
         }
 
         // URL pública del frontend — usada en links de emails/vouchers en vez de get_site_url().
@@ -857,8 +984,7 @@ class SettingsPage {
             update_option( 'amir_public_site_url', $public_url );
         }
 
-        // CORS — checkbox ausente cuando está destildado; orígenes: uno por línea/coma, validados como URL exacta.
-        update_option( 'amir_cors_enabled', isset( $_POST['amir_cors_enabled'] ) ? '1' : '0' );
+        // CORS — orígenes: uno por línea/coma, validados como URL exacta.
         if ( isset( $_POST['amir_cors_allowed_origins'] ) ) {
             $lines   = preg_split( '/[\r\n,]+/', (string) $_POST['amir_cors_allowed_origins'] );
             $origins = array_map( fn( $line ) => rtrim( trim( $line ), '/' ), $lines );

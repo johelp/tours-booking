@@ -46,7 +46,7 @@ class CouponsPage {
             "SELECT id, name_es FROM {$wpdb->prefix}amir_tours WHERE status = 'active' ORDER BY sort_order"
         ) ?? [];
 
-        $is_pro_max = AMIR_EDITION === 'pro_max';
+        $is_pro_max = \TourFlow\Core\Modules::promax();
         $rooms = $is_pro_max ? ( $wpdb->get_results(
             "SELECT id, name_es FROM {$wpdb->prefix}flow_rooms WHERE status = 'active' ORDER BY sort_order"
         ) ?? [] ) : [];

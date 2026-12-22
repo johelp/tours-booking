@@ -117,6 +117,7 @@ class Rest {
 		$out['lang']             = sanitize_key( $r->get_param( 'lang' ) ?: 'es' );
 		$names                   = $r->get_param( 'participant_names' );
 		$out['participant_names'] = is_array( $names ) ? array_map( 'sanitize_text_field', array_map( 'strval', $names ) ) : [];
+		$out['send_email']       = $r->get_param( 'send_email' ) !== false; // default: se envía el email con el link de pago
 		$out['policy_accepted']  = $r->get_param( 'policy_accepted' ) === true;
 		$out['terms_accepted']   = $r->get_param( 'terms_accepted' ) === true;
 		return $out;

@@ -24,6 +24,9 @@ class EmailTestPage {
         'reminder'          => [ 'label' => [ 'Recordatorio pre-tour', 'Pre-tour reminder' ],                     'class' => \AmirBooking\Emails\ReminderEmail::class ],
         'review'            => [ 'label' => [ 'Solicitud de reseña', 'Review request' ],                         'class' => \AmirBooking\Emails\ReviewEmail::class ],
         'cancellation'      => [ 'label' => [ 'Cancelación de reserva', 'Booking cancellation' ],                 'class' => \AmirBooking\Emails\CancellationEmail::class ],
+        'extra_refunded'    => [ 'label' => [ 'Extra anulado con reembolso', 'Extra cancelled and refunded' ],     'class' => \AmirBooking\Emails\ExtraRefundedEmail::class ],
+        'charge_link'       => [ 'label' => [ 'Cobro adicional: link de pago', 'Additional charge: payment link' ], 'class' => \AmirBooking\Emails\ChargeLinkEmail::class ],
+        'charge_paid'       => [ 'label' => [ 'Cobro adicional: pago recibido', 'Additional charge: payment received' ], 'class' => \AmirBooking\Emails\ChargePaidEmail::class ],
         'tour_opened'       => [ 'label' => [ 'Tour ya disponible (wishlist)', 'Tour now available (waitlist)' ], 'class' => \AmirBooking\Emails\TourOpenedEmail::class ],
         'payment_link'      => [ 'label' => [ 'Link de pago (reserva manual)', 'Payment link (manual booking)' ],'class' => \AmirBooking\Emails\PaymentLinkEmail::class ],
         'payment_failed'    => [ 'label' => [ 'Pago rechazado: actualizar tarjeta', 'Payment declined: update card' ], 'class' => \AmirBooking\Emails\PaymentFailedEmail::class ],
@@ -296,9 +299,11 @@ class EmailTestPage {
         // $reason_type obligatorio aparte. Instanciarla igual que las demás,
         // con un solo argumento, tira "Too few arguments" — error fatal, no
         // un fallo silencioso de wp_mail(). 'client' como default de prueba.
-        $mailer  = $class === \AmirBooking\Emails\CancellationEmail::class
+        $mailer  = $class === \AmirBooking\Emails\ExtraRefundedEmail::class
+            ? new $class( $booking, $lang === 'en' ? 'Cable car upgrade' : 'Subida en teleférico', 50.0 )
+            : ( $class === \AmirBooking\Emails\CancellationEmail::class
             ? new $class( $booking, 'client' )
-            : new $class( $booking );
+            : new $class( $booking ) );
         $success = $mailer->send();
 
         return [

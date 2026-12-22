@@ -32,6 +32,23 @@ class DashboardPage {
         return $base . '&action=view&id=' . $booking_id;
     }
 
+    /**
+     * Bug real reportado por el cliente (2026-12-04): el Dashboard y el
+     * Calendario del panel (que reusa estos mismos métodos, ver
+     * CalendarPage::render_body()) mostraban solo el desglose de personas
+     * (adultos/niños/bebés) cuando el tour pidió el nombre de cada
+     * integrante (`amir_tours.require_participant_names`, v5.8.0) — los
+     * nombres reales quedaban invisibles acá, aunque ya se muestran en el
+     * Panel rápido (`QuickSection::participants_cell()`, mismo patrón).
+     */
+    private function participant_names_line( object $b ): string {
+        $names = json_decode( $b->participant_names ?? '[]', true );
+        if ( ! is_array( $names ) || empty( $names ) ) {
+            return '';
+        }
+        return '<br><span style="font-size:12px;color:#5a7068;">👤 ' . esc_html( implode( ', ', $names ) ) . '</span>';
+    }
+
     public function render(): void {
         if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
             wp_die( esc_html__( 'No tienes permisos suficientes para acceder a esta página.', 'amir-booking' ) );
@@ -45,7 +62,7 @@ class DashboardPage {
         $stats         = $this->get_period_stats();
         $notifications = $this->get_unread_notifications();
         $provider_pending = $this->get_provider_pending_approvals();
-        $rooms_enabled = AMIR_EDITION === 'pro_max';
+        $rooms_enabled = \TourFlow\Core\Modules::promax();
         $today_rooms    = $rooms_enabled ? $this->get_room_day_summary( $today )    : [ 'arrivals' => [], 'departures' => [] ];
         $tomorrow_rooms = $rooms_enabled ? $this->get_room_day_summary( $tomorrow ) : [ 'arrivals' => [], 'departures' => [] ];
         $special_requests = $this->get_special_requests_today_tomorrow( $today, $tomorrow );
@@ -117,7 +134,7 @@ class DashboardPage {
           <a href="<?php echo esc_url( admin_url('admin.php?page=amir-bookings-list&action=new') ); ?>">+ <?php _e('Nueva reserva', 'amir-booking'); ?></a>
           <a href="<?php echo esc_url( admin_url('admin.php?page=amir-calendar') ); ?>">📅 <?php _e('Calendario', 'amir-booking'); ?></a>
           <a href="<?php echo esc_url( admin_url('post-new.php?post_type=amir_tour') ); ?>">🏄 <?php _e('Nuevo tour', 'amir-booking'); ?></a>
-          <?php if ( AMIR_EDITION === 'pro_max' ) : ?>
+          <?php if ( \TourFlow\Core\Modules::promax() ) : ?>
           <a href="<?php echo esc_url( admin_url('post-new.php?post_type=flow_room') ); ?>">🛏 <?php _e('Nueva habitación', 'amir-booking'); ?></a>
           <?php endif; ?>
           <?php if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) && get_option( 'amir_module_wishlist', '1' ) === '1' ) : ?>
@@ -251,7 +268,7 @@ class DashboardPage {
               </table>
             </div>
 
-            <?php if ( AMIR_EDITION === 'pro_max' ) : ?>
+            <?php if ( \TourFlow\Core\Modules::promax() ) : ?>
             <div class="ab-sc-item">
               <span class="ab-sc-code">[flow_discovery mode="experience"]</span>
               <p class="ab-sc-desc"><?php $sct(
@@ -344,7 +361,18 @@ class DashboardPage {
             // booking_id (solicitud de fecha, cancelación) o tour_id+date
             // (alerta de mínimo de pasajeros, sin una reserva puntual).
             $ndata = json_decode( $n->data ?: '{}', true ) ?: [];
-            if ( ! empty( $ndata['booking_id'] ) ) {
+            // Las consultas de contacto/grupos del frontend headless (v5.10.4) no
+            // tienen reserva ni tour asociado — antes caían al fallback genérico
+            // "Ver reservas →", un callejón sin salida (ahí nunca hay nada que
+            // mostrar), y el teaser truncaba el mensaje a 140 caracteres sin forma
+            // de leer el resto. Bug real reportado 2026-12-10: se perdían pedidos
+            // reales (mezclados con spam que pega directo a estos dos endpoints
+            // públicos) porque no había forma de leer ni responder desde el admin.
+            $is_inquiry = in_array( $n->type, [ 'contact_inquiry', 'groups_inquiry' ], true );
+            if ( $is_inquiry ) {
+                $notif_url = '';
+                $notif_cta = '';
+            } elseif ( ! empty( $ndata['booking_id'] ) ) {
                 $notif_url = admin_url( 'admin.php?page=amir-bookings-list&action=view&id=' . (int) $ndata['booking_id'] );
                 $notif_cta = __( 'Ver reserva →', 'amir-booking' );
             } elseif ( ! empty( $ndata['tour_id'] ) ) {
@@ -355,19 +383,59 @@ class DashboardPage {
                 $notif_url = admin_url( 'admin.php?page=amir-bookings-list' );
                 $notif_cta = __( 'Ver reservas →', 'amir-booking' );
             }
-            $notif_icon = $n->type === 'min_pax_alert' ? '👥' : ( $n->type === 'date_request' ? '📅' : '🔔' );
+            $notif_icon = $is_inquiry ? ( $n->type === 'groups_inquiry' ? '👨‍👩‍👧‍👦' : '✉️' )
+                : ( in_array( $n->type, [ 'min_pax_alert', 'departure_min_alert' ], true ) ? '👥' : ( $n->type === 'date_request' ? '📅' : '🔔' ) );
           ?>
             <div class="ab-notif-item">
               <?php echo $notif_icon; ?>
-              <?php echo esc_html($n->message); ?>
-              <a href="<?php echo esc_url( $notif_url ); ?>" style="color:var(--ab-teal, #1D9E75);font-size:12px;"><?php echo esc_html( $notif_cta ); ?></a>
+              <?php if ( $is_inquiry ) : ?>
+                <strong><?php echo esc_html( $n->title ); ?></strong>
+                <div class="ab-inquiry-detail" style="margin:4px 0 2px;font-size:12.5px;line-height:1.5;">
+                  <?php if ( ! empty( $ndata['name'] ) || ! empty( $ndata['email'] ) ) : ?>
+                    <div>
+                      <strong><?php echo esc_html( $ndata['name'] ?? '' ); ?></strong>
+                      <?php if ( ! empty( $ndata['email'] ) ) : ?>
+                        — <a href="<?php echo esc_url( 'mailto:' . $ndata['email'] ); ?>"><?php echo esc_html( $ndata['email'] ); ?></a>
+                      <?php endif; ?>
+                      <?php if ( ! empty( $ndata['phone'] ) ) : ?>
+                        · <?php echo esc_html( $ndata['phone'] ); ?>
+                      <?php endif; ?>
+                    </div>
+                  <?php endif; ?>
+                  <?php if ( $n->type === 'groups_inquiry' ) : ?>
+                    <div>
+                      <?php echo esc_html( sprintf(
+                        /* translators: 1: group size, 2: preferred date, 3: alternative date */
+                        __( '%1$s personas · fecha preferida %2$s%3$s', 'amir-booking' ),
+                        $ndata['group_size'] ?? '—',
+                        $ndata['preferred_date'] ?? '—',
+                        ! empty( $ndata['alternative_date'] ) ? ' (' . __( 'alternativa', 'amir-booking' ) . ' ' . $ndata['alternative_date'] . ')' : ''
+                      ) ); ?>
+                    </div>
+                    <?php if ( ! empty( $ndata['notes'] ) ) : ?>
+                      <div style="white-space:pre-wrap;"><?php echo nl2br( esc_html( $ndata['notes'] ) ); ?></div>
+                    <?php endif; ?>
+                  <?php elseif ( ! empty( $ndata['message'] ) ) : ?>
+                    <div style="white-space:pre-wrap;"><?php echo nl2br( esc_html( $ndata['message'] ) ); ?></div>
+                  <?php endif; ?>
+                  <?php if ( isset( $ndata['email_sent'] ) && ! $ndata['email_sent'] ) : ?>
+                    <div style="color:#b42318;">⚠ <?php _e( 'El email de aviso no se pudo enviar — esta notificación es el único registro.', 'amir-booking' ); ?></div>
+                  <?php endif; ?>
+                </div>
+              <?php else : ?>
+                <?php echo esc_html($n->message); ?>
+                <a href="<?php echo esc_url( $notif_url ); ?>" style="color:var(--ab-teal, #1D9E75);font-size:12px;"><?php echo esc_html( $notif_cta ); ?></a>
+              <?php endif; ?>
             </div>
           <?php endforeach; ?>
-          <form method="post" style="margin-top:8px;">
-            <?php wp_nonce_field('amir_mark_read'); ?>
-            <input type="hidden" name="amir_action" value="mark_all_read" />
-            <button type="submit" style="background:transparent;border:none;color:#92400e;font-size:12px;cursor:pointer;text-decoration:underline;padding:0;"><?php _e('Marcar todas como leídas', 'amir-booking'); ?></button>
-          </form>
+          <div style="margin-top:8px;display:flex;gap:16px;align-items:center;">
+            <a href="<?php echo esc_url( admin_url( 'admin.php?page=amir-inquiries' ) ); ?>" style="color:#92400e;font-size:12px;font-weight:600;">📨 <?php _e('Ver todas las consultas de contacto →', 'amir-booking'); ?></a>
+            <form method="post" style="margin:0;">
+              <?php wp_nonce_field('amir_mark_read'); ?>
+              <input type="hidden" name="amir_action" value="mark_all_read" />
+              <button type="submit" style="background:transparent;border:none;color:#92400e;font-size:12px;cursor:pointer;text-decoration:underline;padding:0;"><?php _e('Marcar todas como leídas', 'amir-booking'); ?></button>
+            </form>
+          </div>
         </div>
         <?php endif; ?>
 
@@ -581,6 +649,7 @@ class DashboardPage {
                       <td>
                         <strong><?php echo esc_html($b->customer_name); ?></strong><br>
                         <span style="font-size:12px;color:#5a7068;"><?php echo esc_html($b->customer_email); ?></span>
+                        <?php echo $this->participant_names_line( $b ); // ya escapado adentro ?>
                       </td>
                       <td>
                         <div class="ab-pax-breakdown">
@@ -632,15 +701,22 @@ class DashboardPage {
           <?php if ( ! empty( $rooms['arrivals'] ) ) : ?>
             <div class="ab-room-subtitle">🛬 Check-ins</div>
             <table class="ab-room-table">
-              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th><th><?php _e('Huéspedes', 'amir-booking'); ?></th><th><?php _e('Contacto', 'amir-booking'); ?></th></tr></thead>
+              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th><th><?php _e('Huéspedes', 'amir-booking'); ?></th><th><?php _e('Contacto', 'amir-booking'); ?></th><th><?php _e('Notas', 'amir-booking'); ?></th></tr></thead>
               <tbody>
               <?php foreach ( $rooms['arrivals'] as $b ) : ?>
                 <tr>
                   <td><a href="<?php echo $this->booking_url($b->id); ?>" style="font-weight:700;color:var(--ab-teal, #1D9E75);"><?php echo esc_html($b->booking_ref); ?></a></td>
                   <td><?php echo esc_html($b->room_name_es); ?></td>
-                  <td><?php echo esc_html($b->customer_name); ?></td>
+                  <td><?php echo esc_html($b->customer_name); ?><?php echo $this->participant_names_line( $b ); // ya escapado adentro ?></td>
                   <td><?php echo (int) $b->adults; ?></td>
                   <td><?php if ($b->customer_phone) : ?><a class="ab-wa-btn" href="https://wa.me/<?php echo esc_attr(preg_replace('/[^0-9]/','',$b->customer_phone)); ?>">💬 WA</a><?php endif; ?></td>
+                  <td style="max-width:220px;">
+                    <?php if ($b->special_requests) : ?>
+                      <div style="font-size:12px;color:#1a2e24;background:#eef4ff;border-radius:6px;padding:6px 8px;">
+                        📝 <?php echo nl2br( esc_html( $b->special_requests ) ); ?>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                 </tr>
               <?php endforeach; ?>
               </tbody>
@@ -649,13 +725,20 @@ class DashboardPage {
           <?php if ( ! empty( $rooms['departures'] ) ) : ?>
             <div class="ab-room-subtitle">🛫 Check-outs</div>
             <table class="ab-room-table">
-              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th></tr></thead>
+              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th><th><?php _e('Notas', 'amir-booking'); ?></th></tr></thead>
               <tbody>
               <?php foreach ( $rooms['departures'] as $b ) : ?>
                 <tr>
                   <td><a href="<?php echo $this->booking_url($b->id); ?>" style="font-weight:700;color:var(--ab-teal, #1D9E75);"><?php echo esc_html($b->booking_ref); ?></a></td>
                   <td><?php echo esc_html($b->room_name_es); ?></td>
-                  <td><?php echo esc_html($b->customer_name); ?></td>
+                  <td><?php echo esc_html($b->customer_name); ?><?php echo $this->participant_names_line( $b ); // ya escapado adentro ?></td>
+                  <td style="max-width:220px;">
+                    <?php if ($b->special_requests) : ?>
+                      <div style="font-size:12px;color:#1a2e24;background:#eef4ff;border-radius:6px;padding:6px 8px;">
+                        📝 <?php echo nl2br( esc_html( $b->special_requests ) ); ?>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                 </tr>
               <?php endforeach; ?>
               </tbody>
@@ -672,7 +755,7 @@ class DashboardPage {
 
         $bookings = $wpdb->get_results( $wpdb->prepare(
             "SELECT b.*, t.name_es as tour_name, s.time_start, s.time_end,
-                    t.max_capacity, t.gallery_images, t.provider_id
+                    t.max_capacity, t.departure_max_pax, t.gallery_images, t.provider_id
              FROM {$wpdb->prefix}amir_bookings b
              JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
              LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
@@ -700,6 +783,7 @@ class DashboardPage {
                     'tour_name'       => $b->tour_name,
                     'time'            => $this->fmt_time($b->time_start) . ' – ' . $this->fmt_time($b->time_end),
                     'max_capacity'    => (int)$b->max_capacity,
+                    'departure_max'   => (int) ( $b->departure_max_pax ?? 0 ),
                     'confirmed_pax'   => 0,
                     'slots_remaining' => 0,
                     'thumb'           => $thumb,
@@ -710,8 +794,21 @@ class DashboardPage {
             $tours_map[$key]['confirmed_pax'] += (int)$b->adults + (int)$b->children + (int)$b->babies;
             $tours_map[$key]['bookings'][]     = $b;
         }
+        $date_pax = [];
+        foreach ( $tours_map as $t ) {
+            $date_pax[ $t['tour_id'] ] = ( $date_pax[ $t['tour_id'] ] ?? 0 ) + $t['confirmed_pax'];
+        }
         foreach ( $tours_map as $key => $t ) {
-            $tours_map[$key]['slots_remaining'] = max(0, $t['max_capacity'] - $t['confirmed_pax']);
+            $remaining = $t['max_capacity'] - $t['confirmed_pax'];
+            // Cupo compartido por fecha: manda el límite más ajustado.
+            if ( $t['departure_max'] > 0 ) {
+                $shared    = $t['departure_max'] - $date_pax[ $t['tour_id'] ];
+                $remaining = $t['max_capacity'] > 0 ? min( $remaining, $shared ) : $shared;
+                if ( $t['max_capacity'] <= 0 ) {
+                    $tours_map[$key]['max_capacity'] = $t['departure_max'];
+                }
+            }
+            $tours_map[$key]['slots_remaining'] = max(0, $remaining);
         }
 
         $total_pax      = array_sum( array_column( $tours_map, 'confirmed_pax' ) );

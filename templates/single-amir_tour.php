@@ -249,7 +249,7 @@ while ( have_posts() ) :
       <div class="amir-single-tour__booking-col">
         <div class="amir-single-tour__booking-sticky">
           <?php if ( $db_id ) : ?>
-            <?php if ( defined( 'AMIR_EDITION' ) && AMIR_EDITION === 'pro_max' && ! $skip_upsell ) : ?>
+            <?php if ( \TourFlow\Core\Modules::promax() && ! $skip_upsell ) : ?>
               <?php // Pro Max: reservar desde la ficha del tour continúa con el
               // flujo de upsell (habitaciones/extras), no termina en una
               // confirmación aislada — decisión del cliente 2026-08-03

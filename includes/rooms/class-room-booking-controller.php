@@ -64,9 +64,6 @@ class RoomBookingController {
 	// ── GET /rooms ────────────────────────────────────────────────────────
 
 	public function list_rooms( \WP_REST_Request $request ): \WP_REST_Response {
-		if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
-			return new \WP_REST_Response( [], 200 ); // módulo apagado: catálogo vacío
-		}
 		global $wpdb;
 		$rows = $wpdb->get_results(
 			"SELECT id, slug, name_es, name_en, description_es, description_en,
@@ -106,9 +103,6 @@ class RoomBookingController {
 	// ── GET /rooms/{id}/availability ─────────────────────────────────────
 
 	public function check_availability( \WP_REST_Request $request ): \WP_REST_Response {
-		if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
-			return new \WP_REST_Response( [ 'available' => false ], 200 );
-		}
 		$room_id   = (int) $request->get_param( 'id' );
 		$check_in  = sanitize_text_field( $request->get_param( 'check_in' ) );
 		$check_out = sanitize_text_field( $request->get_param( 'check_out' ) );
@@ -125,9 +119,6 @@ class RoomBookingController {
 	// ── POST /rooms/availability-batch ──────────────────────────────────────
 
 	public function check_availability_batch( \WP_REST_Request $request ): \WP_REST_Response {
-		if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
-			return new \WP_REST_Response( [ 'availability' => [] ], 200 );
-		}
 		$room_ids  = array_map( 'intval', (array) $request->get_param( 'room_ids' ) );
 		$check_in  = sanitize_text_field( $request->get_param( 'check_in' ) );
 		$check_out = sanitize_text_field( $request->get_param( 'check_out' ) );
@@ -147,9 +138,6 @@ class RoomBookingController {
 	// ── POST /room-bookings ───────────────────────────────────────────────
 
 	public function create_booking( \WP_REST_Request $request ): \WP_REST_Response {
-		if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
-			return new \WP_REST_Response( [ 'error' => 'El módulo de habitaciones está desactivado.' ], 403 );
-		}
 		if ( \AmirBooking\Core\RateLimiter::too_many_attempts( 'create_room_booking_' . \AmirBooking\Core\RateLimiter::client_ip() ) ) {
 			return new \WP_REST_Response( [ 'error' => 'Demasiados intentos. Intenta de nuevo en unos minutos.' ], 429 );
 		}

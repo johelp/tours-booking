@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import * as API      from './api.js';
+import { cartPolicyLines } from './policy.js';
 import * as RoomsAPI from './roomsApi.js';
 import { useDebouncedValue, useScrollToErrorOnMobile, useScrollToTopOnChange } from './hooks.js';
 import { Stepper, GalleryLightbox, CardSkeleton, TourCard, RoomCard, SHARED_CARD_CSS, fmtMoney } from './components/shared.jsx';
@@ -305,6 +306,7 @@ export default function DiscoveryFlow( { lang: initLang, mode = 'experience', to
 			// BookingWidget.jsx) y la validación server-side.
 			requireParticipantNames: !! requireParticipantNames,
 			participantNames: [],
+			cancellationPolicy: tour.cancellation_policy || null,
 		} ] );
 		setDetailTour( null );
 		setDetailTourDate( '' );
@@ -1170,7 +1172,7 @@ function ExtrasStep( { t, lang, currency, cart, setCart, catalogTours, tourCache
 								const qty = current?.qty ?? 0;
 								return (
 									<div key={ a.id } className={ `ab-people-row${ qty > 0 ? ' selected' : '' }` }>
-										<div className="ab-people-info"><div className="ab-people-label">🎁 { a.name }</div></div>
+										<div className="ab-people-info"><div className="ab-people-label">🎁 { a.name }</div>{ a.description && <div style={ { fontSize: 12, opacity: .75 } }>{ a.description }</div> }</div>
 										<div className="ab-people-price">${ a.price_mxn?.toLocaleString( 'es-MX' ) } { currency }</div>
 										{ a.pricing_type === 'flat' ? (
 											<label style={ { display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' } }>
@@ -1324,7 +1326,7 @@ function CheckoutForm( { t, lang, currency, cart, cartTotal, removeFromCart, set
 						t( '▸ 3–6 días antes: reembolso del 50 %', '▸ 3–6 days before: 50 % refund' ),
 						t( '✕ Menos de 3 días: sin reembolso', '✕ Less than 3 days: no refund' ),
 					];
-					return lines.map( ( line, i ) => <div className="ab-policy-line" key={ i }>{ line }</div> );
+					return cartPolicyLines( cart, lang, lines ).map( ( line, i ) => <div className="ab-policy-line" key={ i }>{ line }</div> );
 				} )() }
 			</div>
 			<label className="ab-policy-check-label">

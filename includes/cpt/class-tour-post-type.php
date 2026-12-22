@@ -37,6 +37,15 @@ class TourPostType {
         // NATIVO de wp-admin, que es el que usa el operador la mayoría del
         // tiempo. edit_form_top dispara justo después del campo de título,
         // antes del editor principal y las metaboxes.
+        // Auditoría de usabilidad pedida por el cliente 2026-11-26 ("repasar
+        // la pantalla de carga de tours para que sea EXTREMADAMENTE
+        // entendible") — hallazgo de más impacto: esta guía existía en el
+        // editor del Panel de gestión (ToursSection::render_type_help(),
+        // desde 2026-09-12) pero nunca se portó acá, el editor NATIVO que
+        // el operador usa la mayoría del tiempo (ver comentario de
+        // render_quick_nav() más abajo). Mismo contenido, mismo orden
+        // (antes de la nav rápida) que en ese otro editor.
+        add_action( 'edit_form_top',           [ $this, 'render_type_help'   ] );
         add_action( 'edit_form_top',           [ $this, 'render_quick_nav'   ] );
         add_action( 'save_post_' . self::POST_TYPE, [ $this, 'save_meta'   ], 10, 2 );
         add_action( 'rest_api_init',           [ $this, 'register_rest_fields' ] );
@@ -75,6 +84,8 @@ class TourPostType {
 
         // Aviso visible si sync_to_db() no pudo escribir en amir_tours.
         add_action( 'admin_notices', [ $this, 'maybe_show_sync_error' ] );
+        add_action( 'admin_notices', [ $this, 'maybe_show_capacity_warning' ] );
+        add_action( 'admin_notices', [ $this, 'maybe_show_policy_error' ] );
 
         // Columna "Proveedor" en el listado de tours — para ver de un
         // vistazo cuáles son de terceros (marketplace, § 11 CONTRIBUTING.md)
@@ -167,6 +178,91 @@ class TourPostType {
         if ( $error ) {
             echo '<div class="notice notice-error"><p><strong>TourFlow:</strong> este tour no se pudo sincronizar con la base de datos interna (los cambios visibles acá pueden no reflejarse en el sitio) — ' . esc_html( $error ) . '</p></div>';
         }
+    }
+
+    /**
+     * Auditoría de usabilidad 2026-11-26 — hallazgo real: nada impedía
+     * cargar un mínimo de personas mayor que la capacidad máxima, dejando
+     * un tour que nunca se puede reservar (ninguna cantidad de gente
+     * cumple a la vez "al menos N" y "como máximo M < N"), sin ningún
+     * aviso al guardar. `save_meta()` ya corrige el valor solo (lo baja al
+     * tope de capacidad) — este notice solo explica qué pasó, para que el
+     * operador no se quede con un número que no cargó él.
+     */
+    public function maybe_show_capacity_warning(): void {
+        $screen = get_current_screen();
+        if ( ! $screen || $screen->id !== self::POST_TYPE || empty( $_GET['post'] ) ) {
+            return;
+        }
+        $post_id = (int) $_GET['post'];
+        if ( get_transient( 'amir_capacity_warning_' . $post_id ) ) {
+            delete_transient( 'amir_capacity_warning_' . $post_id );
+            echo '<div class="notice notice-warning is-dismissible"><p><strong>TourFlow:</strong> '
+                . esc_html__( 'El "Mín. personas por reserva" no puede ser mayor que la "Capacidad máxima" — se ajustó automáticamente para que el tour siga siendo reservable. Revisá los dos campos en ⚙ Configuración del tour.', 'amir-booking' )
+                . '</p></div>';
+        }
+    }
+
+    /** Mensaje pendiente por una política de cancelación que no se pudo guardar ('' si no hay); lo consume. */
+    public static function pull_policy_error( int $post_id ): string {
+        if ( ! get_transient( 'amir_policy_error_' . $post_id ) ) {
+            return '';
+        }
+        delete_transient( 'amir_policy_error_' . $post_id );
+        return __( 'La política de cancelación no se guardó (se mantiene la anterior). Revisá que el tramo parcial sea más cercano a la salida que el reembolso total, y que el porcentaje esté entre 1 y 99.', 'amir-booking' );
+    }
+
+    public function maybe_show_policy_error(): void {
+        $screen = get_current_screen();
+        if ( ! $screen || $screen->id !== self::POST_TYPE || empty( $_GET['post'] ) ) {
+            return;
+        }
+        $message = self::pull_policy_error( (int) $_GET['post'] );
+        if ( $message ) {
+            echo '<div class="notice notice-error is-dismissible"><p><strong>TourFlow:</strong> ' . esc_html( $message ) . '</p></div>';
+        }
+    }
+
+    /**
+     * Resumen de docs-manual/18-tipos-de-tour.md — mismo contenido y mismo
+     * criterio que `ToursSection::render_type_help()` (Panel de gestión,
+     * desde 2026-09-12), portado acá tras la auditoría de usabilidad del
+     * 2026-11-26: era el hallazgo de mayor impacto, porque faltaba
+     * justamente en el editor que más se usa. Sin helper `tt()` propio en
+     * este archivo (usa gettext para labels cortas) — para un bloque largo
+     * con HTML se resuelve igual que `ToursSection`, con el locale del
+     * usuario admin directo (no `get_locale()` del sitio: a diferencia del
+     * Panel de gestión, wp-admin SIEMPRE sigue el idioma de perfil de cada
+     * usuario).
+     */
+    public function render_type_help( \WP_Post $post ): void {
+        if ( $post->post_type !== self::POST_TYPE ) {
+            return;
+        }
+        $is_en = strpos( get_user_locale(), 'en' ) === 0;
+        $es = '<strong>¿Qué tipo de tour necesito?</strong> Elegí uno de estos en <em>📅 Disponibilidad</em> (dentro de <em>⚙ Configuración del tour</em>, más abajo):
+            <ul style="margin:8px 0 0;padding-left:20px;">
+            <li><strong>Calendario normal / días determinados</strong> — el default. El cliente reserva al instante entre los días que dejes abiertos (días de la semana acá + reglas puntuales en TourFlow → Disponibilidad).</li>
+            <li><strong>📌 Fecha fija</strong> — para un evento único, una sola fecha. El widget no muestra calendario, va directo a esa fecha.</li>
+            <li><strong>🙋 Solo a pedido</strong> — el cliente ve calendario normal, pero ninguna reserva se cobra al instante: nace como solicitud y vos la aprobás desde Reservas.</li>
+            <li><strong>🧩 Armá tu tour</strong> — variante de "Solo a pedido", para un tour sin precio fijo (vos cargás el precio real al aprobar).</li>
+            </ul>
+            <strong>¿Cobro completo o depósito?</strong> Por defecto se cobra el 100% al reservar — el checkbox "💰 Depósito parcial" (si tu edición lo tiene) está en la misma sección.
+            <br><br>Las 4 opciones de arriba responden la misma pregunta (cómo se abre la disponibilidad) — normalmente activás como mucho una.';
+        $en = '<strong>Which tour type do I need?</strong> Pick one of these under <em>📅 Availability</em> (inside <em>⚙ Tour settings</em>, below):
+            <ul style="margin:8px 0 0;padding-left:20px;">
+            <li><strong>Normal calendar / set days</strong> — the default. The customer books instantly among the days you leave open (weekdays here + specific rules in TourFlow → Availability).</li>
+            <li><strong>📌 Fixed date</strong> — for a one-time event, a single date. The widget skips the calendar and goes straight to that date.</li>
+            <li><strong>🙋 On request only</strong> — the customer sees a normal calendar, but no booking charges instantly: it starts as a request you approve from Bookings.</li>
+            <li><strong>🧩 Build your own tour</strong> — a variant of "On request only", for a tour with no fixed price (you set the real price when approving).</li>
+            </ul>
+            <strong>Full charge or deposit?</strong> By default the customer pays 100% when booking — the "💰 Partial deposit" checkbox (if your edition has it) lives in the same section.
+            <br><br>The 4 options above answer the same question (how availability opens) — you\'d normally turn on at most one.';
+
+        echo '<details style="background:#eef4ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;margin:0 0 16px;">'
+            . '<summary style="cursor:pointer;font-weight:700;color:#1a6fa8;">💡 ' . esc_html( $is_en ? 'Quick guide: tour types' : 'Guía rápida: tipos de tour' ) . '</summary>'
+            . '<div style="margin-top:10px;font-size:13px;color:#1e3a5f;line-height:1.7;">' . wp_kses_post( $is_en ? $en : $es ) . '</div>'
+            . '</details>';
     }
 
     // ── CPT ───────────────────────────────────────────────────────────────
@@ -372,8 +468,8 @@ class TourPostType {
         </style>
 
         <div class="amir-field" style="margin-bottom:16px;">
-          <label><?php _e('Nombre en inglés (EN)', 'amir-booking'); ?></label>
-          <input type="text" name="amir_name_en" value="<?php echo esc_attr($m['name_en']); ?>" placeholder="Tour name in English" />
+          <label for="amir-name-en"><?php _e('Nombre en inglés (EN)', 'amir-booking'); ?></label>
+          <input type="text" id="amir-name-en" name="amir_name_en" value="<?php echo esc_attr($m['name_en']); ?>" placeholder="Tour name in English" />
         </div>
 
         <?php // amir_price_model se mudó al metabox "💰 Precios y horarios" —
@@ -381,34 +477,35 @@ class TourPostType {
 
         <div class="amir-meta-grid amir-meta-grid-3">
           <div class="amir-field">
-            <label><?php _e('Duración (minutos)', 'amir-booking'); ?></label>
-            <input type="number" name="amir_duration_minutes" value="<?php echo esc_attr($m['duration_minutes']); ?>" min="0" placeholder="120" />
+            <label for="amir-duration-minutes"><?php _e('Duración (minutos)', 'amir-booking'); ?></label>
+            <input type="number" id="amir-duration-minutes" name="amir_duration_minutes" value="<?php echo esc_attr($m['duration_minutes']); ?>" min="0" placeholder="120" />
           </div>
           <div class="amir-field">
-            <label><?php _e('Edad mínima', 'amir-booking'); ?></label>
-            <input type="number" name="amir_min_age" value="<?php echo esc_attr($m['min_age']); ?>" min="0" placeholder="0" />
+            <label for="amir-min-age"><?php _e('Edad mínima', 'amir-booking'); ?></label>
+            <input type="number" id="amir-min-age" name="amir_min_age" value="<?php echo esc_attr($m['min_age']); ?>" min="0" placeholder="0" />
           </div>
           <div class="amir-field">
-            <label><?php _e('Capacidad máxima', 'amir-booking'); ?></label>
-            <input type="number" name="amir_max_capacity" value="<?php echo esc_attr($m['max_capacity']); ?>" min="1" placeholder="10" />
+            <label for="amir-max-capacity"><?php _e('Capacidad máxima', 'amir-booking'); ?></label>
+            <input type="number" id="amir-max-capacity" name="amir_max_capacity" value="<?php echo esc_attr($m['max_capacity']); ?>" min="1" placeholder="10" />
           </div>
         </div>
 
         <div class="amir-meta-grid amir-meta-grid-3">
           <div class="amir-field">
-            <label><?php _e('Mín. personas por reserva', 'amir-booking'); ?></label>
-            <input type="number" name="amir_min_passengers" value="<?php echo esc_attr($m['min_passengers']); ?>" min="1" placeholder="2" />
-            <p class="description"><?php _e('Ninguna reserva individual puede tener menos personas que este número (ej. un tour que solo tiene sentido operar en pareja o más). También se usa para avisarte si una salida no llega a este total sumando todas sus reservas confirmadas.', 'amir-booking'); ?></p>
+            <label for="amir-min-passengers"><?php _e('Mín. personas por reserva', 'amir-booking'); ?></label>
+            <input type="number" id="amir-min-passengers" name="amir_min_passengers" value="<?php echo esc_attr($m['min_passengers']); ?>" min="1" placeholder="2" />
+            <p class="description"><?php _e('Ninguna reserva individual puede tener menos personas que este número (ej. un tour que solo tiene sentido operar en pareja o más). Para exigir un total por salida (ej. 15 personas en el bus) usá "Mínimo por salida", más abajo.', 'amir-booking'); ?></p>
           </div>
           <div class="amir-field">
-            <label><?php _e('Idiomas disponibles', 'amir-booking'); ?></label>
-            <input type="text" name="amir_languages" value="<?php echo esc_attr($m['languages_str']); ?>" placeholder="<?php esc_attr_e( 'Español, English', 'amir-booking' ); ?>" />
+            <label for="amir-languages"><?php _e('Idiomas disponibles', 'amir-booking'); ?></label>
+            <input type="text" id="amir-languages" name="amir_languages" value="<?php echo esc_attr($m['languages_str']); ?>" placeholder="<?php esc_attr_e( 'Español, English', 'amir-booking' ); ?>" />
             <p class="amir-hint"><?php _e('Separados por coma', 'amir-booking'); ?></p>
 
           </div>
           <div class="amir-field">
-            <label><?php _e('Orden de listado', 'amir-booking'); ?></label>
-            <input type="number" name="amir_sort_order" value="<?php echo esc_attr($m['sort_order']); ?>" min="0" placeholder="0" />
+            <label for="amir-sort-order"><?php _e('Orden de listado', 'amir-booking'); ?></label>
+            <input type="number" id="amir-sort-order" name="amir_sort_order" value="<?php echo esc_attr($m['sort_order']); ?>" min="0" placeholder="0" />
+            <p class="amir-hint"><?php _e('Menor número aparece primero en las grillas/catálogos del sitio. Dos tours con el mismo número se ordenan por nombre.', 'amir-booking'); ?></p>
           </div>
           <div class="amir-field">
             <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;">
@@ -417,6 +514,32 @@ class TourPostType {
             </label>
             <p class="amir-hint"><?php _e('Aparece en el paso 1 del flujo continuo — solo tours propios marcados acá, ordenados por "Orden de listado".', 'amir-booking'); ?></p>
           </div>
+        </div>
+
+        <div class="amir-section-title"><?php _e('👥 Totales por salida (opcional)', 'amir-booking'); ?></div>
+        <p style="font-size:12px;color:#666;margin:0 0 12px;">
+          <?php _e( 'Una <strong>salida</strong> es este tour en una fecha, <strong>sumando todos sus horarios</strong> (ej. un bus con dos puntos de encuentro). Dejá 0 para no usarlo.', 'amir-booking' ); ?>
+        </p>
+        <div class="amir-meta-grid amir-meta-grid-3">
+          <div class="amir-field">
+            <label for="amir-departure-max"><?php _e('Cupo máximo por salida', 'amir-booking'); ?></label>
+            <input type="number" id="amir-departure-max" name="amir_departure_max_pax" value="<?php echo esc_attr($m['departure_max_pax']); ?>" min="0" placeholder="0" />
+            <p class="amir-hint"><?php _e('Tope compartido entre todos los horarios. La "Capacidad máxima" de arriba sigue siendo el tope de cada horario: gana el más ajustado. No aplica a precio por grupo.', 'amir-booking'); ?></p>
+          </div>
+          <div class="amir-field">
+            <label for="amir-departure-min"><?php _e('Mínimo por salida', 'amir-booking'); ?></label>
+            <input type="number" id="amir-departure-min" name="amir_departure_min_pax" value="<?php echo esc_attr($m['departure_min_pax']); ?>" min="0" placeholder="0" />
+            <p class="amir-hint"><?php _e('Solo avisa por email al administrador si la salida no llega con las reservas confirmadas. No bloquea reservas ni cancela nada.', 'amir-booking'); ?></p>
+          </div>
+          <div class="amir-field">
+            <label for="amir-departure-days"><?php _e('Avisar con cuántos días de anticipación', 'amir-booking'); ?></label>
+            <input type="number" id="amir-departure-days" name="amir_departure_alert_days" value="<?php echo esc_attr($m['departure_alert_days']); ?>" min="1" max="90" placeholder="7" />
+            <p class="amir-hint"><?php _e('Si prometés avisar al cliente con 7 días, poné 9 o 10 para tener margen.', 'amir-booking'); ?></p>
+          </div>
+        </div>
+
+        <div style="background:#f8fdfb;border:1px dashed #c3d9d0;border-radius:8px;padding:10px 14px;margin:20px 0 12px;font-size:12.5px;color:#5a7068;">
+          <?php _e( '👇 Las secciones de acá abajo responden una sola pregunta: <strong>¿cómo se abre la disponibilidad de este tour?</strong> Normalmente activás como mucho una — si dejás todo sin tildar, el tour usa el calendario normal (días de la semana + reglas de Disponibilidad).', 'amir-booking' ); ?>
         </div>
 
         <details class="amir-collapsible" <?php echo $m['fixed_date'] ? 'open' : ''; ?>>
@@ -428,8 +551,8 @@ class TourPostType {
           </p>
           <div class="amir-meta-grid">
             <div class="amir-field">
-              <label><?php _e('Fecha fija', 'amir-booking'); ?></label>
-              <input type="date" name="amir_fixed_date" value="<?php echo esc_attr($m['fixed_date']); ?>" />
+              <label for="amir-fixed-date"><?php _e('Fecha fija', 'amir-booking'); ?></label>
+              <input type="date" id="amir-fixed-date" name="amir_fixed_date" value="<?php echo esc_attr($m['fixed_date']); ?>" />
               <p class="amir-hint"><?php _e('El tour solo se puede reservar ese día exacto — las reglas de Disponibilidad se ignoran mientras esto esté cargado.', 'amir-booking'); ?></p>
             </div>
           </div>
@@ -498,7 +621,7 @@ class TourPostType {
               </label>
             </div>
             <div class="amir-field">
-              <label><?php _e('Porcentaje del depósito', 'amir-booking'); ?></label>
+              <label for="amir-deposit-pct-input"><?php _e('Porcentaje del depósito', 'amir-booking'); ?></label>
               <input type="number" name="amir_deposit_pct" id="amir-deposit-pct-input" value="<?php echo esc_attr( $m['deposit_pct'] ); ?>" min="1" max="99" placeholder="<?php esc_attr_e( 'Ej: 20', 'amir-booking' ); ?>" <?php disabled( ! $m['deposit_enabled'] ); ?> />
               <p class="amir-hint"><?php _e('Entre 1 y 99. Ej: 20 = el cliente paga 20% ahora, 80% después.', 'amir-booking'); ?></p>
 
@@ -578,8 +701,8 @@ class TourPostType {
             </label>
           </div>
           <div class="amir-field">
-            <label><?php _e('Edad mínima "niño" (vs. bebé)', 'amir-booking'); ?></label>
-            <input type="number" name="amir_min_age_child" value="<?php echo esc_attr($m['min_age_child']); ?>" min="0" placeholder="4" />
+            <label for="amir-min-age-child"><?php _e('Edad mínima "niño" (vs. bebé)', 'amir-booking'); ?></label>
+            <input type="number" id="amir-min-age-child" name="amir_min_age_child" value="<?php echo esc_attr($m['min_age_child']); ?>" min="0" placeholder="4" />
             <p class="amir-hint"><?php _e('Por debajo de esta edad cuenta como bebé, no como niño', 'amir-booking'); ?></p>
 
           </div>
@@ -596,6 +719,8 @@ class TourPostType {
           </label>
         </div>
 
+        <?php $this->render_cancellation_fields( (string) $m['cancellation_policy'] ); ?>
+
         <?php if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) && get_option( 'amir_module_marketplace', '1' ) === '1' ) : ?>
         <div class="amir-section-title"><?php _e('🤝 Proveedor externo (marketplace)', 'amir-booking'); ?></div>
 
@@ -604,7 +729,7 @@ class TourPostType {
         </p>
         <div class="amir-meta-grid">
           <div class="amir-field">
-            <label><?php _e('Proveedor', 'amir-booking'); ?></label>
+            <label for="amir-provider-id-select"><?php _e('Proveedor', 'amir-booking'); ?></label>
             <select name="amir_provider_id" id="amir-provider-id-select">
               <option value=""><?php _e('— Tour propio —', 'amir-booking'); ?></option>
               <?php foreach ( $this->get_provider_options( (int) $m['provider_id'] ) as $p ) : ?>
@@ -617,8 +742,8 @@ class TourPostType {
 
           </div>
           <div class="amir-field">
-            <label><?php _e('¿Cuándo se cobra?', 'amir-booking'); ?></label>
-            <select name="amir_provider_charge_mode">
+            <label for="amir-provider-charge-mode"><?php _e('¿Cuándo se cobra?', 'amir-booking'); ?></label>
+            <select name="amir_provider_charge_mode" id="amir-provider-charge-mode">
               <option value="immediate" <?php selected( $m['provider_charge_mode'], 'immediate' ); ?>>
                 <?php _e('Al reservar (de siempre) — si el proveedor rechaza, se reembolsa', 'amir-booking'); ?>
               </option>
@@ -654,14 +779,14 @@ class TourPostType {
               </label>
             </div>
             <div class="amir-field">
-              <label><?php _e('Umbral para avisar al admin', 'amir-booking'); ?></label>
-              <input type="number" name="amir_wishlist_threshold" value="<?php echo esc_attr($m['wishlist_threshold']); ?>" min="0" placeholder="<?php esc_attr_e( 'Ej: 10', 'amir-booking' ); ?>" />
+              <label for="amir-wishlist-threshold"><?php _e('Umbral para avisar al admin', 'amir-booking'); ?></label>
+              <input type="number" id="amir-wishlist-threshold" name="amir_wishlist_threshold" value="<?php echo esc_attr($m['wishlist_threshold']); ?>" min="0" placeholder="<?php esc_attr_e( 'Ej: 10', 'amir-booking' ); ?>" />
               <p class="amir-hint"><?php _e('0 = sin umbral, solo acumula interesados', 'amir-booking'); ?></p>
 
             </div>
             <div class="amir-field">
-              <label><?php _e('Fecha del tour/retiro', 'amir-booking'); ?></label>
-              <input type="date" name="amir_wishlist_date" value="<?php echo esc_attr($m['wishlist_date']); ?>" />
+              <label for="amir-wishlist-date"><?php _e('Fecha del tour/retiro', 'amir-booking'); ?></label>
+              <input type="date" id="amir-wishlist-date" name="amir_wishlist_date" value="<?php echo esc_attr($m['wishlist_date']); ?>" />
               <p class="amir-hint"><?php _e('La fecha ya definida a la que la gente muestra interés — no hay calendario de disponibilidad mientras el tour está en borrador', 'amir-booking'); ?></p>
 
             </div>
@@ -688,6 +813,103 @@ class TourPostType {
         return $wpdb->get_results(
             "SELECT id, business_name, active FROM {$wpdb->prefix}amir_providers WHERE active = 1 ORDER BY business_name"
         ) ?? [];
+    }
+
+    /** Campos de la política de cancelación del tour (CancellationPolicy). */
+    private function render_cancellation_fields( string $stored ): void {
+        $policy = \AmirBooking\Core\CancellationPolicy::from_json( $stored );
+        $data   = $policy->to_array();
+        $custom = ! $policy->is_standard();
+        $units  = function ( string $name, string $selected ): void {
+            echo '<select name="' . esc_attr( $name ) . '" style="width:auto;min-width:140px;">'
+                . '<option value="days" ' . selected( $selected, 'days', false ) . '>' . esc_html__( 'días antes', 'amir-booking' ) . '</option>'
+                . '<option value="hours" ' . selected( $selected, 'hours', false ) . '>' . esc_html__( 'horas antes', 'amir-booking' ) . '</option>'
+                . '</select>';
+        };
+        ?>
+        <div class="amir-section-title"><?php _e('↩️ Cancelaciones y reembolsos', 'amir-booking'); ?></div>
+        <p style="font-size:12px;color:#666;margin:0 0 12px;">
+          <?php _e( 'Cuánto se devuelve cuando <strong>el cliente</strong> cancela. Las cancelaciones por clima o por mínimo no alcanzado devuelven siempre el 100%. Cada reserva guarda la política vigente al momento de reservar: cambiarla acá no afecta reservas ya hechas.', 'amir-booking' ); ?>
+        </p>
+        <div class="amir-field">
+          <select name="amir_cancel_mode" id="amir-cancel-mode" style="width:auto;">
+            <option value="standard" <?php selected( ! $custom ); ?>><?php _e( 'Estándar: 7 días o más 100% · 3 a 6 días 50% · menos de 3 sin reembolso', 'amir-booking' ); ?></option>
+            <option value="custom" <?php selected( $custom ); ?>><?php _e( 'Personalizada para este tour', 'amir-booking' ); ?></option>
+          </select>
+        </div>
+        <div id="amir-cancel-custom" style="<?php echo $custom ? '' : 'display:none;'; ?>">
+          <p style="margin:0 0 10px;">
+            <button type="button" class="button amir-cancel-preset" data-preset="7,days,48,hours,50"><?php _e( 'Precargar: 7 días / 48 horas', 'amir-booking' ); ?></button>
+            <button type="button" class="button amir-cancel-preset" data-preset="14,days,7,days,50"><?php _e( 'Precargar: 14 días / 7 días', 'amir-booking' ); ?></button>
+          </p>
+          <div class="amir-meta-grid">
+            <div class="amir-field">
+              <label><?php _e( 'Reembolso total (100%) si cancela al menos…', 'amir-booking' ); ?></label>
+              <input type="number" name="amir_cancel_full_value" min="0" step="1" value="<?php echo esc_attr( $data['full']['value'] ); ?>" style="width:90px;" />
+              <?php $units( 'amir_cancel_full_unit', $data['full']['unit'] ); ?>
+            </div>
+            <div class="amir-field">
+              <label><?php _e( 'Reembolso parcial si cancela al menos…', 'amir-booking' ); ?></label>
+              <input type="number" name="amir_cancel_partial_value" min="0" step="1" value="<?php echo esc_attr( $data['partial']['value'] ?? '' ); ?>" style="width:90px;" />
+              <?php $units( 'amir_cancel_partial_unit', $data['partial']['unit'] ?? 'days' ); ?>
+              <p class="amir-hint"><?php _e( 'Dejalo vacío si no hay tramo parcial.', 'amir-booking' ); ?></p>
+            </div>
+            <div class="amir-field">
+              <label><?php _e( 'Porcentaje del reembolso parcial', 'amir-booking' ); ?></label>
+              <input type="number" name="amir_cancel_partial_pct" min="1" max="99" step="1" value="<?php echo esc_attr( $data['partial']['pct'] ?? 50 ); ?>" style="width:90px;" /> %
+            </div>
+          </div>
+          <p class="amir-hint"><?php _e( '"Días" cuenta días de calendario. "Horas" cuenta horas exactas hasta la hora de inicio del horario reservado, según la zona horaria de Ajustes → Generales.', 'amir-booking' ); ?></p>
+        </div>
+        <?php if ( $custom ) : ?>
+          <p class="amir-hint"><strong><?php _e( 'Lo que ve el cliente:', 'amir-booking' ); ?></strong><br><?php echo implode( '<br>', array_map( 'esc_html', $policy->lines( 'es' ) ) ); ?></p>
+        <?php endif; ?>
+        <script>
+        (function () {
+          var mode = document.getElementById('amir-cancel-mode');
+          var box  = document.getElementById('amir-cancel-custom');
+          if (!mode || !box) return;
+          mode.addEventListener('change', function () { box.style.display = mode.value === 'custom' ? '' : 'none'; });
+          box.querySelectorAll('.amir-cancel-preset').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var v = btn.dataset.preset.split(',');
+              ['full_value', 'full_unit', 'partial_value', 'partial_unit', 'partial_pct'].forEach(function (name, i) {
+                box.querySelector('[name="amir_cancel_' + name + '"]').value = v[i];
+              });
+            });
+          });
+        })();
+        </script>
+        <?php
+    }
+
+    /**
+     * Guarda la política desde el formulario. Sin el campo en $_POST (guardados
+     * que no pasan por el editor) no toca nada.
+     */
+    private function save_cancellation_policy( int $post_id ): void {
+        if ( ! isset( $_POST['amir_cancel_mode'] ) ) {
+            return;
+        }
+        if ( $_POST['amir_cancel_mode'] !== 'custom' ) {
+            update_post_meta( $post_id, '_amir_cancellation_policy', '' );
+            return;
+        }
+        $field = fn( string $k ) => sanitize_text_field( wp_unslash( $_POST[ 'amir_cancel_' . $k ] ?? '' ) );
+        $data  = [ 'full' => [ 'value' => $field( 'full_value' ), 'unit' => $field( 'full_unit' ) ] ];
+        if ( $field( 'partial_value' ) !== '' ) {
+            $data['partial'] = [
+                'value' => $field( 'partial_value' ),
+                'unit'  => $field( 'partial_unit' ),
+                'pct'   => $field( 'partial_pct' ),
+            ];
+        }
+        $policy = \AmirBooking\Core\CancellationPolicy::from_array( $data );
+        if ( ! $policy ) {
+            set_transient( 'amir_policy_error_' . $post_id, true, 5 * MINUTE_IN_SECONDS );
+            return;
+        }
+        update_post_meta( $post_id, '_amir_cancellation_policy', (string) $policy->to_storage() );
     }
 
     /**
@@ -800,14 +1022,14 @@ class TourPostType {
         <!-- Highlights: ES + EN -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Highlights (ES) — una por línea, 4-5 recomendado', 'amir-booking'); ?></label>
+            <label for="amir-highlights-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Highlights (ES) — una por línea, 4-5 recomendado', 'amir-booking'); ?></label>
 
-            <textarea name="amir_highlights_es" rows="4" placeholder="Snorkel en cenote de agua cristalina&#10;Guía certificado incluido&#10;Grupos reducidos, máx. 8 personas" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode( "\n", json_decode( $m['highlights_es'] ?? '[]', true ) ?: [] ) ); ?></textarea>
+            <textarea id="amir-highlights-es" name="amir_highlights_es" rows="4" placeholder="Snorkel en cenote de agua cristalina&#10;Guía certificado incluido&#10;Grupos reducidos, máx. 8 personas" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode( "\n", json_decode( $m['highlights_es'] ?? '[]', true ) ?: [] ) ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Highlights (EN) — one per line', 'amir-booking'); ?></label>
+            <label for="amir-highlights-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Highlights (EN) — one per line', 'amir-booking'); ?></label>
 
-            <textarea name="amir_highlights_en" rows="4" placeholder="Snorkeling in crystal-clear cenote&#10;Certified guide included&#10;Small groups, max. 8 people" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode( "\n", json_decode( $m['highlights_en'] ?? '[]', true ) ?: [] ) ); ?></textarea>
+            <textarea id="amir-highlights-en" name="amir_highlights_en" rows="4" placeholder="Snorkeling in crystal-clear cenote&#10;Certified guide included&#10;Small groups, max. 8 people" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode( "\n", json_decode( $m['highlights_en'] ?? '[]', true ) ?: [] ) ); ?></textarea>
           </div>
         </div>
         <p style="font-size:11px;color:#888;margin:-8px 0 14px;"><?php _e( 'Se muestran como bullets cortos arriba de la descripción larga en la ficha del tour — pensado como resumen rápido, no reemplaza "Qué esperar".', 'amir-booking' ); ?></p>
@@ -815,14 +1037,14 @@ class TourPostType {
         <!-- Qué esperar: ES + EN -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Qué esperar (ES)', 'amir-booking'); ?></label>
+            <label for="amir-what-to-expect-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Qué esperar (ES)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_what_to_expect_es" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['what_to_expect_es']); ?></textarea>
+            <textarea id="amir-what-to-expect-es" name="amir_what_to_expect_es" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['what_to_expect_es']); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('What to expect (EN)', 'amir-booking'); ?></label>
+            <label for="amir-what-to-expect-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('What to expect (EN)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_what_to_expect_en" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['what_to_expect_en']); ?></textarea>
+            <textarea id="amir-what-to-expect-en" name="amir_what_to_expect_en" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['what_to_expect_en']); ?></textarea>
           </div>
         </div>
 
@@ -832,14 +1054,14 @@ class TourPostType {
              es/en-only por diseño (BaseEmail::text()), mismo criterio acá. -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Nota extra en el email de confirmación (ES)', 'amir-booking'); ?></label>
+            <label for="amir-email-extra-note-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Nota extra en el email de confirmación (ES)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_email_extra_note_es" rows="3" placeholder="<?php echo esc_attr__( 'Ej: Este tour requiere pasaporte vigente.', 'amir-booking' ); ?>" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $m['email_extra_note_es'] ); ?></textarea>
+            <textarea id="amir-email-extra-note-es" name="amir_email_extra_note_es" rows="3" placeholder="<?php echo esc_attr__( 'Ej: Este tour requiere pasaporte vigente.', 'amir-booking' ); ?>" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $m['email_extra_note_es'] ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Extra note in the confirmation email (EN)', 'amir-booking'); ?></label>
+            <label for="amir-email-extra-note-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Extra note in the confirmation email (EN)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_email_extra_note_en" rows="3" placeholder="<?php echo esc_attr__( 'Ex: This tour requires a valid passport.', 'amir-booking' ); ?>" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $m['email_extra_note_en'] ); ?></textarea>
+            <textarea id="amir-email-extra-note-en" name="amir_email_extra_note_en" rows="3" placeholder="<?php echo esc_attr__( 'Ex: This tour requires a valid passport.', 'amir-booking' ); ?>" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $m['email_extra_note_en'] ); ?></textarea>
           </div>
         </div>
         <p style="font-size:11px;color:#888;margin:-8px 0 14px;"><?php _e( 'Se agrega solo al email de CONFIRMACIÓN de este tour puntual, sin tocar la plantilla general de todos los tours. Vacío = no se agrega nada.', 'amir-booking' ); ?></p>
@@ -855,9 +1077,9 @@ class TourPostType {
         // lectura, informativo nomás, edición real solo en Configuración.
         ?>
         <div class="amir-field" style="margin-bottom:14px;">
-          <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Tour name (EN)', 'amir-booking'); ?></label>
+          <label for="amir-name-en-readonly" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Tour name (EN)', 'amir-booking'); ?></label>
 
-          <input type="text" value="<?php echo esc_attr($m['name_en']); ?>" placeholder="Tour name in English" readonly
+          <input type="text" id="amir-name-en-readonly" value="<?php echo esc_attr($m['name_en']); ?>" placeholder="Tour name in English" readonly
                  title="<?php esc_attr_e( 'Solo lectura — editá el nombre en inglés desde ⚙ Configuración del tour, arriba.', 'amir-booking' ); ?>"
                  style="width:100%;border:1px solid #e1e1e1;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;background:#f7f7f7;color:#777;cursor:not-allowed;" />
           <p class="amir-hint"><?php _e( 'Solo lectura — editalo en ⚙ Configuración del tour, arriba.', 'amir-booking' ); ?></p>
@@ -866,38 +1088,38 @@ class TourPostType {
         <!-- Incluye / No incluye -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Incluye (ES) — una por línea', 'amir-booking'); ?></label>
+            <label for="amir-includes-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Incluye (ES) — una por línea', 'amir-booking'); ?></label>
 
-            <textarea name="amir_includes_es" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['includes_es']??'[]',true)) ); ?></textarea>
+            <textarea id="amir-includes-es" name="amir_includes_es" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['includes_es']??'[]',true)) ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Includes (EN) — one per line', 'amir-booking'); ?></label>
+            <label for="amir-includes-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Includes (EN) — one per line', 'amir-booking'); ?></label>
 
-            <textarea name="amir_includes_en" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['includes_en']??'[]',true)) ); ?></textarea>
+            <textarea id="amir-includes-en" name="amir_includes_en" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['includes_en']??'[]',true)) ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('No incluye (ES)', 'amir-booking'); ?></label>
+            <label for="amir-excludes-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('No incluye (ES)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_excludes_es" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['excludes_es']??'[]',true)) ); ?></textarea>
+            <textarea id="amir-excludes-es" name="amir_excludes_es" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['excludes_es']??'[]',true)) ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Not included (EN)', 'amir-booking'); ?></label>
+            <label for="amir-excludes-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Not included (EN)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_excludes_en" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['excludes_en']??'[]',true)) ); ?></textarea>
+            <textarea id="amir-excludes-en" name="amir_excludes_en" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( implode("\n", json_decode($m['excludes_en']??'[]',true)) ); ?></textarea>
           </div>
         </div>
 
         <!-- Itinerario -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Itinerario (ES) — opcional', 'amir-booking'); ?></label>
+            <label for="amir-itinerary-text-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Itinerario (ES) — opcional', 'amir-booking'); ?></label>
 
-            <textarea name="amir_itinerary_es" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['itinerary_es']??''); ?></textarea>
+            <textarea id="amir-itinerary-text-es" name="amir_itinerary_es" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['itinerary_es']??''); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Itinerary (EN) — optional', 'amir-booking'); ?></label>
+            <label for="amir-itinerary-text-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Itinerary (EN) — optional', 'amir-booking'); ?></label>
 
-            <textarea name="amir_itinerary_en" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['itinerary_en']??''); ?></textarea>
+            <textarea id="amir-itinerary-text-en" name="amir_itinerary_en" rows="5" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['itinerary_en']??''); ?></textarea>
           </div>
         </div>
 
@@ -930,44 +1152,44 @@ class TourPostType {
             <?php echo esc_html( strtoupper( $lang ) ); ?>
           </div>
           <div class="amir-field">
-            <label><?php _e('Nombre del tour', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-name"><?php _e('Nombre del tour', 'amir-booking'); ?></label>
 
-            <input type="text" name="amir_i18n[<?php echo esc_attr($lang); ?>][name]" value="<?php echo esc_attr( $data['name'] ?? '' ); ?>" />
+            <input type="text" id="amir-i18n-<?php echo esc_attr($lang); ?>-name" name="amir_i18n[<?php echo esc_attr($lang); ?>][name]" value="<?php echo esc_attr( $data['name'] ?? '' ); ?>" />
           </div>
           <div class="amir-field">
-            <label><?php _e('Punto de encuentro', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-meeting"><?php _e('Punto de encuentro', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][meeting_point]" rows="2" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['meeting_point'] ?? '' ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-meeting" name="amir_i18n[<?php echo esc_attr($lang); ?>][meeting_point]" rows="2" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['meeting_point'] ?? '' ); ?></textarea>
           </div>
           <div class="amir-field" style="grid-column:1/-1;">
-            <label><?php _e('Descripción', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-description"><?php _e('Descripción', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][description]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['description'] ?? '' ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-description" name="amir_i18n[<?php echo esc_attr($lang); ?>][description]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['description'] ?? '' ); ?></textarea>
           </div>
           <div class="amir-field" style="grid-column:1/-1;">
-            <label><?php _e('Qué esperar', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-what-to-expect"><?php _e('Qué esperar', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][what_to_expect]" rows="3" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['what_to_expect'] ?? '' ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-what-to-expect" name="amir_i18n[<?php echo esc_attr($lang); ?>][what_to_expect]" rows="3" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['what_to_expect'] ?? '' ); ?></textarea>
           </div>
           <div class="amir-field" style="grid-column:1/-1;">
-            <label><?php _e('Highlights — una por línea, 4-5 recomendado', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-highlights"><?php _e('Highlights — una por línea, 4-5 recomendado', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][highlights]" rows="3" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $highlights_str ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-highlights" name="amir_i18n[<?php echo esc_attr($lang); ?>][highlights]" rows="3" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $highlights_str ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label><?php _e('Incluye — una por línea', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-includes"><?php _e('Incluye — una por línea', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][includes]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $includes_str ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-includes" name="amir_i18n[<?php echo esc_attr($lang); ?>][includes]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $includes_str ); ?></textarea>
           </div>
           <div class="amir-field">
-            <label><?php _e('No incluye — una por línea', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-excludes"><?php _e('No incluye — una por línea', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][excludes]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $excludes_str ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-excludes" name="amir_i18n[<?php echo esc_attr($lang); ?>][excludes]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $excludes_str ); ?></textarea>
           </div>
           <div class="amir-field" style="grid-column:1/-1;">
-            <label><?php _e('Itinerario — opcional', 'amir-booking'); ?></label>
+            <label for="amir-i18n-<?php echo esc_attr($lang); ?>-itinerary"><?php _e('Itinerario — opcional', 'amir-booking'); ?></label>
 
-            <textarea name="amir_i18n[<?php echo esc_attr($lang); ?>][itinerary]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['itinerary'] ?? '' ); ?></textarea>
+            <textarea id="amir-i18n-<?php echo esc_attr($lang); ?>-itinerary" name="amir_i18n[<?php echo esc_attr($lang); ?>][itinerary]" rows="4" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $data['itinerary'] ?? '' ); ?></textarea>
           </div>
         </div>
         <?php endforeach;
@@ -1364,9 +1586,9 @@ class TourPostType {
 
         <hr style="margin:20px 0;border:none;border-top:1px solid #e1f5ee;">
         <div class="amir-field">
-          <label><?php _e('Video (YouTube o Vimeo) — opcional', 'amir-booking'); ?></label>
+          <label for="amir-video-url"><?php _e('Video (YouTube o Vimeo) — opcional', 'amir-booking'); ?></label>
 
-          <input type="url" name="amir_video_url" value="<?php echo esc_attr( $m['video_url'] ); ?>" placeholder="https://www.youtube.com/watch?v=... o https://vimeo.com/..." />
+          <input type="url" id="amir-video-url" name="amir_video_url" value="<?php echo esc_attr( $m['video_url'] ); ?>" placeholder="https://www.youtube.com/watch?v=... o https://vimeo.com/..." />
           <p class="amir-hint"><?php _e('Aparece como una foto más al principio de la galería, con un ícono de play — el video no carga hasta que el visitante hace clic (§ 16.11/16.46 CONTRIBUTING.md, mismo patrón que el video de habitaciones en Pro Max). Disponible en las tres ediciones.', 'amir-booking'); ?></p>
 
         </div>
@@ -1400,12 +1622,13 @@ class TourPostType {
         </p>
 
         <div class="amir-field" style="max-width:360px;margin-bottom:18px;">
-          <label><?php _e('Modelo de precio', 'amir-booking'); ?></label>
+          <label for="amir-price-model-select"><?php _e('Modelo de precio', 'amir-booking'); ?></label>
           <select name="amir_price_model" id="amir-price-model-select">
-            <option value="percapita" <?php selected($price_model,'percapita'); ?>><?php _e( 'Por persona (adulto / niño / bebé)', 'amir-booking' ); ?></option>
-            <option value="group"     <?php selected($price_model,'group');     ?>><?php _e( 'Precio fijo por grupo (privado)', 'amir-booking' ); ?></option>
+            <option value="percapita"     <?php selected($price_model,'percapita');     ?>><?php _e( 'Por persona (adulto / niño / bebé)', 'amir-booking' ); ?></option>
+            <option value="group"         <?php selected($price_model,'group');         ?>><?php _e( 'Precio fijo por grupo (privado)', 'amir-booking' ); ?></option>
+            <option value="fixed_options" <?php selected($price_model,'fixed_options'); ?>><?php _e( 'Opciones con nombre, precio fijo c/u (ej. "Ulivo $56")', 'amir-booking' ); ?></option>
           </select>
-          <p class="amir-hint"><?php _e('Determina qué campos de precio de abajo aplican.', 'amir-booking'); ?></p>
+          <p class="amir-hint"><?php _e('⚠ Cambiar esto oculta o muestra secciones enteras de precio más abajo en esta misma pantalla — si no ves el bloque que esperabas, revisá que este selector tenga el valor correcto.', 'amir-booking'); ?></p>
 
         </div>
 
@@ -1456,7 +1679,7 @@ class TourPostType {
               $price_val = $price_row ? (float)reset($price_row)->price_mxn : '';
             ?>
               <div class="amir-field" style="margin-bottom:0;">
-                <label style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
+                <label for="amir-price-input-<?php echo $type; ?>" style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
                   <?php echo esc_html($label); ?>
                 </label>
                 <div style="position:relative;">
@@ -1481,7 +1704,7 @@ class TourPostType {
               $cost_val = $cost_row ? (float) reset( $cost_row )->provider_cost_mxn : '';
             ?>
               <div class="amir-field" style="margin-bottom:0;">
-                <label style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
+                <label for="amir-cost-input-<?php echo $type; ?>" style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
                   <?php echo esc_html($label); ?>
                 </label>
                 <div style="position:relative;">
@@ -1508,7 +1731,7 @@ class TourPostType {
               $gv = $gp ? (float)reset($gp)->price_mxn : '';
             ?>
               <div class="amir-field" style="margin-bottom:0;">
-                <label style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
+                <label for="amir-price-group-input-<?php echo $gmin; ?>-<?php echo $gmax; ?>" style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
                   <?php echo esc_html($glabel); ?>
                 </label>
                 <div style="position:relative;">
@@ -1533,7 +1756,7 @@ class TourPostType {
               $gcv = $gcp ? (float) reset( $gcp )->provider_cost_mxn : '';
             ?>
               <div class="amir-field" style="margin-bottom:0;">
-                <label style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
+                <label for="amir-cost-group-input-<?php echo $gmin; ?>-<?php echo $gmax; ?>" style="font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;color:#444;">
                   <?php echo esc_html($glabel); ?>
                 </label>
                 <div style="position:relative;">
@@ -1549,11 +1772,135 @@ class TourPostType {
           </div>
         </div>
 
+        <!-- Precios por opción con nombre (price_model='fixed_options', pedido
+             del cliente 2026-11-18) — ej. "Ulivo $56" para retiros vendidos
+             por pieza (Sicilia Mia en Caliafarm). Mismo patrón de repeater +
+             JSON único que meta_box_faq() — serializado justo antes de
+             enviar el form, inmune al límite de max_input_vars que ya
+             afectó al itinerario (§ 13.1 CONTRIBUTING.md). El precio de cada
+             opción NO depende de la cantidad de personas — el desglose de
+             adultos/niños/bebés del paso siguiente del widget sigue
+             preguntándose para el manifiesto, nunca para calcular el total. -->
+        <?php
+        $option_rows = array_values( array_filter( $prices, fn( $p ) => $p->person_type === 'option' ) );
+        usort( $option_rows, fn( $a, $b ) => $a->id <=> $b->id );
+        $t_opt_name_es = __( 'Nombre de la opción (ES) — ej. "Ulivo"', 'amir-booking' );
+        $t_opt_name_en = __( 'Option name (EN) — e.g. "Ulivo"', 'amir-booking' );
+        $t_opt_desc_es = __( 'En qué consiste (ES) — opcional', 'amir-booking' );
+        $t_opt_desc_en = __( 'What it includes (EN) — optional', 'amir-booking' );
+        $t_opt_stock   = __( 'Cantidad disponible — vacío = sin límite', 'amir-booking' );
+        ?>
+        <div id="amir-prices-options" style="<?php echo $price_model === 'fixed_options' ? '' : 'display:none'; ?>">
+          <div style="font-weight:700;font-size:13px;color:var(--ab-teal, #1D9E75);margin-bottom:8px;">💲 <?php printf( __( 'Opciones con precio fijo (%s)', 'amir-booking' ), esc_html( \AmirBooking\Core\Currency::code() ) ); ?></div>
+          <p style="font-size:12px;color:#888;margin:0 0 10px;">
+            <?php _e( 'Cada opción es un precio fijo total, elijan 2 o 4 personas — no se multiplica por cantidad de gente. El cliente elige UNA al reservar.', 'amir-booking' ); ?>
+          </p>
+          <div id="amir-price-options-wrap">
+            <?php
+            $render_option_row = function ( $o = null ) use ( $t_opt_name_es, $t_opt_name_en, $t_opt_desc_es, $t_opt_desc_en, $t_opt_stock ) {
+                $name_es = $o->option_name_es ?? '';
+                $name_en = $o->option_name_en ?? '';
+                $desc_es = $o->option_desc_es ?? '';
+                $desc_en = $o->option_desc_en ?? '';
+                $price   = $o ? (float) $o->price_mxn : '';
+                $stock   = ( $o && $o->option_stock !== null ) ? (int) $o->option_stock : '';
+                ?>
+                <div class="amir-price-option-row" style="border:1px solid #e1f5ee;border-radius:8px;padding:14px;margin-bottom:10px;">
+                  <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+                    <button type="button" onclick="this.closest('.amir-price-option-row').remove()"
+                            style="background:#fef2f2;color:#e24b4a;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;">✕</button>
+                  </div>
+                  <div style="display:flex;gap:10px;margin-bottom:8px;">
+                    <input type="text" class="amir-opt-name-es" value="<?php echo esc_attr( $name_es ); ?>" placeholder="<?php echo esc_attr( $t_opt_name_es ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;" />
+                    <input type="text" class="amir-opt-name-en" value="<?php echo esc_attr( $name_en ); ?>" placeholder="<?php echo esc_attr( $t_opt_name_en ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;" />
+                    <div style="position:relative;width:120px;flex-shrink:0;">
+                      <span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:#888;">$</span>
+                      <input type="number" class="amir-opt-price" value="<?php echo esc_attr( $price ); ?>" min="0" step="0.01" placeholder="0.00"
+                             style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 8px 7px 20px;font-size:13px;box-sizing:border-box;" />
+                    </div>
+                    <input type="number" class="amir-opt-stock" value="<?php echo esc_attr( $stock ); ?>" min="0" step="1" placeholder="<?php echo esc_attr( $t_opt_stock ); ?>"
+                           title="<?php echo esc_attr( $t_opt_stock ); ?>" style="width:110px;flex-shrink:0;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;" />
+                  </div>
+                  <div style="display:flex;gap:10px;">
+                    <textarea class="amir-opt-desc-es" rows="2" placeholder="<?php echo esc_attr( $t_opt_desc_es ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $desc_es ); ?></textarea>
+                    <textarea class="amir-opt-desc-en" rows="2" placeholder="<?php echo esc_attr( $t_opt_desc_en ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea( $desc_en ); ?></textarea>
+                  </div>
+                </div>
+                <?php
+            };
+
+            // Sin filas por defecto a propósito, mismo criterio que itinerario/FAQ:
+            // una fila vacía de entrada no debe forzar a nadie a cargar algo.
+            foreach ( $option_rows as $o ) {
+                $render_option_row( $o );
+            }
+            ?>
+          </div>
+          <button type="button" id="amir-add-price-option-btn"
+                  style="background:transparent;color:var(--ab-teal, #1D9E75);border:1px solid var(--ab-teal, #1D9E75);border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;font-weight:600;">
+            + <?php _e( 'Agregar opción', 'amir-booking' ); ?>
+          </button>
+
+          <input type="hidden" id="amir-price-options-json" name="amir_price_options_json" value="" />
+
+          <script>
+          (function(){
+            function optionRowHtml(){
+              return '<div class="amir-price-option-row" style="border:1px solid #e1f5ee;border-radius:8px;padding:14px;margin-bottom:10px;">'
+                + '<div style="display:flex;justify-content:flex-end;margin-bottom:6px;">'
+                +   '<button type="button" onclick="this.closest(\'.amir-price-option-row\').remove()" style="background:#fef2f2;color:#e24b4a;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;">✕</button>'
+                + '</div>'
+                + '<div style="display:flex;gap:10px;margin-bottom:8px;">'
+                +   '<input type="text" class="amir-opt-name-es" placeholder="<?php echo esc_js( $t_opt_name_es ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;" />'
+                +   '<input type="text" class="amir-opt-name-en" placeholder="<?php echo esc_js( $t_opt_name_en ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;" />'
+                +   '<div style="position:relative;width:120px;flex-shrink:0;">'
+                +     '<span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:#888;">$</span>'
+                +     '<input type="number" class="amir-opt-price" min="0" step="0.01" placeholder="0.00" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 8px 7px 20px;font-size:13px;box-sizing:border-box;" />'
+                +   '</div>'
+                +   '<input type="number" class="amir-opt-stock" min="0" step="1" placeholder="<?php echo esc_js( $t_opt_stock ); ?>" title="<?php echo esc_js( $t_opt_stock ); ?>" style="width:110px;flex-shrink:0;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;" />'
+                + '</div>'
+                + '<div style="display:flex;gap:10px;">'
+                +   '<textarea class="amir-opt-desc-es" rows="2" placeholder="<?php echo esc_js( $t_opt_desc_es ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;"></textarea>'
+                +   '<textarea class="amir-opt-desc-en" rows="2" placeholder="<?php echo esc_js( $t_opt_desc_en ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;box-sizing:border-box;"></textarea>'
+                + '</div>'
+                + '</div>';
+            }
+
+            document.getElementById('amir-add-price-option-btn').addEventListener('click', function(){
+              document.getElementById('amir-price-options-wrap').insertAdjacentHTML('beforeend', optionRowHtml());
+            });
+
+            var postForm = document.getElementById('post');
+            if ( postForm ) {
+              postForm.addEventListener('submit', function(){
+                var opts = [];
+                document.querySelectorAll('#amir-price-options-wrap .amir-price-option-row').forEach(function(row){
+                  var nameEs = row.querySelector('.amir-opt-name-es').value.trim();
+                  var nameEn = row.querySelector('.amir-opt-name-en').value.trim();
+                  if ( ! nameEs && ! nameEn ) return;
+                  var stockVal = row.querySelector('.amir-opt-stock').value.trim();
+                  opts.push({
+                    name_es: nameEs,
+                    name_en: nameEn,
+                    desc_es: row.querySelector('.amir-opt-desc-es').value,
+                    desc_en: row.querySelector('.amir-opt-desc-en').value,
+                    price:   parseFloat( row.querySelector('.amir-opt-price').value || '0' ),
+                    stock:   stockVal === '' ? null : parseInt( stockVal, 10 ),
+                  });
+                });
+                document.getElementById('amir-price-options-json').value = JSON.stringify(opts);
+              });
+            }
+          })();
+          </script>
+        </div>
+
         <script>
         document.querySelector('[name="amir_price_model"]')?.addEventListener('change', function(){
           var hasProvider = document.getElementById('amir-provider-id-select')?.value !== '';
           document.getElementById('amir-prices-percapita').style.display = this.value === 'percapita' ? '' : 'none';
           document.getElementById('amir-prices-group').style.display     = this.value === 'group'     ? '' : 'none';
+          document.getElementById('amir-prices-options').style.display   = this.value === 'fixed_options' ? '' : 'none';
           document.getElementById('amir-provider-cost-percapita').style.display = ( this.value === 'percapita' && hasProvider ) ? '' : 'none';
           document.getElementById('amir-provider-cost-group').style.display     = ( this.value === 'group'     && hasProvider ) ? '' : 'none';
         });
@@ -1629,8 +1976,6 @@ class TourPostType {
             : [];
         $t_per_unit    = __( 'Por unidad', 'amir-booking' );
         $t_flat        = __( 'Extra general', 'amir-booking' );
-        $t_name_es_ph  = __( 'Nombre (ES)', 'amir-booking' );
-        $t_name_en_ph  = __( 'Name (EN)', 'amir-booking' );
         ?>
         <p style="font-size:12px;color:#666;margin:0 0 14px;">
           <?php _e( 'Extras opcionales que el cliente puede sumar al reservar (alquiler de equipo, cena, etc.). <strong>Por unidad</strong>: el cliente elige cuántos quiere (tope = personas de la reserva). <strong>Extra general</strong>: precio fijo, se agrega o no, sin cantidad.', 'amir-booking' ); ?>
@@ -1641,27 +1986,42 @@ class TourPostType {
           // Sin checkbox de "activo": igual que horarios, la fila presente
           // en el form = activa; borrarla con ✕ la desactiva/elimina al
           // guardar (sync_addons() borra lo que ya no está en el POST).
-          $render_addon_row = function ( $a = null ) use ( $t_per_unit, $t_flat ) {
+          $extra_langs = array_values( array_diff( \AmirBooking\Core\Languages::active(), [ 'es', 'en' ] ) );
+          $render_addon_row = function ( $a = null ) use ( $t_per_unit, $t_flat, $extra_langs ) {
               $db_id = $a->id ?? '';
               $type  = $a->pricing_type ?? 'per_unit';
               $es    = $a->name_es ?? '';
               $en    = $a->name_en ?? '';
               $price = $a->price_mxn ?? '';
+              $i18n  = json_decode( (string) ( $a->content_i18n ?? '' ), true ) ?: [];
+              $field = 'border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;';
               ?>
-              <div class="amir-addon-row" style="display:flex;gap:10px;margin-bottom:8px;align-items:center;">
-                <input type="hidden" name="amir_addon_db_id[]" value="<?php echo esc_attr( $db_id ); ?>" />
-                <select name="amir_addon_pricing_type[]" style="border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;">
-                  <option value="per_unit" <?php selected( $type, 'per_unit' ); ?>><?php echo esc_html( $t_per_unit ); ?></option>
-                  <option value="flat"     <?php selected( $type, 'flat' ); ?>><?php echo esc_html( $t_flat ); ?></option>
-                </select>
-                <input type="text" name="amir_addon_name_es[]" value="<?php echo esc_attr( $es ); ?>" placeholder="<?php esc_attr_e( 'Ej: Equipo de snorkel', 'amir-booking' ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;" />
-                <input type="text" name="amir_addon_name_en[]" value="<?php echo esc_attr( $en ); ?>" placeholder="Ex: Snorkel gear" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;" />
-                <div style="position:relative;">
-                  <span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:#888;">$</span>
-                  <input type="number" name="amir_addon_price[]" value="<?php echo esc_attr( $price ); ?>" min="0" step="0.01" placeholder="0.00"
-                         style="width:100px;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px 6px 20px;font-size:13px;box-sizing:border-box;" />
+              <div class="amir-addon-row" style="border:1px solid #e1f5ee;border-radius:8px;padding:10px;margin-bottom:10px;">
+                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                  <input type="hidden" name="amir_addon_db_id[]" value="<?php echo esc_attr( $db_id ); ?>" />
+                  <select name="amir_addon_pricing_type[]" style="<?php echo esc_attr( $field ); ?>">
+                    <option value="per_unit" <?php selected( $type, 'per_unit' ); ?>><?php echo esc_html( $t_per_unit ); ?></option>
+                    <option value="flat"     <?php selected( $type, 'flat' ); ?>><?php echo esc_html( $t_flat ); ?></option>
+                  </select>
+                  <input type="text" name="amir_addon_name_es[]" value="<?php echo esc_attr( $es ); ?>" placeholder="<?php esc_attr_e( 'Ej: Equipo de snorkel', 'amir-booking' ); ?>" style="flex:1;min-width:160px;<?php echo esc_attr( $field ); ?>" />
+                  <input type="text" name="amir_addon_name_en[]" value="<?php echo esc_attr( $en ); ?>" placeholder="Ex: Snorkel gear" style="flex:1;min-width:160px;<?php echo esc_attr( $field ); ?>" />
+                  <div style="position:relative;">
+                    <span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:#888;">$</span>
+                    <input type="number" name="amir_addon_price[]" value="<?php echo esc_attr( $price ); ?>" min="0" step="0.01" placeholder="0.00" style="width:100px;box-sizing:border-box;<?php echo esc_attr( $field ); ?>padding-left:20px;" />
+                  </div>
+                  <button type="button" onclick="this.closest('.amir-addon-row').remove()" style="background:#fef2f2;color:#e24b4a;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;">✕</button>
                 </div>
-                <button type="button" onclick="this.closest('.amir-addon-row').remove()" style="background:#fef2f2;color:#e24b4a;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;">✕</button>
+                <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap;">
+                  <textarea name="amir_addon_desc_es[]" rows="2" placeholder="<?php esc_attr_e( 'Descripción (ES), opcional', 'amir-booking' ); ?>" style="flex:1;min-width:220px;<?php echo esc_attr( $field ); ?>"><?php echo esc_textarea( $a->description_es ?? '' ); ?></textarea>
+                  <textarea name="amir_addon_desc_en[]" rows="2" placeholder="Description (EN), optional" style="flex:1;min-width:220px;<?php echo esc_attr( $field ); ?>"><?php echo esc_textarea( $a->description_en ?? '' ); ?></textarea>
+                </div>
+                <?php foreach ( $extra_langs as $code ) : ?>
+                <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start;flex-wrap:wrap;">
+                  <strong style="font-size:12px;padding-top:8px;"><?php echo esc_html( strtoupper( $code ) ); ?></strong>
+                  <input type="text" name="amir_addon_name_i18n[<?php echo esc_attr( $code ); ?>][]" value="<?php echo esc_attr( $i18n[ $code ]['name'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'Nombre', 'amir-booking' ); ?>" style="flex:1;min-width:160px;<?php echo esc_attr( $field ); ?>" />
+                  <textarea name="amir_addon_desc_i18n[<?php echo esc_attr( $code ); ?>][]" rows="2" placeholder="<?php esc_attr_e( 'Descripción', 'amir-booking' ); ?>" style="flex:2;min-width:220px;<?php echo esc_attr( $field ); ?>"><?php echo esc_textarea( $i18n[ $code ]['description'] ?? '' ); ?></textarea>
+                </div>
+                <?php endforeach; ?>
               </div>
               <?php
           };
@@ -1675,6 +2035,8 @@ class TourPostType {
           }
           ?>
         </div>
+        <?php // Plantilla vacía para "Agregar": un solo lugar con el markup de la fila. ?>
+        <template id="amir-addon-template"><?php $render_addon_row(); ?></template>
         <button type="button" id="amir-add-addon-btn"
                 style="background:transparent;color:var(--ab-teal, #1D9E75);border:1px solid var(--ab-teal, #1D9E75);border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;font-weight:600;">
           + <?php _e( 'Agregar servicio', 'amir-booking' ); ?>
@@ -1682,17 +2044,8 @@ class TourPostType {
 
         <script>
         document.getElementById('amir-add-addon-btn').addEventListener('click', function(){
-          var row = '<div class="amir-addon-row" style="display:flex;gap:10px;margin-bottom:8px;align-items:center;">'
-            + '<input type="hidden" name="amir_addon_db_id[]" value="" />'
-            + '<select name="amir_addon_pricing_type[]" style="border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;">'
-            + '<option value="per_unit"><?php echo esc_js( $t_per_unit ); ?></option><option value="flat"><?php echo esc_js( $t_flat ); ?></option></select>'
-            + '<input type="text" name="amir_addon_name_es[]" placeholder="<?php echo esc_js( $t_name_es_ph ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;" />'
-            + '<input type="text" name="amir_addon_name_en[]" placeholder="<?php echo esc_js( $t_name_en_ph ); ?>" style="flex:1;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px;font-size:13px;" />'
-            + '<div style="position:relative;"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:13px;color:#888;">$</span>'
-            + '<input type="number" name="amir_addon_price[]" min="0" step="0.01" placeholder="0.00" style="width:100px;border:1px solid #c3d9d0;border-radius:6px;padding:6px 8px 6px 20px;font-size:13px;box-sizing:border-box;" /></div>'
-            + '<button type="button" onclick="this.closest(\'.amir-addon-row\').remove()" style="background:#fef2f2;color:#e24b4a;border:1px solid #fecaca;border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;">✕</button>'
-            + '</div>';
-          document.getElementById('amir-addons-wrap').insertAdjacentHTML('beforeend', row);
+          var tpl = document.getElementById('amir-addon-template');
+          document.getElementById('amir-addons-wrap').appendChild(tpl.content.cloneNode(true));
         });
         </script>
         <?php
@@ -1743,26 +2096,26 @@ class TourPostType {
         ?>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Punto de encuentro (ES)', 'amir-booking'); ?></label>
+            <label for="amir-meeting-point-es" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Punto de encuentro (ES)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_meeting_point_es" rows="2" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['meeting_point_es']); ?></textarea>
+            <textarea id="amir-meeting-point-es" name="amir_meeting_point_es" rows="2" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['meeting_point_es']); ?></textarea>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Meeting point (EN)', 'amir-booking'); ?></label>
+            <label for="amir-meeting-point-en" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Meeting point (EN)', 'amir-booking'); ?></label>
 
-            <textarea name="amir_meeting_point_en" rows="2" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['meeting_point_en']); ?></textarea>
+            <textarea id="amir-meeting-point-en" name="amir_meeting_point_en" rows="2" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;"><?php echo esc_textarea($m['meeting_point_en']); ?></textarea>
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Latitud', 'amir-booking'); ?></label>
+            <label for="amir-meeting-lat" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Latitud', 'amir-booking'); ?></label>
 
-            <input type="text" name="amir_meeting_lat" value="<?php echo esc_attr($m['meeting_lat']); ?>" placeholder="18.6849" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
+            <input type="text" id="amir-meeting-lat" name="amir_meeting_lat" value="<?php echo esc_attr($m['meeting_lat']); ?>" placeholder="18.6849" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Longitud', 'amir-booking'); ?></label>
+            <label for="amir-meeting-lng" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;"><?php _e('Longitud', 'amir-booking'); ?></label>
 
-            <input type="text" name="amir_meeting_lng" value="<?php echo esc_attr($m['meeting_lng']); ?>" placeholder="-87.9789" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
+            <input type="text" id="amir-meeting-lng" name="amir_meeting_lng" value="<?php echo esc_attr($m['meeting_lng']); ?>" placeholder="-87.9789" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
           </div>
         </div>
         <p style="font-size:11px;color:#888;margin-top:8px;">💡 <?php _e( 'Para obtener coordenadas: abre Google Maps → clic derecho en la ubicación → copiar lat,lng', 'amir-booking' ); ?></p>
@@ -1776,12 +2129,14 @@ class TourPostType {
         ?>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;">TripAdvisor ID</label>
-            <input type="text" name="amir_tripadvisor_id" value="<?php echo esc_attr($m['tripadvisor_id']); ?>" placeholder="d12345678" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
+            <label for="amir-tripadvisor-id" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;">TripAdvisor ID</label>
+            <input type="text" id="amir-tripadvisor-id" name="amir_tripadvisor_id" value="<?php echo esc_attr($m['tripadvisor_id']); ?>" placeholder="d12345678" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
+            <p class="amir-hint"><?php _e( 'La parte "d12345678" de la URL de tu página en TripAdvisor (tripadvisor.com/Attraction_Review-...-<strong>d12345678</strong>-...). Reservado para una integración futura — todavía no se usa en ningún lado del sitio.', 'amir-booking' ); ?></p>
           </div>
           <div class="amir-field">
-            <label style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;">GetYourGuide ID</label>
-            <input type="text" name="amir_gyg_id" value="<?php echo esc_attr($m['gyg_id']); ?>" placeholder="activity-123456" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
+            <label for="amir-gyg-id" style="font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px;display:block;">GetYourGuide ID</label>
+            <input type="text" id="amir-gyg-id" name="amir_gyg_id" value="<?php echo esc_attr($m['gyg_id']); ?>" placeholder="activity-123456" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:7px 10px;font-size:13px;box-sizing:border-box;" />
+            <p class="amir-hint"><?php _e( 'El slug de tu actividad en GetYourGuide (getyourguide.com/.../<strong>activity-123456</strong>/). Reservado para una integración futura — todavía no se usa en ningún lado del sitio.', 'amir-booking' ); ?></p>
           </div>
         </div>
         <?php
@@ -1822,6 +2177,9 @@ class TourPostType {
             '_amir_min_age_child'    => 'absint',
             '_amir_max_capacity'     => 'absint',
             '_amir_min_passengers'   => 'absint',
+            '_amir_departure_min_pax'    => 'absint',
+            '_amir_departure_max_pax'    => 'absint',
+            '_amir_departure_alert_days' => 'absint',
             '_amir_sort_order'       => 'absint',
             '_amir_languages'        => 'sanitize_text_field',
             '_amir_description_en'   => 'wp_kses_post',
@@ -1853,6 +2211,9 @@ class TourPostType {
             '_amir_min_age_child'     => 'amir_min_age_child',
             '_amir_max_capacity'      => 'amir_max_capacity',
             '_amir_min_passengers'    => 'amir_min_passengers',
+            '_amir_departure_min_pax'    => 'amir_departure_min_pax',
+            '_amir_departure_max_pax'    => 'amir_departure_max_pax',
+            '_amir_departure_alert_days' => 'amir_departure_alert_days',
             '_amir_sort_order'        => 'amir_sort_order',
             '_amir_languages'         => 'amir_languages',
             '_amir_description_en'    => 'amir_description_en',
@@ -1884,6 +2245,23 @@ class TourPostType {
             $value     = call_user_func( $sanitizer, wp_unslash( $_POST[ $post_key ] ?? '' ) );
             update_post_meta( $post_id, $meta_key, $value );
         }
+
+        // Auditoría de usabilidad 2026-11-26 — hallazgo real: nada impedía
+        // cargar un mínimo de personas mayor que la capacidad máxima,
+        // dejando un tour que nunca se puede reservar (ninguna cantidad de
+        // gente cumple "al menos N" y "como máximo M < N" a la vez), sin
+        // ningún aviso. Se ajusta acá (no solo en el `min` del input HTML,
+        // que un POST directo ignora) y se deja un transient para el
+        // notice de `maybe_show_capacity_warning()` — mismo patrón que
+        // `amir_sync_error_*`.
+        $min_passengers = (int) get_post_meta( $post_id, '_amir_min_passengers', true );
+        $max_capacity   = (int) get_post_meta( $post_id, '_amir_max_capacity', true );
+        if ( $min_passengers > 0 && $max_capacity > 0 && $min_passengers > $max_capacity ) {
+            update_post_meta( $post_id, '_amir_min_passengers', $max_capacity );
+            set_transient( 'amir_capacity_warning_' . $post_id, true, 5 * MINUTE_IN_SECONDS );
+        }
+
+        $this->save_cancellation_policy( $post_id );
 
         // Checkbox: ausente en $_POST cuando está destildado
         update_post_meta( $post_id, '_amir_wishlist_enabled', ! empty( $_POST['amir_wishlist_enabled'] ) ? '1' : '0' );
@@ -2157,6 +2535,9 @@ class TourPostType {
             'min_age_child'      => (int) get_post_meta( $post_id, '_amir_min_age_child', true ) ?: 4,
             'max_capacity'       => (int) get_post_meta( $post_id, '_amir_max_capacity', true ),
             'min_passengers'     => (int) get_post_meta( $post_id, '_amir_min_passengers', true ) ?: 1,
+            'departure_min_pax'    => (int) get_post_meta( $post_id, '_amir_departure_min_pax', true ),
+            'departure_max_pax'    => (int) get_post_meta( $post_id, '_amir_departure_max_pax', true ),
+            'departure_alert_days' => min( 90, (int) get_post_meta( $post_id, '_amir_departure_alert_days', true ) ?: 7 ),
             'languages'          => json_encode( array_values($langs_arr), JSON_UNESCAPED_UNICODE ),
             'meeting_point_es'   => get_post_meta( $post_id, '_amir_meeting_point_es', true ) ?: '',
             'meeting_point_en'   => get_post_meta( $post_id, '_amir_meeting_point_en', true ) ?: '',
@@ -2183,6 +2564,8 @@ class TourPostType {
             'deposit_pct'        => (int) get_post_meta( $post_id, '_amir_deposit_pct', true ),
             'skip_upsell'        => (int) get_post_meta( $post_id, '_amir_skip_upsell', true ),
             'require_participant_names' => (int) get_post_meta( $post_id, '_amir_require_participant_names', true ),
+            // NULL = política estándar (CancellationPolicy).
+            'cancellation_policy' => get_post_meta( $post_id, '_amir_cancellation_policy', true ) ?: null,
             'content_i18n'       => get_post_meta( $post_id, '_amir_content_i18n', true ) ?: '{}',
             'itinerary_stops'    => get_post_meta( $post_id, '_amir_itinerary_stops', true ) ?: '[]',
             'detail_facts'       => get_post_meta( $post_id, '_amir_detail_facts', true ) ?: '[]',
@@ -2283,8 +2666,8 @@ class TourPostType {
         $processed_ids = [];
 
         foreach ( $names_es as $i => $name_es ) {
-            $name_en = sanitize_text_field( $names_en[ $i ] ?? '' );
-            $name_es = sanitize_text_field( $name_es );
+            $name_en = sanitize_text_field( wp_unslash( $names_en[ $i ] ?? '' ) );
+            $name_es = sanitize_text_field( wp_unslash( $name_es ) );
             if ( $name_es === '' && $name_en === '' ) {
                 continue; // fila vacía, se ignora
             }
@@ -2300,6 +2683,31 @@ class TourPostType {
             ];
 
             $existing_id = isset( $db_ids[ $i ] ) ? (int) $db_ids[ $i ] : 0;
+
+            foreach ( [ 'es', 'en' ] as $l ) {
+                if ( isset( $_POST[ "amir_addon_desc_{$l}" ][ $i ] ) ) {
+                    $addon_data[ "description_{$l}" ] = sanitize_textarea_field( wp_unslash( $_POST[ "amir_addon_desc_{$l}" ][ $i ] ) );
+                }
+            }
+            // Idiomas 3+ en content_i18n (Languages::tour_field()). Se parte de
+            // lo guardado para no borrar idiomas que ya no estén activos.
+            if ( isset( $_POST['amir_addon_name_i18n'] ) && is_array( $_POST['amir_addon_name_i18n'] ) ) {
+                $i18n = $existing_id ? ( json_decode( (string) $wpdb->get_var( $wpdb->prepare( "SELECT content_i18n FROM {$wpdb->prefix}amir_addons WHERE id=%d", $existing_id ) ), true ) ?: [] ) : [];
+                foreach ( array_keys( $_POST['amir_addon_name_i18n'] ) as $code ) {
+                    $code = sanitize_key( $code );
+                    $entry = array_filter( [
+                        'name'        => sanitize_text_field( wp_unslash( $_POST['amir_addon_name_i18n'][ $code ][ $i ] ?? '' ) ),
+                        'description' => sanitize_textarea_field( wp_unslash( $_POST['amir_addon_desc_i18n'][ $code ][ $i ] ?? '' ) ),
+                    ] );
+                    if ( $entry ) {
+                        $i18n[ $code ] = $entry;
+                    } else {
+                        unset( $i18n[ $code ] );
+                    }
+                }
+                $addon_data['content_i18n'] = wp_json_encode( (object) $i18n, JSON_UNESCAPED_UNICODE );
+            }
+
             if ( $existing_id ) {
                 $wpdb->update( "{$wpdb->prefix}amir_addons", $addon_data, [ 'id' => $existing_id ] );
                 $processed_ids[] = $existing_id;
@@ -2406,6 +2814,35 @@ class TourPostType {
                         'person_type'       => $type,
                         'price_mxn'         => $price_val,
                         'provider_cost_mxn' => max( 0, (float) ( $_POST["amir_cost_{$type}"] ?? 0 ) ),
+                    ] );
+                }
+            }
+        } elseif ( $price_model === 'fixed_options' ) {
+            // Opciones con nombre, precio fijo (pedido del cliente
+            // 2026-11-18) — ver meta_box_pricing()/amir-price-options-wrap.
+            // Serializadas a un único JSON antes de enviar el form, mismo
+            // criterio que itinerario/FAQ (inmune a max_input_vars).
+            $options = json_decode( wp_unslash( $_POST['amir_price_options_json'] ?? '[]' ), true );
+            if ( is_array( $options ) ) {
+                foreach ( $options as $opt ) {
+                    $name_es = sanitize_text_field( $opt['name_es'] ?? '' );
+                    $name_en = sanitize_text_field( $opt['name_en'] ?? '' );
+                    if ( $name_es === '' && $name_en === '' ) {
+                        continue;
+                    }
+                    $stock = $opt['stock'] ?? null;
+                    $wpdb->insert( "{$wpdb->prefix}amir_prices", [
+                        'tour_id'        => $tour_db_id,
+                        'person_type'    => 'option',
+                        'price_mxn'      => max( 0, (float) ( $opt['price'] ?? 0 ) ),
+                        'option_name_es' => $name_es,
+                        'option_name_en' => $name_en,
+                        'option_desc_es' => sanitize_textarea_field( $opt['desc_es'] ?? '' ),
+                        'option_desc_en' => sanitize_textarea_field( $opt['desc_en'] ?? '' ),
+                        // Cupo por opción (pedido del cliente 2026-12-04) —
+                        // null = sin límite, cualquier otro valor (incluido 0,
+                        // "agotada de entrada") se guarda tal cual.
+                        'option_stock'   => ( $stock === null || $stock === '' ) ? null : max( 0, (int) $stock ),
                     ] );
                 }
             }
@@ -2554,6 +2991,9 @@ class TourPostType {
             'min_age_child'    => $get('min_age_child') ?: '4',
             'max_capacity'     => $get('max_capacity') ?: '',
             'min_passengers'   => $get('min_passengers') ?: '1',
+            'departure_min_pax'    => $get('departure_min_pax') ?: '0',
+            'departure_max_pax'    => $get('departure_max_pax') ?: '0',
+            'departure_alert_days' => $get('departure_alert_days') ?: '7',
             'sort_order'       => $get('sort_order') ?: '0',
             'featured'         => $get('featured'),
             'hide_from_lists'       => $get('hide_from_lists'),
@@ -2588,7 +3028,16 @@ class TourPostType {
             'deposit_enabled'    => $get('deposit_enabled'),
             'deposit_pct'        => $get('deposit_pct') ?: '20',
             'skip_upsell'        => $get('skip_upsell'),
-            'require_participant_names' => $get('require_participant_names'),
+            // Mismo criterio que $bool_default_on, pero el "default" no es un
+            // '1' fijo en código — es la opción de sitio
+            // amir_require_participant_names_default (Configuración →
+            // Reservas), para que un tour nuevo nazca con el valor que cada
+            // instalación eligió, sin cambiar el comportamiento de otras
+            // instalaciones que comparten este mismo núcleo.
+            'require_participant_names' => ( get_post_meta( $post_id, '_amir_require_participant_names', true ) === '' )
+                ? get_option( 'amir_require_participant_names_default', '0' )
+                : $get('require_participant_names'),
+            'cancellation_policy' => $get('cancellation_policy'),
             'content_i18n'       => json_decode( $get('content_i18n') ?: '{}', true ) ?: [],
             'provider_id'        => $get('provider_id') ?: '',
             'provider_charge_mode' => $get('provider_charge_mode') ?: 'immediate',

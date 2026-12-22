@@ -103,7 +103,6 @@ class ManagerPanel {
 		return $redirect_url;
 	}
 
-
 	/**
 	 * Nunca pisa una resolución real (prioridad 20, corre después de que
 	 * WordPress ya intentó su propia cookie de auth) — si `$user_id` ya
@@ -162,6 +161,24 @@ class ManagerPanel {
 	 * `/gestor/` es solo la entrada "linda" — igual que Ticket_Web_View de
 	 * EventFlow, la URL canónica interna es por query string, inmune a que
 	 * el sitio tenga permalinks "simples" (sin mod_rewrite) activados.
+	 *
+	 * `site_url('index.php')`, NUNCA la raíz `/` ni `home_url()` — bug real
+	 * reportado por el cliente (2026-11-19, book.caliafarm.com en vivo): tras
+	 * loguearse como Tour Manager/Panel rápido, `ManagerAuth::
+	 * bridge_from_wp_login()` lo manda acá, pero el `.htaccess` de este sitio
+	 * (headless, § CLAUDE.md) tiene una regla que redirige la raíz EXACTA
+	 * (`RewriteRule ^$ https://caliafarm.com/? [R=302,L]`, "la portada de
+	 * book redirige al sitio público") al dominio público — y esa regla
+	 * matchea contra el PATH solamente, así que `/` con cualquier querystring
+	 * (`home_url('/')+?tourflow_manager_page=...`) también cae ahí, ANTES de
+	 * que WordPress llegue a correr. `index.php` como path explícito nunca
+	 * matchea `^$` (path vacío) y WordPress lo resuelve exactamente igual
+	 * que la raíz con query string — mismo truco que la URL "fea" de
+	 * permalinks (`index.php?p=123`), inmune además a que las reglas de
+	 * rewrite de `/gestor/` no estén flusheadas. `get_site_url()` en vez de
+	 * `home_url()` por la misma razón de siempre (`Core\FrontendUrl`, misma
+	 * trampa al revés: un link INTERNO del panel no debe usar `home_url()`,
+	 * que en headless puede ser otro dominio).
 	 */
 	public static function url( string $page, array $extra = [] ): string {
 		return add_query_arg( array_merge( [ self::QUERY_VAR => $page ], $extra ), get_site_url( null, '/index.php' ) );
@@ -364,7 +381,7 @@ class ManagerPanel {
 		// del panel, pero acá hace falta un gate explícito porque el switch
 		// de abajo no valida capability por caso (cada sub-render() sí lo
 		// hace, pero eso solo evita el wp_die, no lo manda al lugar correcto).
-		if ( self::is_quick_only() && $page !== 'rapido' ) {
+		if ( self::is_quick_only() && ! in_array( $page, [ 'rapido', 'rapido-reservas', 'rapido-calendario', 'rapido-disponibilidad' ], true ) ) {
 			wp_safe_redirect( self::url( 'rapido' ) );
 			exit;
 		}
@@ -374,7 +391,34 @@ class ManagerPanel {
 				self::render_shell(
 					self::tt( 'Panel rápido', 'Quick panel' ),
 					self::nav( 'rapido' ) . self::capture( function () {
-						QuickSection::render( self::url( 'rapido' ), self::lang() );
+						QuickSection::render_dashboard( self::url( 'rapido' ), self::lang() );
+					} )
+				);
+				break;
+
+			case 'rapido-reservas':
+				self::render_shell(
+					self::tt( 'Reservas', 'Bookings' ),
+					self::nav( 'rapido-reservas' ) . self::capture( function () {
+						QuickSection::render_reservas( self::url( 'rapido-reservas' ), self::lang() );
+					} )
+				);
+				break;
+
+			case 'rapido-calendario':
+				self::render_shell(
+					self::tt( 'Calendario', 'Calendar' ),
+					self::nav( 'rapido-calendario' ) . self::capture( function () {
+						QuickSection::render_calendario( self::url( 'rapido-calendario' ), self::lang() );
+					} )
+				);
+				break;
+
+			case 'rapido-disponibilidad':
+				self::render_shell(
+					self::tt( 'Disponibilidad', 'Availability' ),
+					self::nav( 'rapido-disponibilidad' ) . self::capture( function () {
+						QuickSection::render_disponibilidad( self::url( 'rapido-disponibilidad' ), self::lang() );
 					} )
 				);
 				break;
@@ -405,8 +449,8 @@ class ManagerPanel {
 				self::render_shell(
 					self::tt( 'Disponibilidad de habitaciones', 'Room availability' ),
 					self::nav( 'disponibilidad-habitaciones' ) . self::main( function () {
-						if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
-							wp_die( esc_html( self::tt( 'El módulo de habitaciones está desactivado. Actívalo en Configuración → Módulos.', 'The rooms module is turned off. Turn it on in Settings → Modules.' ) ) );
+						if ( ! \TourFlow\Core\Modules::promax() ) {
+							wp_die( esc_html( self::tt( 'Esta sección no está disponible en tu edición de TourFlow.', 'This section is not available in your TourFlow edition.' ) ) );
 						}
 						if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
 							wp_die( esc_html( self::tt( 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
@@ -423,6 +467,17 @@ class ManagerPanel {
 						$p = new \AmirBooking\Admin\BookingsPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'reservas' ) );
+					} )
+				);
+				break;
+
+			case 'salidas':
+				self::render_shell(
+					self::tt( 'Salidas', 'Departures' ),
+					self::nav( 'salidas' ) . self::main( function () {
+						$p = new \AmirBooking\Admin\DeparturesPage();
+						$p->set_lang( self::lang() );
+						$p->render( self::url( 'salidas' ) );
 					} )
 				);
 				break;
@@ -460,6 +515,17 @@ class ManagerPanel {
 						$p = new \AmirBooking\Admin\AvailabilityPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'disponibilidad' ) );
+					} )
+				);
+				break;
+
+			case 'consultas':
+				self::render_shell(
+					self::tt( 'Consultas', 'Inquiries' ),
+					self::nav( 'consultas' ) . self::main( function () {
+						$p = new \AmirBooking\Admin\InquiriesPage();
+						$p->set_lang( self::lang() );
+						$p->render( self::url( 'consultas' ) );
 					} )
 				);
 				break;
@@ -551,7 +617,7 @@ class ManagerPanel {
 		$today_data    = $dashboard->get_day_summary( $today );
 		$tomorrow_data = $dashboard->get_day_summary( $tomorrow );
 
-		$rooms_enabled  = \AmirBooking\Core\Plugin::rooms_enabled();
+		$rooms_enabled  = \TourFlow\Core\Modules::promax();
 		$today_rooms    = $rooms_enabled ? $dashboard->get_room_day_summary( $today ) : [ 'arrivals' => [], 'departures' => [] ];
 		$tomorrow_rooms = $rooms_enabled ? $dashboard->get_room_day_summary( $tomorrow ) : [ 'arrivals' => [], 'departures' => [] ];
 
@@ -729,38 +795,47 @@ do_action( 'tourflow_manager_panel_footer' );
 	}
 
 	private static function nav( string $active ): string {
-		// Panel rápido: menú de un solo ítem — nunca debe poder navegar a
-		// Tours/Reservas/Disponibilidad/etc., ni siquiera tecleando la URL
+		// Panel rápido: SOLO estas 2 páginas — nunca debe poder navegar a
+		// Tours/Disponibilidad/Partners/etc., ni siquiera tecleando la URL
 		// (maybe_render() ya lo redirige, esto es además para no mostrarle
-		// links a lugares a los que no puede entrar).
+		// links a lugares a los que no puede entrar). Hasta v5.13.31 esto
+		// usaba un `<nav>` propio, más simple, SIN el mecanismo de drawer
+		// (checkbox+hamburguesa+overlay) que el menú completo recibió en
+		// v5.11.2 — bug real reportado por el cliente (2026-11-22): en
+		// celular, `.tfp-sidebar` igual queda sujeta al mismo media query de
+		// `panel.css` (`transform:translateX(-100%)` por debajo de 782px)
+		// pero sin el checkbox que la trae de vuelta, así que quedaba
+		// literalmente fuera de pantalla sin forma de abrirla. Unificado:
+		// ambos casos arman su propio `$items` y comparten el MISMO HTML de
+		// abajo (un solo lugar que mantener, un solo mecanismo de drawer).
 		if ( self::is_quick_only() ) {
-			return '<header class="tfp-topbar"><span class="tfp-topbar-title">' . esc_html( self::tt( 'Panel rápido', 'Quick panel' ) ) . '</span></header>
-			<nav class="tfp-sidebar">
-				<div class="tfp-sidebar-brand">' . esc_html( get_option( 'amir_company_name', 'TourFlow' ) ) . '</div>
-				<div class="tfp-sidebar-links">
-					<a class="tfp-nav-link is-active" href="' . esc_url( self::url( 'rapido' ) ) . '">📋 ' . esc_html( self::tt( 'Panel rápido', 'Quick panel' ) ) . '</a>
-				</div>
-				<a class="tfp-nav-link tfp-nav-logout" href="' . esc_url( self::url( 'logout' ) ) . '">🚪 ' . esc_html( self::tt( 'Cerrar sesión', 'Log out' ) ) . '</a>
-			</nav>';
+			$items = [
+				'rapido'                => [ '🏠', self::tt( 'Dashboard', 'Dashboard' ) ],
+				'rapido-reservas'       => [ '📋', self::tt( 'Reservas', 'Bookings' ) ],
+				'rapido-calendario'     => [ '📅', self::tt( 'Calendario', 'Calendar' ) ],
+				'rapido-disponibilidad' => [ '🗓', self::tt( 'Disponibilidad', 'Availability' ) ],
+			];
+		} else {
+			$items = [
+				'dashboard'   => [ '🏠', self::tt( 'Dashboard', 'Dashboard' ) ],
+				'consultas'   => [ '📨', self::tt( 'Consultas', 'Inquiries' ) ],
+				'tours'       => [ '🏄', self::tt( 'Tours', 'Tours' ) ],
+			];
+			// Habitaciones — Pro Max únicamente, el CPT flow_room ni se
+			// registra en otras ediciones (RoomPostType::register()).
+			if ( \TourFlow\Core\Modules::promax() ) {
+				$items['habitaciones'] = [ '🛏', self::tt( 'Habitaciones', 'Rooms' ) ];
+			}
+			$items += [
+				'reservas'    => [ '📋', self::tt( 'Reservas', 'Bookings' ) ],
+				'salidas'     => [ '🚌', self::tt( 'Salidas', 'Departures' ) ],
+				'calendario'  => [ '📅', self::tt( 'Calendario', 'Calendar' ) ],
+				'modo-campo'  => [ '📱', self::tt( 'Modo campo', 'Field mode' ) ],
+				'disponibilidad' => [ '🗓', self::tt( 'Disponibilidad', 'Availability' ) ],
+				'partners'    => [ '🤝', self::tt( 'Partners', 'Partners' ) ],
+				'liquidacion-partners' => [ '💸', self::tt( 'Liquidación', 'Payouts' ) ],
+			];
 		}
-
-		$items = [
-			'dashboard'   => [ '🏠', self::tt( 'Dashboard', 'Dashboard' ) ],
-			'tours'       => [ '🏄', self::tt( 'Tours', 'Tours' ) ],
-		];
-		// Habitaciones — Pro Max únicamente, el CPT flow_room ni se registra
-		// en otras ediciones (RoomPostType::register()).
-		if ( \AmirBooking\Core\Plugin::rooms_enabled() ) {
-			$items['habitaciones'] = [ '🛏', self::tt( 'Habitaciones', 'Rooms' ) ];
-		}
-		$items += [
-			'reservas'    => [ '📋', self::tt( 'Reservas', 'Bookings' ) ],
-			'calendario'  => [ '📅', self::tt( 'Calendario', 'Calendar' ) ],
-			'modo-campo'  => [ '📱', self::tt( 'Modo campo', 'Field mode' ) ],
-			'disponibilidad' => [ '🗓', self::tt( 'Disponibilidad', 'Availability' ) ],
-			'partners'    => [ '🤝', self::tt( 'Partners', 'Partners' ) ],
-			'liquidacion-partners' => [ '💸', self::tt( 'Liquidación', 'Payouts' ) ],
-		];
 
 		$links = '';
 		foreach ( $items as $slug => [ $icon, $label ] ) {

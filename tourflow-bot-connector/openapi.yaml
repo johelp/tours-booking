@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TourFlow Bot Connector
-  version: 0.2.1
+  version: 0.3.1
   description: >
     Catálogo, disponibilidad, cotización y reserva pendiente de TourFlow para agentes/bots.
     Nunca cobra ni recibe datos de tarjeta: /book devuelve un payment_url donde el cliente paga.
@@ -30,6 +30,7 @@ components:
         coupon_code: { type: string }
         special_requests: { type: string }
         participant_names: { type: array, items: { type: string } }
+        send_email: { type: boolean, default: true, description: "Envía al cliente el email con el link de pago. Con false solo devuelve payment_url." }
         policy_accepted: { type: boolean, description: "Solo true si el cliente aceptó EXPLÍCITAMENTE la política de cancelación." }
         terms_accepted: { type: boolean, description: "Solo true si el cliente aceptó EXPLÍCITAMENTE los términos." }
 paths:
@@ -71,7 +72,7 @@ paths:
     post:
       operationId: createPendingBooking
       summary: Crea una reserva PENDIENTE (retiene cupo) y devuelve el link de pago
-      description: Confirmar antes con el cliente fecha, personas, total y aceptación de términos/política.
+      description: Idempotente - si ya existe una reserva pendiente vigente del mismo email, tour y fecha, devuelve esa (duplicate:true) sin retener cupo otra vez. Confirmar antes con el cliente fecha, personas, total y aceptación de términos/política.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/BookInput" } } }

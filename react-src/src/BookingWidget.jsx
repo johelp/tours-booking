@@ -3,6 +3,7 @@ import { loadStripe }          from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { useT }               from './i18n.js';
 import * as API               from './api.js';
+import { policyLines }        from './policy.js';
 import { trackInitiateCheckout, trackPurchase, getCouponFromUrl } from './marketing.js';
 import { useDebouncedValue, useScrollToErrorOnMobile, useScrollToTopOnChange } from './hooks.js';
 import './styles/widget.css';
@@ -134,6 +135,9 @@ function BookingFlow({ tour, lang, setLang, stripePromise, t }) {
     adults:          1,
     children:        0,
     babies:          0,
+    // price_model='fixed_options' (pedido 2026-11-18) — id de la fila
+    // amir_prices elegida (ej. "Ulivo"); null hasta que el cliente elige una.
+    optionId:        null,
     customerName:    '',
     customerEmail:   '',
     customerPhone:   '',
@@ -215,7 +219,7 @@ function BookingFlow({ tour, lang, setLang, stripePromise, t }) {
   // cualquier respuesta que ya no sea la última pedida, aunque llegue fuera
   // de orden. Mismo patrón que TourDetailStep en DiscoveryFlow.jsx.
   const addonsKey = JSON.stringify( form.selectedAddons );
-  const quoteKey = `${form.date}|${form.scheduleId}|${form.adults}|${form.children}|${form.babies}|${form.couponCode}|${addonsKey}`;
+  const quoteKey = `${form.date}|${form.scheduleId}|${form.adults}|${form.children}|${form.babies}|${form.couponCode}|${addonsKey}|${form.optionId ?? ''}`;
   const debouncedQuoteKey = useDebouncedValue( quoteKey, 350 );
 
   useEffect( () => {
@@ -223,6 +227,9 @@ function BookingFlow({ tour, lang, setLang, stripePromise, t }) {
     // muestran "A cotizar" en vez de un total — nunca llamar a la API.
     if ( tour.custom_quote ) return;
     if ( ! form.date || ( form.adults + form.children ) === 0 ) return;
+    // price_model='fixed_options' (pedido 2026-11-18) — sin opción elegida
+    // todavía no hay nada que cotizar (StepPeople muestra las tarjetas).
+    if ( tour.price_model === 'fixed_options' && ! form.optionId ) return;
     const sid = resolveScheduleId( form, schedules, tour.schedules ) ?? 0;
     const addons = Object.entries( form.selectedAddons )
       .filter( ( [ , qty ] ) => qty > 0 )
@@ -238,6 +245,7 @@ function BookingFlow({ tour, lang, setLang, stripePromise, t }) {
       couponCode: form.couponCode,
       addons,
       lang,
+      optionId:   form.optionId,
     })
     .then( q => { if ( requestId === quoteRequestRef.current ) { setQuote( q ); setQuoteError( '' ); } } )
     // Bug real y grave 2026-08-12: esto tragaba CUALQUIER falla de cotización
@@ -623,7 +631,8 @@ function RequestDateBanner({ tour, form, lang, t }) {
 }
 
 function StepPeople({ tour, form, patchForm, lang, t, goNext, goBack, quote, quoteError }) {
-  const isGroup     = tour.price_model === 'group';
+  const isGroup        = tour.price_model === 'group';
+  const isFixedOptions = tour.price_model === 'fixed_options';
   const prices      = tour.prices ?? [];
   const maxCapacity = tour.max_capacity || 99;
 
@@ -660,7 +669,81 @@ function StepPeople({ tour, form, patchForm, lang, t, goNext, goBack, quote, quo
   // calculaba un total local de respaldo que también daba $0, sin ningún
   // aviso, y el pago fallaba (o peor, "confirmaba" algo sin cobrar nada).
   // Ahora un error de cotización bloquea seguir, con el mensaje real visible.
-  const canContinue = ( isGroup ? total >= 1 : form.adults >= 1 ) && ! belowMinPax && ! quoteError;
+  // price_model='fixed_options' (pedido 2026-11-18): el total no depende de
+  // cuánta gente haya, pero igual hace falta el desglose de adultos/niños/
+  // bebés para el manifiesto — y una opción elegida para poder seguir.
+  const canContinue = ( isGroup ? total >= 1 : form.adults >= 1 )
+    && ! belowMinPax && ! quoteError
+    && ( ! isFixedOptions || !! form.optionId );
+
+  if ( isFixedOptions ) {
+    const options = prices.filter( p => p.person_type === 'option' );
+    const nameOf  = ( o ) => ( lang === 'en' ? ( o.option_name_en || o.option_name_es ) : ( o.option_name_es || o.option_name_en ) );
+    const descOf  = ( o ) => ( lang === 'en' ? ( o.option_desc_en || o.option_desc_es ) : ( o.option_desc_es || o.option_desc_en ) );
+
+    return (
+      <div className="ab-panel">
+        <p className="ab-panel-title">{t('step_people')}</p>
+
+        <div className="ab-option-list">
+          {options.map( o => (
+            <button
+              type="button"
+              key={o.id}
+              className={`ab-option-card${form.optionId === o.id ? ' selected' : ''}`}
+              onClick={() => patchForm({ optionId: o.id })}
+            >
+              <div className="ab-option-card-top">
+                <div className="ab-option-card-name">{nameOf(o)}</div>
+                <div className="ab-option-card-price">{fmtMXN(o.price_mxn)}</div>
+              </div>
+              {descOf(o) && <div className="ab-option-card-desc">{descOf(o)}</div>}
+            </button>
+          ) )}
+        </div>
+
+        <div className="ab-people-list" style={{marginTop:16}}>
+          {[
+            { key:'adults',   label: t('adults'),   sub: t('adults_age'), min:1, max:maxCapacity },
+            tour.allow_children !== false && { key:'children', label: t('children'), sub: `${tour.min_age_child ?? 4}–12 ${t('years') || 'años'}`, min:0, max:maxCapacity },
+            tour.allow_babies   !== false && { key:'babies',   label: t('babies'),   sub: t('babies_age'), min:0, max:5 },
+          ].filter( Boolean ).map( r => (
+            <div key={r.key} className="ab-people-row">
+              <div className="ab-people-info">
+                <div className="ab-people-label">{r.label}</div>
+                <div className="ab-people-sublabel">{r.sub}</div>
+              </div>
+              <Counter
+                value={form[r.key]}
+                min={r.min}
+                max={r.max}
+                onChange={ v => patchForm({ [r.key]: v }) }
+              />
+            </div>
+          ) )}
+        </div>
+
+        {quote?.total_mxn > 0 && (
+          <div className="ab-price-total">
+            <div className="ab-price-total-label">{t('total')}</div>
+            <div className="ab-price-total-amount">
+              <div className="ab-price-mxn">{fmtMXN(quote.total_mxn)}</div>
+              {quote.usd_reference > 0 && (
+                <div className="ab-price-usd">{t('usd_ref', { amount: quote.usd_reference.toFixed(0) })}</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {belowMinPax && <p className="ab-age-notice">👥 {t('min_pax_notice', { n: minPax })}</p>}
+        {quoteError && <div className="ab-error-banner">⚠ {quoteError}</div>}
+
+        <RequestDateBanner tour={tour} form={form} lang={lang} t={t} />
+
+        <NavRow t={t} goBack={goBack} onNext={goNext} disabled={!canContinue} />
+      </div>
+    );
+  }
 
   if ( isGroup ) {
     // Group model: single counter 1–4
@@ -803,6 +886,7 @@ function StepExtras({ tour, form, patchForm, t, goNext, goBack }) {
             <div key={a.id} className={`ab-people-row${qty > 0 ? ' selected' : ''}`}>
               <div className="ab-people-info">
                 <div className="ab-people-label">🎁 {a.name}</div>
+                { a.description && <div style={{fontSize:12,opacity:.75}}>{a.description}</div> }
               </div>
               <div className="ab-people-price">{fmt(a.price_mxn)}</div>
               { a.pricing_type === 'flat' ? (
@@ -993,13 +1077,28 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
     return `${hNum > 12 ? hNum-12 : hNum || 12}:${m} ${hNum >= 12 ? 'PM' : 'AM'}`;
   };
 
+  const peopleBreakdown = [
+    form.adults   > 0 ? `${form.adults} ${t('adults')}`   : '',
+    form.children > 0 ? `${form.children} ${t('children')}` : '',
+    form.babies   > 0 ? `${form.babies} ${t('babies')}`   : '',
+  ].filter(Boolean).join(' · ');
+
+  // price_model='fixed_options' (pedido 2026-11-18) — mostrar el nombre de
+  // la opción elegida (lo que de verdad se cobró) además del desglose de
+  // personas (que sigue siendo relevante para el manifiesto, aunque no
+  // afecte el precio).
+  const chosenOption = tour.price_model === 'fixed_options'
+    ? ( tour.prices ?? [] ).find( p => p.id === form.optionId )
+    : null;
+  const chosenOptionName = chosenOption
+    ? ( lang === 'en' ? ( chosenOption.option_name_en || chosenOption.option_name_es ) : ( chosenOption.option_name_es || chosenOption.option_name_en ) )
+    : '';
+
   const paxSummary = tour.price_model === 'group'
     ? `${form.adults} ${t('people_label')}`
-    : [
-        form.adults   > 0 ? `${form.adults} ${t('adults')}`   : '',
-        form.children > 0 ? `${form.children} ${t('children')}` : '',
-        form.babies   > 0 ? `${form.babies} ${t('babies')}`   : '',
-      ].filter(Boolean).join(' · ');
+    : tour.price_model === 'fixed_options'
+      ? [ chosenOptionName, peopleBreakdown ].filter(Boolean).join(' — ')
+      : peopleBreakdown;
 
   const handleConfirm = async () => {
     if ( !form.policyAccepted || !form.termsAccepted ) return;
@@ -1031,6 +1130,9 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
         addons: Object.entries( form.selectedAddons ?? {} )
           .filter( ( [ , qty ] ) => qty > 0 )
           .map( ( [ id, qty ] ) => ( { id: Number( id ), qty } ) ),
+        // price_model='fixed_options' (pedido 2026-11-18) — id de la opción
+        // elegida; ignorado por el backend para cualquier otro modelo.
+        option_id: form.optionId ?? 0,
       });
 
       setBookingId( result.booking_id );
@@ -1060,8 +1162,12 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
         return;
       }
 
-      if ( result.gateway === 'mercadopago' ) {
-        // MP: redirigir al checkout de MercadoPago
+      if ( result.gateway === 'mercadopago' || result.gateway === 'mercadopago_split' ) {
+        // MP (normal o con split a un proveedor conectado, satélite
+        // mercadopago-split-tourflow — mismo Checkout Pro, misma forma de
+        // respuesta preference_id/init_point; bug real corregido, antes
+        // 'mercadopago_split' caía al bloque de Stripe sin client_secret):
+        // redirigir al checkout de MercadoPago.
         setGateway( 'mercadopago' );
         setMpData({
           preference_id:      result.preference_id,
@@ -1167,10 +1273,11 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
           {quote?.breakdown?.map( ( b, i ) => (
             <div key={i} className="ab-summary-row">
               <span className="ab-summary-row-label">
-                {b.type === 'group' ? `Grupo (${b.qty} pax)` :
-                 b.type === 'adult' ? `${b.qty} × ${t('adults')}` :
-                 b.type === 'child' ? `${b.qty} × ${t('children')}` :
-                 b.type === 'addon' ? `${b.qty} × ${b.name}` :
+                {b.type === 'group'  ? `Grupo (${b.qty} pax)` :
+                 b.type === 'option' ? ( lang === 'en' ? ( b.label_en || b.label_es ) : ( b.label_es || b.label_en ) ) :
+                 b.type === 'adult'  ? `${b.qty} × ${t('adults')}` :
+                 b.type === 'child'  ? `${b.qty} × ${t('children')}` :
+                 b.type === 'addon'  ? `${b.qty} × ${b.name}` :
                  `${b.qty} × ${t('babies')}`}
               </span>
               <span className="ab-summary-row-value">
@@ -1187,6 +1294,9 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
             // Calcular total localmente si el quote no llegó aún
             const totalMxn = quote?.total_mxn ?? ( () => {
               const prices = tour.prices ?? [];
+              if ( tour.price_model === 'fixed_options' ) {
+                return prices.find( p => p.id === form.optionId )?.price_mxn ?? 0;
+              }
               const adultP = prices.find(p => p.person_type === 'adult')?.price_mxn ?? 0;
               const childP = prices.find(p => p.person_type === 'child')?.price_mxn ?? 0;
               const babyP  = prices.find(p => p.person_type === 'baby')?.price_mxn  ?? 0;
@@ -1252,6 +1362,13 @@ function StepSummary({ tour, form, patchForm, t, lang, goNext, goBack, quote,
       <div className="ab-policy-box">
         <div className="ab-policy-title">📋 {t('policy_title')}</div>
         {(() => {
+          // Un tour con política propia manda sobre el texto global.
+          const ownLines = policyLines( tour.cancellation_policy, lang );
+          if ( ownLines ) {
+            return ownLines.map( (line, i) => (
+              <div className="ab-policy-line" key={i}>{line}</div>
+            ) );
+          }
           const customText = lang === 'en'
             ? window.amirBooking?.policyTextEn
             : window.amirBooking?.policyTextEs;

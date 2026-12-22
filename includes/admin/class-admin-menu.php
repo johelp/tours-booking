@@ -262,8 +262,9 @@ class AdminMenu {
         $submenus[] = [ 'amir-calendar',       __( '📅 Calendario',   'amir-booking' ), [ $this, 'page_calendar'    ] ];
         $submenus[] = [ 'amir-field',          __( '📱 Modo campo',   'amir-booking' ), [ $this, 'page_field'       ] ];
         $submenus[] = [ 'amir-bookings-list',  __( '📖 Reservas',     'amir-booking' ), [ $this, 'page_bookings'    ] ];
+        $submenus[] = [ 'amir-departures',     __( '🚌 Salidas',      'amir-booking' ), [ $this, 'page_departures'  ] ];
         $submenus[] = [ 'amir-availability',   __( '✅ Disponibilidad', 'amir-booking' ), [ $this, 'page_availability'] ];
-        if ( \AmirBooking\Core\Plugin::rooms_enabled() ) {
+        if ( \TourFlow\Core\Modules::promax() ) {
             $submenus[] = [ 'flow-room-availability', __( '✅ Disp. habitaciones', 'amir-booking' ), [ $this, 'page_room_availability' ], 'manage_options' ];
         }
 
@@ -292,7 +293,7 @@ class AdminMenu {
         // mostrar el menú a alguien que después no puede guardar sería un
         // fallo silencioso confuso. Habilitar Tour Manager acá es una
         // decisión de producto aparte, sin pedir todavía.
-        if ( \AmirBooking\Core\Plugin::rooms_enabled() ) {
+        if ( \TourFlow\Core\Modules::promax() ) {
             $submenus[] = [ 'edit.php?post_type=flow_room',     __( '🛏 Habitaciones',      'amir-booking' ), '', 'manage_options' ];
             $submenus[] = [ 'post-new.php?post_type=flow_room', __( '+ Nueva habitación',   'amir-booking' ), '', 'manage_options' ];
         }
@@ -304,7 +305,7 @@ class AdminMenu {
         // único que hoy los consume (paso de extras del flujo continuo,
         // type:'addon' del carrito). 'manage_options' explícito, mismo
         // criterio que Habitaciones arriba.
-        if ( AMIR_EDITION === 'pro_max' ) {
+        if ( \TourFlow\Core\Modules::promax() ) {
             $submenus[] = [ 'amir-global-addons', __( '🎁 Extras globales', 'amir-booking' ), [ $this, 'page_global_addons' ], 'manage_options' ];
             $submenus[] = [ 'amir-product-buyers', __( '🛒 Compradores de guías', 'amir-booking' ), [ $this, 'page_product_buyers' ], 'manage_options' ];
         }
@@ -322,6 +323,11 @@ class AdminMenu {
 
         // ── Comunicación y reportes ──
         $submenus[] = [ '#sep-comunicacion', __( '— Comunicación y reportes —', 'amir-booking' ), '', $cap ];
+        // Consultas de Contacto/Grupos (v5.10.4) — pantalla nueva (2026-12-10,
+        // bug real reportado por el cliente): antes solo se veían mezcladas
+        // con las alertas de reservas del Dashboard, sin forma de verlas
+        // todas, marcarlas atendidas, ni responder sin salir del admin.
+        $submenus[] = [ 'amir-inquiries',   __( '📨 Consultas',   'amir-booking' ), [ $this, 'page_inquiries'   ] ];
         $submenus[] = [ 'amir-email-test',  __( '✉️ Emails',       'amir-booking' ), [ $this, 'page_email_test'  ] ];
         $submenus[] = [ 'amir-reports',     __( '📊 Reportes',     'amir-booking' ), [ $this, 'page_reports'     ] ];
         $submenus[] = [ 'amir-payment-log', __( '💳 Log de pagos', 'amir-booking' ), [ $this, 'page_payment_log' ] ];
@@ -367,6 +373,9 @@ class AdminMenu {
     public function page_bookings(): void {
         ( new \AmirBooking\Admin\BookingsPage() )->render();
     }
+    public function page_departures(): void {
+        ( new \AmirBooking\Admin\DeparturesPage() )->render();
+    }
     public function page_availability(): void {
         ( new \AmirBooking\Admin\AvailabilityPage() )->render();
     }
@@ -396,6 +405,9 @@ class AdminMenu {
     }
     public function page_email_test(): void {
         ( new \AmirBooking\Admin\EmailTestPage() )->render();
+    }
+    public function page_inquiries(): void {
+        ( new \AmirBooking\Admin\InquiriesPage() )->render();
     }
     public function page_settings(): void {
         ( new \AmirBooking\Admin\SettingsPage() )->render();

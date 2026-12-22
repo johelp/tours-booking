@@ -12,6 +12,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Tareas diarias (7 AM):
  *   - Verificar mínimo de pasajeros para tours de los próximos 2 días
+ *   - Avisar de salidas sin el mínimo por salida (Departures)
  *   - Enviar recordatorios pre-tour (24h antes)
  *   - Enviar solicitudes de reseña (1-2 días post-tour)
  *   - Marcar tours completados
@@ -36,6 +37,8 @@ class CronManager {
 
     public function run_daily_tasks(): void {
         $this->check_minimum_passengers();
+        Departures::check_minimums();
+        Departures::purge_old_alert_marks();
         $this->send_tour_reminders();
         $this->send_review_requests();
         $this->mark_completed_bookings();
@@ -97,6 +100,7 @@ class CronManager {
                      JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
                      WHERE b.tour_date = %s
                        AND b.status = 'confirmed'
+                       AND t.departure_min_pax = 0
                      GROUP BY b.tour_id, b.schedule_id",
                     $date
                 )

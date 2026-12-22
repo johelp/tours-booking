@@ -14,6 +14,9 @@ class EmailDispatcher {
         add_action( 'amir_send_reminder_email', [ $this, 'send_reminder'       ], 10, 1 );
         add_action( 'amir_send_review_email',   [ $this, 'send_review_request' ], 10, 1 );
         add_action( 'amir_booking_cancelled',   [ $this, 'send_cancellation'   ], 10, 2 );
+        add_action( 'amir_booking_extra_refunded', [ $this, 'send_extra_refunded' ], 10, 3 );
+        add_action( 'amir_charge_paid',     [ $this, 'send_charge_paid'     ] );
+        add_action( 'amir_charge_refunded', [ $this, 'send_charge_refunded' ], 10, 3 );
         add_action( 'amir_booking_rescheduled', [ $this, 'send_reschedule_notice' ], 10, 1 );
 
         // ── Marketplace de proveedores (§ 11 CONTRIBUTING.md) ──────────────
@@ -87,6 +90,12 @@ class EmailDispatcher {
      * @return array{success:bool,error:string}
      */
     public function send_balance_payment_link_notice( object $booking ): array {
+        // El link lleva a la página de pago del cobro del saldo, que funciona
+        // también cuando el sitio público es un frontend externo.
+        $charge = \AmirBooking\Core\BookingCharges::balance_charge( $booking );
+        if ( is_object( $charge ) ) {
+            $booking->charge_pay_url = \AmirBooking\Core\BookingCharges::pay_url( $charge );
+        }
         $mailer  = new BalancePaymentLinkEmail( $booking );
         $success = $mailer->send();
         return [ 'success' => $success, 'error' => $success ? '' : $mailer->get_last_error() ];
@@ -298,8 +307,111 @@ class EmailDispatcher {
             $mailer->send();
         }
 
-        // Notificar también al admin
-        $this->notify_admin_new_booking( $booking );
+        // Notificar también al admin — misma excepción que el email al
+        // cliente de arriba: un carrito multi-ítem se avisa UNA sola vez,
+        // consolidado, vía notify_admin_cart_confirmed() (enganchado a
+        // flow_cart_confirmed, § CONTRIBUTING.md). Sin este guard, un
+        // carrito de N ítems (tour+habitación+extra) mandaba N emails
+        // "[Nueva reserva]" idénticos salvo por el ítem — pedido del
+        // cliente 2026-11-19 tras notar el mismo ruido que ya se había
+        // corregido del lado del cliente en v5.13.21.
+        if ( empty( $booking->cart_group_id ) || ! empty( $booking->provider_responded_at ) ) {
+            $this->notify_admin_new_booking( $booking );
+        }
+    }
+
+    /**
+     * Aviso único al admin por TODO un carrito confirmado (§ arriba) —
+     * mismo criterio y misma consulta que
+     * TourFlow\Cart\CartConfirmationEmail::send_for() (resuelve nombre de
+     * tour/habitación por idioma), pero en texto plano, sin pasar por
+     * BaseEmail/type_key() — este aviso es interno, nunca debe verse
+     * afectado por una plantilla personalizada del operador
+     * (tourflow-custom-emails). Colgado de flow_cart_confirmed, que ya
+     * dispara una única vez por carrito vía el "único ganador" atómico de
+     * CartController::claim_cart_email() — cero riesgo de duplicarse con
+     * el email al cliente.
+     */
+    public function notify_admin_cart_confirmed( string $cart_group_id ): void {
+        $admin_email = get_option( 'amir_admin_email', get_option( 'admin_email' ) );
+        if ( ! $admin_email ) {
+            return;
+        }
+
+        global $wpdb;
+        $bookings = $wpdb->get_results( $wpdb->prepare(
+            "SELECT b.*, t.name_es AS tour_name_es, t.name_en AS tour_name_en,
+                    s.time_start, s.time_end,
+                    r.name_es AS room_name_es, r.name_en AS room_name_en
+             FROM {$wpdb->prefix}amir_bookings b
+             LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+             LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
+             LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
+             WHERE b.cart_group_id = %s AND b.status IN ('confirmed','pending_provider_approval')
+             ORDER BY b.item_type ASC, b.tour_date ASC",
+            $cart_group_id
+        ) );
+        if ( empty( $bookings ) ) {
+            return;
+        }
+
+        $primary = $bookings[0];
+        $lines   = [];
+        $total   = 0.0;
+        foreach ( $bookings as $i => $b ) {
+            if ( $b->item_type === 'room' ) {
+                $name = $b->room_name_es ?: $b->room_name_en;
+                $date = $b->tour_date . ' → ' . ( $b->check_out_date ?? '' );
+            } elseif ( $b->item_type === 'product' ) {
+                $name = (string) $wpdb->get_var( $wpdb->prepare(
+                    "SELECT name_snapshot FROM {$wpdb->prefix}amir_booking_addons WHERE booking_id = %d LIMIT 1",
+                    $b->id
+                ) );
+                $date = '—';
+            } else {
+                $name = $b->tour_name_es ?: $b->tour_name_en;
+                $date = $b->tour_date . ( $b->time_start ? ' ' . $b->time_start : '' );
+            }
+            $pending = $b->status === 'pending_provider_approval' ? ' [PENDIENTE DE PROVEEDOR]' : '';
+            $lines[] = sprintf(
+                "%d. %s — %s — %s (%d pax) — %s%s",
+                $i + 1,
+                $name,
+                $date,
+                $b->booking_ref,
+                (int) $b->adults + (int) $b->children + (int) $b->babies,
+                \AmirBooking\Core\Currency::format( (float) $b->total_mxn ),
+                $pending
+            );
+            $total += (float) $b->total_mxn;
+        }
+
+        $subject = sprintf(
+            '[Nueva reserva] CARRITO %s — %s (%d ítems)',
+            strtoupper( substr( $cart_group_id, 0, 8 ) ),
+            $primary->customer_name,
+            count( $bookings )
+        );
+
+        $body = sprintf(
+            "Nueva reserva de carrito recibida (%d ítems):\n\n" .
+            "Cliente: %s (%s)\n" .
+            "Teléfono: %s\n\n" .
+            "%s\n\n" .
+            "Total: %s\n" .
+            "Origen: %s\n\n" .
+            "Ver en el panel: %s",
+            count( $bookings ),
+            $primary->customer_name,
+            $primary->customer_email,
+            $primary->customer_phone,
+            implode( "\n", $lines ),
+            \AmirBooking\Core\Currency::format( $total ),
+            $primary->booking_source,
+            admin_url( 'admin.php?page=amir-bookings-list' )
+        );
+
+        wp_mail( $admin_email, $subject, $body );
     }
 
     // ── Recordatorio pre-tour ─────────────────────────────────────────────
@@ -317,6 +429,61 @@ class EmailDispatcher {
     }
 
     // ── Cancelación ───────────────────────────────────────────────────────
+
+    /** Aviso al cliente: se anuló un extra y se le devuelve su importe. */
+    public function send_extra_refunded( int $booking_id, int $booking_addon_id, float $amount ): void {
+        if ( $amount <= 0 ) {
+            return;
+        }
+        global $wpdb;
+        $booking = $this->get_booking_with_provider_context( $booking_id );
+        $extra   = $wpdb->get_var( $wpdb->prepare(
+            "SELECT name_snapshot FROM {$wpdb->prefix}amir_booking_addons WHERE id = %d", $booking_addon_id
+        ) );
+        if ( $booking && $extra ) {
+            ( new ExtraRefundedEmail( $booking, (string) $extra, $amount ) )->send();
+        }
+    }
+
+    /** Link para pagar un cobro adicional. */
+    public function send_charge_link( object $charge ): array {
+        $booking = $this->get_booking_with_provider_context( (int) $charge->booking_id );
+        if ( ! $booking ) {
+            return [ 'success' => false, 'error' => 'Reserva no encontrada' ];
+        }
+        $mailer  = new ChargeLinkEmail( $booking, $charge );
+        $success = $mailer->send();
+        return [ 'success' => $success, 'error' => $success ? '' : $mailer->get_last_error() ];
+    }
+
+    /** Recibo al cliente y aviso al operador cuando se paga un cobro adicional. */
+    public function send_charge_paid( int $charge_id ): void {
+        global $wpdb;
+        $charge  = \AmirBooking\Core\BookingCharges::get( $charge_id );
+        $booking = $charge ? $this->get_booking_with_provider_context( (int) $charge->booking_id ) : null;
+        if ( ! $booking ) {
+            return;
+        }
+        ( new ChargePaidEmail( $booking, $charge ) )->send();
+
+        $summary = sprintf( '%s pagó "%s" (%s)', $booking->booking_ref, $charge->concept, wp_strip_all_tags( \AmirBooking\Core\Currency::format( (float) $charge->amount_mxn ) ) );
+        $wpdb->insert( "{$wpdb->prefix}amir_notifications", [
+            'type' => 'charge_paid', 'title' => 'Cobro adicional pagado', 'message' => $summary,
+            'data' => wp_json_encode( [ 'booking_id' => (int) $booking->id ] ), 'is_read' => 0,
+        ], [ '%s', '%s', '%s', '%s', '%d' ] );
+        $admin = get_option( 'amir_admin_email' );
+        if ( $admin ) {
+            wp_mail( $admin, '[TourFlow] Cobro adicional pagado — ' . $booking->booking_ref, $summary );
+        }
+    }
+
+    public function send_charge_refunded( int $booking_id, int $charge_id, float $amount ): void {
+        $charge  = \AmirBooking\Core\BookingCharges::get( $charge_id );
+        $booking = $this->get_booking_with_provider_context( $booking_id );
+        if ( $booking && $charge && $amount > 0 ) {
+            ( new ExtraRefundedEmail( $booking, (string) $charge->concept, $amount ) )->send();
+        }
+    }
 
     public function send_cancellation( int $booking_id, string $reason_type ): void {
         // get_booking_with_provider_context() en vez de get_booking_with_tour()
@@ -911,6 +1078,8 @@ abstract class BaseEmail {
             'tour'            => [ 'es' => 'Tour',                                     'en' => 'Tour' ],
             'date'            => [ 'es' => 'Fecha',                                    'en' => 'Date' ],
             'time'            => [ 'es' => 'Hora de salida',                           'en' => 'Departure time' ],
+            // price_model='fixed_options' (pedido 2026-11-18) — ej. "Ulivo".
+            'option'          => [ 'es' => 'Opción elegida',                           'en' => 'Chosen option' ],
             'meeting'         => [ 'es' => 'Punto de encuentro',                       'en' => 'Meeting point' ],
             'people'          => [ 'es' => 'Personas',                                 'en' => 'People' ],
             'total'           => [ 'es' => 'Total pagado',                             'en' => 'Total paid' ],
@@ -1002,6 +1171,10 @@ abstract class BaseEmail {
         static $months_en = [ 'January','February','March','April','May','June','July','August','September','October','November','December' ];
         $months = $this->lang === 'es' ? $months_es : $months_en;
         [ $y, $m, $d ] = explode( '-', $date );
+        // Español: "14 Abril 2027". Resto de idiomas: formato americano, "April 14, 2027".
+        if ( $this->lang !== 'es' ) {
+            return $months[ (int)$m - 1 ] . ' ' . (int)$d . ', ' . $y;
+        }
         return (int)$d . ' ' . $months[ (int)$m - 1 ] . ' ' . $y;
     }
 
@@ -1042,6 +1215,29 @@ abstract class BaseEmail {
         return "https://calendar.google.com/calendar/render?action=TEMPLATE&text={$title}&dates={$start}/{$start}&location={$loc}";
     }
 
+    /**
+     * price_model='fixed_options' (pedido del cliente 2026-11-18) — fila
+     * extra en la tabla de confirmación con la opción elegida (ej. "Ulivo"),
+     * leída del snapshot en la reserva (price_option_label_es/en), no de
+     * amir_prices — sigue mostrando lo que el cliente vio y pagó aunque el
+     * operador edite/borre la opción después. Vacía para cualquier reserva
+     * sin opción elegida (el resto de los modelos de precio).
+     */
+    protected function price_option_row(): string {
+        $b = $this->booking;
+        if ( empty( $b->price_option_label_es ) && empty( $b->price_option_label_en ) ) {
+            return '';
+        }
+        $label = $this->lang === 'en'
+            ? ( $b->price_option_label_en ?: $b->price_option_label_es )
+            : ( $b->price_option_label_es ?: $b->price_option_label_en );
+        return '
+          <tr>
+            <td>' . $this->t('option') . '</td>
+            <td>' . esc_html( $label ) . '</td>
+          </tr>';
+    }
+
     protected function booking_info_table(): string {
         $b   = $this->booking;
         $mp  = \AmirBooking\Core\Languages::tour_field( $b, 'meeting_point', $this->lang );
@@ -1063,7 +1259,7 @@ abstract class BaseEmail {
           <tr>
             <td>' . $this->t('time') . '</td>
             <td>' . $this->fmt_time( $b->time_start ?? '00:00' ) . '</td>
-          </tr>
+          </tr>' . $this->price_option_row() . '
           <tr>
             <td>' . $this->t('people') . '</td>
             <td>' . $this->pax_summary() . '</td>
@@ -1088,6 +1284,26 @@ class ConfirmationEmail extends BaseEmail {
 
     protected function type_key(): string {
         return 'confirmation';
+    }
+
+    /**
+     * Con la política estándar, los textos editables de siempre. Si la reserva
+     * tiene una política propia, las líneas salen de ella (los textos
+     * editables dirían plazos que no son los que se aplican).
+     */
+    private function policy_lines_html(): string {
+        $policy = \AmirBooking\Core\CancellationPolicy::from_json( $this->booking->cancellation_policy ?? null );
+        if ( $policy->is_standard() ) {
+            return '<p>✓ ' . $this->text( 'policy_full' ) . '</p>'
+                 . '<p>▸ ' . $this->text( 'policy_partial' ) . '</p>'
+                 . '<p>✕ ' . $this->text( 'policy_none' ) . '</p>';
+        }
+        $icons = [ 'full' => '✓', 'partial' => '▸', 'none' => '✕' ];
+        $html  = '';
+        foreach ( $policy->lines( $this->lang === 'es' ? 'es' : 'en' ) as $tier => $line ) {
+            $html .= '<p>' . $icons[ $tier ] . ' ' . esc_html( $line ) . '</p>';
+        }
+        return $html;
     }
 
     public static function text_fields(): array {
@@ -1133,18 +1349,20 @@ class ConfirmationEmail extends BaseEmail {
         );
 
         $policy = '<div class="policy-box"><p><strong>' . $this->text( 'policy_title' ) . '</strong></p>'
-                . '<p>✓ ' . $this->text( 'policy_full' ) . '</p>'
-                . '<p>▸ ' . $this->text( 'policy_partial' ) . '</p>'
-                . '<p>✕ ' . $this->text( 'policy_none' ) . '</p></div>';
+                . $this->policy_lines_html() . '</div>';
 
+        // Toggle en Configuración → General (pedido explícito del cliente,
+        // 2026-12-01: "poder desactivar el envío del voucher y solo mantener
+        // el email") — si está apagado, el email sigue con todos sus datos y
+        // el link de estado, solo se oculta el botón de descarga del PDF.
+        $voucher_enabled = get_option( 'amir_voucher_pdf_enabled', '1' ) === '1';
         $pdf_url = rest_url( 'amir/v1/bookings/' . rawurlencode($b->booking_ref) . '/pdf' )
                    . '?token=' . rawurlencode( $b->access_token ?? '' );
 
         $actions = '
-        <p style="text-align:center;margin-top:24px;">
-          <a href="' . esc_url($pdf_url) . '" class="btn">' . $this->t('download_pdf') . '</a>
-          &nbsp;&nbsp;
-          <a href="' . $this->calendar_url() . '" class="btn btn-outline">' . $this->t('add_cal') . '</a>
+        <p style="text-align:center;margin-top:24px;">'
+          . ( $voucher_enabled ? '<a href="' . esc_url($pdf_url) . '" class="btn">' . $this->t('download_pdf') . '</a>&nbsp;&nbsp;' : '' )
+          . '<a href="' . $this->calendar_url() . '" class="btn btn-outline">' . $this->t('add_cal') . '</a>
         </p>
         <p style="text-align:center;font-size:13px;margin-top:12px;">
           <a href="' . esc_url( $this->verify_url() ) . '" style="color:#5a7068;">' . esc_html( $this->t('view_status') ) . '</a>
@@ -1307,11 +1525,55 @@ class CancellationEmail extends BaseEmail {
         return 'cancellation';
     }
 
+    /** Sin cobro ni confirmación, y nada que devolver. */
+    private function never_charged(): bool {
+        $b = $this->booking;
+        return empty( $b->confirmed_at ) && empty( $b->gateway_charge_id ) && empty( $b->stripe_charge_id )
+            && (float) ( $b->refund_amount_mxn ?? 0 ) <= 0;
+    }
+
+    /** Lo que se le dice al cliente sobre el dinero, según lo que quedó guardado al cancelar. */
+    private function client_refund_message(): string {
+        $b = $this->booking;
+
+        if ( in_array( $b->booking_source ?? '', [ 'tripadvisor', 'getyourguide' ], true ) ) {
+            return $this->text( 'refund_external' );
+        }
+
+        if ( $this->never_charged() && (int) $b->cancellation_policy_pct === 0 ) {
+            return $this->text( 'refund_not_charged' );
+        }
+
+        $pct = 100 - (int) $b->cancellation_policy_pct;
+        if ( (float) $b->refund_amount_mxn <= 0 || $pct <= 0 ) {
+            $standard = \AmirBooking\Core\CancellationPolicy::from_json( $b->cancellation_policy ?? null )->is_standard();
+            return $this->text( $standard ? 'refund_none' : 'refund_none_policy' );
+        }
+        if ( $pct >= 100 ) {
+            return $this->text( 'refund_full' );
+        }
+
+        $vars = [ 'amount' => \AmirBooking\Core\Currency::format( (float) $b->refund_amount_mxn ), 'pct' => $pct ];
+
+        // Un texto editado antes de que el porcentaje fuera variable suele
+        // decir "50%" a mano: con otro porcentaje, usar el texto por defecto.
+        if ( $pct !== 50 ) {
+            $override = EmailTexts::get_override( $this->type_key(), 'refund_partial', $this->lang );
+            if ( $override !== null && ! str_contains( $override, '{pct}' ) ) {
+                $field = static::text_fields()['refund_partial'];
+                $tpl   = $this->lang === 'es' ? $field['es'] : $field['en'];
+                return str_replace( [ '{pct}', '{amount}' ], [ (string) $pct, $vars['amount'] ], $tpl );
+            }
+        }
+        return $this->text( 'refund_partial', $vars );
+    }
+
     public static function text_fields(): array {
         return [
             'subject'               => [ 'label' => self::field_label( 'Asunto', 'Subject' ), 'es' => 'Cancelación de reserva — {ref}', 'en' => 'Booking cancellation — {ref}' ],
             'weather_title'         => [ 'label' => self::field_label( 'Título — cancelado por clima', 'Title — cancelled due to weather' ), 'es' => 'Tour cancelado por condiciones climáticas ⛈', 'en' => 'Tour cancelled due to weather ⛈' ],
             'min_pax_title'         => [ 'label' => self::field_label( 'Título — mínimo de pasajeros no alcanzado', 'Title — minimum passengers not reached' ), 'es' => 'Tour cancelado — mínimo de pasajeros no alcanzado', 'en' => 'Tour cancelled — minimum passengers not reached' ],
+            'operator_msg_not_charged' => [ 'label' => self::field_label( 'Mensaje — cancelado por el operador, sin cobro', 'Message — cancelled by the operator, nothing charged' ), 'es' => 'Hola <strong>{name}</strong>,<br>Lamentamos informarte que tu reserva <strong>{ref}</strong> ha sido cancelada. No se había realizado ningún cobro.', 'en' => "Hello <strong>{name}</strong>,<br>We're sorry to let you know that your booking <strong>{ref}</strong> has been cancelled. No payment had been taken." ],
             'operator_msg'          => [ 'label' => self::field_label( 'Mensaje — cancelado por el operador', 'Message — cancelled by the operator' ), 'es' => 'Hola <strong>{name}</strong>,<br>Lamentamos informarte que tu reserva <strong>{ref}</strong> ha sido cancelada. Se ha procesado un <strong>reembolso completo</strong> que aparecerá en tu cuenta en 3–5 días hábiles.', 'en' => "Hello <strong>{name}</strong>,<br>We're sorry to let you know that your booking <strong>{ref}</strong> has been cancelled. A <strong>full refund</strong> has been processed and will appear in your account within 3–5 business days." ],
             'provider_title'        => [ 'label' => self::field_label( 'Título — no se pudo confirmar (proveedor)', 'Title — could not be confirmed (provider)' ), 'es' => 'No pudimos confirmar tu reserva', 'en' => "We couldn't confirm your booking" ],
             'provider_expired_msg'  => [ 'label' => self::field_label( 'Mensaje — el proveedor no respondió', 'Message — the provider did not respond' ), 'es' => 'Hola <strong>{name}</strong>,<br>El operador local no respondió a tiempo para confirmar tu reserva <strong>{ref}</strong>. Se ha procesado un <strong>reembolso completo</strong> que aparecerá en tu cuenta en 3–5 días hábiles.', 'en' => "Hello <strong>{name}</strong>,<br>The local operator didn't respond in time to confirm your booking <strong>{ref}</strong>. A <strong>full refund</strong> has been processed and will appear in your account within 3–5 business days." ],
@@ -1320,7 +1582,10 @@ class CancellationEmail extends BaseEmail {
             'client_title'          => [ 'label' => self::field_label( 'Título — cancelada por el cliente', 'Title — cancelled by the customer' ), 'es' => 'Reserva cancelada', 'en' => 'Booking cancelled' ],
             'client_msg'            => [ 'label' => self::field_label( 'Mensaje — cancelada por el cliente', 'Message — cancelled by the customer' ), 'es' => 'Hola <strong>{name}</strong>,<br>Tu reserva <strong>{ref}</strong> ha sido cancelada. {refund_msg}', 'en' => 'Hello <strong>{name}</strong>,<br>Your booking <strong>{ref}</strong> has been cancelled. {refund_msg}' ],
             'refund_full'           => [ 'label' => self::field_label( 'Reembolso — completo', 'Refund — full' ), 'es' => 'Se ha procesado un reembolso completo que aparecerá en tu cuenta en 3–5 días hábiles.', 'en' => 'A full refund has been processed and will appear in your account within 3–5 business days.' ],
-            'refund_partial'        => [ 'label' => self::field_label( 'Reembolso — parcial (50%)', 'Refund — partial (50%)' ), 'es' => 'Se ha procesado un reembolso del 50% por {amount}.', 'en' => 'A 50% refund of {amount} has been processed.' ],
+            'refund_partial'        => [ 'label' => self::field_label( 'Reembolso — parcial', 'Refund — partial' ), 'es' => 'Se ha procesado un reembolso del {pct}% por {amount}.', 'en' => 'A {pct}% refund of {amount} has been processed.' ],
+            'refund_none_policy'    => [ 'label' => self::field_label( 'Reembolso — no aplica (tour con política propia)', 'Refund — not applicable (tour with its own policy)' ), 'es' => 'De acuerdo con la política de cancelación que aceptaste al reservar, no aplica reembolso.', 'en' => 'Per the cancellation policy you accepted when booking, no refund applies.' ],
+            'refund_not_charged'    => [ 'label' => self::field_label( 'Reembolso — no se había cobrado nada', 'Refund — nothing had been charged' ), 'es' => 'No se había realizado ningún cobro por esta reserva.', 'en' => 'No payment had been taken for this booking.' ],
+            'refund_external'       => [ 'label' => self::field_label( 'Reembolso — reserva de otra plataforma', 'Refund — booking from another platform' ), 'es' => 'El reembolso, si corresponde, lo gestiona la plataforma donde reservaste.', 'en' => 'Any refund is handled by the platform where you booked.' ],
             'refund_none'           => [ 'label' => self::field_label( 'Reembolso — no aplica', 'Refund — not applicable' ), 'es' => 'De acuerdo con nuestra política, no aplica reembolso para cancelaciones dentro de los 2 días previos al tour.', 'en' => 'Per our policy, no refund applies for cancellations within 2 days of the tour.' ],
         ];
     }
@@ -1336,7 +1601,7 @@ class CancellationEmail extends BaseEmail {
 
         if ( $is_operator ) {
             $title = '<h1>' . ( $this->reason_type === 'weather' ? $this->text('weather_title') : $this->text('min_pax_title') ) . '</h1>';
-            $msg = '<p>' . $this->text( 'operator_msg', [
+            $msg = '<p>' . $this->text( $this->never_charged() ? 'operator_msg_not_charged' : 'operator_msg', [
                 'name' => esc_html( $b->customer_name ), 'ref' => esc_html( $b->booking_ref ),
             ] ) . '</p>';
         } elseif ( $is_provider ) {
@@ -1359,14 +1624,8 @@ class CancellationEmail extends BaseEmail {
             }
         } else {
             $title = '<h1>' . $this->text('client_title') . '</h1>';
-            $policy = (int) $b->cancellation_policy_pct;
-            $refund_msg = $policy === 0
-                ? $this->text('refund_full')
-                : ( $policy === 50
-                    ? $this->text( 'refund_partial', [ 'amount' => \AmirBooking\Core\Currency::format( (float) $b->refund_amount_mxn ) ] )
-                    : $this->text('refund_none') );
             $msg = '<p>' . $this->text( 'client_msg', [
-                'name' => esc_html( $b->customer_name ), 'ref' => esc_html( $b->booking_ref ), 'refund_msg' => $refund_msg,
+                'name' => esc_html( $b->customer_name ), 'ref' => esc_html( $b->booking_ref ), 'refund_msg' => $this->client_refund_message(),
             ] ) . '</p>';
         }
 
@@ -1374,6 +1633,113 @@ class CancellationEmail extends BaseEmail {
         $footer = $wa ? '<p style="text-align:center;margin-top:24px;font-size:13px;color:#5a7068;">' . $this->t('wa_help') . ': <a href="https://wa.me/' . esc_attr( $wa ) . '" style="color:' . esc_attr( $this->brand_color() ) . ';">wa.me/' . esc_html( $wa ) . '</a></p>' : '';
 
         return $title . $msg . $footer;
+    }
+}
+
+// ── Emails: cobro adicional ────────────────────────────────────────────────
+
+class ChargeLinkEmail extends BaseEmail {
+
+    public function __construct( object $booking, private ?object $charge = null ) {
+        parent::__construct( $booking );
+    }
+
+    protected function type_key(): string {
+        return 'charge_link';
+    }
+
+    public static function text_fields(): array {
+        return [
+            'subject' => [ 'label' => self::field_label( 'Asunto', 'Subject' ), 'es' => 'Pago adicional de tu reserva — {ref}', 'en' => 'Additional payment for your booking — {ref}' ],
+            'title'   => [ 'label' => self::field_label( 'Título', 'Title' ), 'es' => 'Tenés un pago pendiente', 'en' => 'You have a pending payment' ],
+            'body'    => [ 'label' => self::field_label( 'Mensaje', 'Message' ), 'es' => 'Hola <strong>{name}</strong>,<br>Este es el link para pagar <strong>{concept}</strong> ({amount}) de tu reserva <strong>{ref}</strong>.', 'en' => 'Hello <strong>{name}</strong>,<br>Here is the link to pay <strong>{concept}</strong> ({amount}) for your booking <strong>{ref}</strong>.' ],
+        ];
+    }
+
+    protected function get_subject(): string {
+        return $this->text( 'subject', [ 'ref' => $this->booking->booking_ref ] );
+    }
+
+    protected function get_body_content(): string {
+        $b      = $this->booking;
+        $charge = $this->charge;
+        return '<h1>' . $this->text( 'title' ) . '</h1><p>' . $this->text( 'body', [
+            'name'    => esc_html( $b->customer_name ),
+            'ref'     => esc_html( $b->booking_ref ),
+            'concept' => esc_html( $charge->concept ?? 'Extra' ),
+            'amount'  => \AmirBooking\Core\Currency::format( (float) ( $charge->amount_mxn ?? 50 ) ),
+        ] ) . '</p><p style="text-align:center;margin-top:24px;"><a href="'
+            . esc_url( $charge ? \AmirBooking\Core\BookingCharges::pay_url( $charge ) : $this->verify_url() )
+            . '" class="btn">' . esc_html( $this->t('pay_now') ) . '</a></p>';
+    }
+}
+
+class ChargePaidEmail extends BaseEmail {
+
+    public function __construct( object $booking, private ?object $charge = null ) {
+        parent::__construct( $booking );
+    }
+
+    protected function type_key(): string {
+        return 'charge_paid';
+    }
+
+    public static function text_fields(): array {
+        return [
+            'subject' => [ 'label' => self::field_label( 'Asunto', 'Subject' ), 'es' => 'Recibimos tu pago — {ref}', 'en' => 'We received your payment — {ref}' ],
+            'title'   => [ 'label' => self::field_label( 'Título', 'Title' ), 'es' => 'Pago recibido', 'en' => 'Payment received' ],
+            'body'    => [ 'label' => self::field_label( 'Mensaje', 'Message' ), 'es' => 'Hola <strong>{name}</strong>,<br>Recibimos <strong>{amount}</strong> por <strong>{concept}</strong>, en tu reserva <strong>{ref}</strong>.', 'en' => 'Hello <strong>{name}</strong>,<br>We received <strong>{amount}</strong> for <strong>{concept}</strong>, on your booking <strong>{ref}</strong>.' ],
+        ];
+    }
+
+    protected function get_subject(): string {
+        return $this->text( 'subject', [ 'ref' => $this->booking->booking_ref ] );
+    }
+
+    protected function get_body_content(): string {
+        $b = $this->booking;
+        return '<h1>' . $this->text( 'title' ) . '</h1><p>' . $this->text( 'body', [
+            'name'    => esc_html( $b->customer_name ),
+            'ref'     => esc_html( $b->booking_ref ),
+            'concept' => esc_html( $this->charge->concept ?? 'Extra' ),
+            'amount'  => \AmirBooking\Core\Currency::format( (float) ( $this->charge->amount_mxn ?? 50 ) ),
+        ] ) . '</p>';
+    }
+}
+
+// ── Email: se anuló un extra ───────────────────────────────────────────────
+
+class ExtraRefundedEmail extends BaseEmail {
+
+    public function __construct( object $booking, private string $extra_name, private float $amount ) {
+        parent::__construct( $booking );
+    }
+
+    protected function type_key(): string {
+        return 'extra_refunded';
+    }
+
+    public static function text_fields(): array {
+        return [
+            'subject' => [ 'label' => self::field_label( 'Asunto', 'Subject' ), 'es' => 'Un extra de tu reserva {ref} fue anulado', 'en' => 'An extra on your booking {ref} was cancelled' ],
+            'title'   => [ 'label' => self::field_label( 'Título', 'Title' ), 'es' => 'Extra anulado', 'en' => 'Extra cancelled' ],
+            'body'    => [ 'label' => self::field_label( 'Mensaje', 'Message' ), 'es' => 'Hola <strong>{name}</strong>,<br>No podemos ofrecer <strong>{extra}</strong> en tu reserva <strong>{ref}</strong>. Te devolvemos <strong>{amount}</strong>. El resto de tu reserva sigue confirmado.', 'en' => 'Hello <strong>{name}</strong>,<br>We are unable to provide <strong>{extra}</strong> on your booking <strong>{ref}</strong>. We are refunding <strong>{amount}</strong>. The rest of your booking remains confirmed.' ],
+        ];
+    }
+
+    protected function get_subject(): string {
+        return $this->text( 'subject', [ 'ref' => $this->booking->booking_ref ] );
+    }
+
+    protected function get_body_content(): string {
+        $b = $this->booking;
+        // Sin nombre/importe (vista de prueba de TourFlow → Emails) se muestran ejemplos.
+        return '<h1>' . $this->text( 'title' ) . '</h1><p>' . $this->text( 'body', [
+            'name'   => esc_html( $b->customer_name ),
+            'ref'    => esc_html( $b->booking_ref ),
+            'extra'  => esc_html( $this->extra_name ),
+            'amount' => \AmirBooking\Core\Currency::format( $this->amount ),
+        ] ) . '</p>';
     }
 }
 
@@ -1939,7 +2305,7 @@ class BalancePaymentLinkEmail extends BaseEmail {
         }
 
         return $intro . $ref_box . $custom_note . '<p style="text-align:center;margin-top:24px;">'
-             . '<a href="' . esc_url( $this->verify_url() ) . '" class="btn">' . esc_html( $this->t('pay_now') ) . '</a>'
+             . '<a href="' . esc_url( ( $this->booking->charge_pay_url ?? '' ) ?: $this->verify_url() ) . '" class="btn">' . esc_html( $this->t('pay_now') ) . '</a>'
              . '</p>';
     }
 }
@@ -1987,5 +2353,60 @@ class BalancePaidEmail extends BaseEmail {
         </div>';
 
         return $intro . $ref_box;
+    }
+}
+
+// ── Mensaje libre del operador al cliente ──────────────────────────────────────
+// Pedido explícito del cliente (2026-11-21), pensando en Piera/Panel rápido:
+// "el operador debe poder enviarle mensajes al cliente". A diferencia de los
+// demás emails de esta clase, el cuerpo entero es texto que el operador
+// escribe en el momento (QuickSection::handle_send_message()) — no hay copia
+// fija que editar desde TourFlow → Emails, así que no suma text_fields().
+// Recibir una respuesta del cliente queda fuera a propósito (pedido explícito
+// del cliente, "más difícil de implementar" — necesitaría un canal de
+// entrada, ej. WhatsApp Business API, agendado para otra sesión).
+class CustomerMessageEmail extends BaseEmail {
+
+    private string $message_text;
+
+    public function __construct( object $booking, string $message_text ) {
+        parent::__construct( $booking );
+        $this->message_text = $message_text;
+    }
+
+    protected function type_key(): string {
+        return 'operator_message';
+    }
+
+    protected function get_subject(): string {
+        return $this->lang === 'en'
+            ? sprintf( 'New message about your booking — %s', $this->booking->booking_ref )
+            : sprintf( 'Nuevo mensaje sobre tu reserva — %s', $this->booking->booking_ref );
+    }
+
+    protected function get_body_content(): string {
+        $b       = $this->booking;
+        $company = get_option( 'amir_company_name', 'TourFlow' );
+        $is_en   = $this->lang === 'en';
+
+        $intro = '<h1>' . ( $is_en ? 'You have a new message 💬' : 'Tenés un mensaje nuevo 💬' ) . '</h1>'
+            . '<p>' . sprintf(
+                $is_en
+                    ? 'Hello <strong>%s</strong>, the team at <strong>%s</strong> sent you a message about your booking <strong>%s</strong>:'
+                    : 'Hola <strong>%s</strong>, el equipo de <strong>%s</strong> te escribió sobre tu reserva <strong>%s</strong>:',
+                esc_html( $b->customer_name ),
+                esc_html( $company ),
+                esc_html( $b->booking_ref )
+            ) . '</p>';
+
+        $message_box = '<div style="background:#f4f7f5;border-radius:8px;padding:16px 20px;margin:16px 0;white-space:pre-wrap;font-size:15px;">'
+            . nl2br( esc_html( $this->message_text ) ) . '</div>';
+
+        $footer_note = '<p style="font-size:13px;color:#5a7068;">' . ( $is_en
+            ? 'If you need to reply, please reach us through our usual contact channels (phone/WhatsApp/email).'
+            : 'Si necesitás responder, escribinos por los medios de contacto habituales (teléfono/WhatsApp/email).'
+        ) . '</p>';
+
+        return $intro . $message_box . $footer_note;
     }
 }

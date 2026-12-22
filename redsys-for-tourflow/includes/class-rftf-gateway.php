@@ -25,6 +25,10 @@ class Gateway implements PaymentGatewayInterface {
 	private const SIGNATURE_VERSION = 'HMAC_SHA512_V2';
 	private const TRANSACTION_AUTHORISATION = '0';
 	private const TRANSACTION_REFUND        = '3';
+	// Código DS_RESPONSE especial que Redsys devuelve en la respuesta
+	// síncrona del Web Service REST ante una devolución/confirmación
+	// aprobada — fuera del rango < 101 de una autorización de pago normal.
+	private const RESPONSE_REFUND_APPROVED  = 900;
 
 	public function id(): string {
 		return 'redsys';
@@ -47,7 +51,10 @@ class Gateway implements PaymentGatewayInterface {
 		}
 
 		$company = (string) get_option( 'amir_company_name', 'TourFlow' );
-		$order   = $this->generate_order_number( (int) $booking->booking_id );
+		$charge_id = self::charge_id_from_ref( (string) $booking->booking_ref );
+		$order     = $charge_id
+			? $this->generate_charge_order_number( $charge_id )
+			: $this->generate_order_number( (int) $booking->booking_id );
 
 		$params = [
 			'DS_MERCHANT_AMOUNT'             => (string) Currency::to_minor_units( (float) $booking->charge_mxn ),
@@ -205,7 +212,18 @@ class Gateway implements PaymentGatewayInterface {
 		}
 
 		$code = isset( $resp_params['DS_RESPONSE'] ) ? (int) $resp_params['DS_RESPONSE'] : null;
-		return $code !== null && $code < 101;
+		if ( $code === null ) {
+			return false;
+		}
+		// Bug real pendiente (CLAUDE.md § "Pendientes sin corregir" de
+		// v5.13.53): la respuesta síncrona del Web Service REST a una
+		// devolución/confirmación aprobada usa el código especial 900, no el
+		// rango < 101 de una autorización normal de pago — distinto al caso
+		// de parse_webhook_event() (notificación async), que ya distingue
+		// devoluciones por DS_TRANSACTIONTYPE, no por este código. Sin este
+		// caso especial, CUALQUIER reembolso real vía Redsys se reportaba
+		// como fallido al operador aunque Redsys lo hubiera aprobado.
+		return $code < 101 || $code === self::RESPONSE_REFUND_APPROVED;
 	}
 
 	// ── Helpers ───────────────────────────────────────────────────────────
@@ -231,6 +249,26 @@ class Gateway implements PaymentGatewayInterface {
 		// según el canal (Ds_Order, DS_ORDER, etc.) — se normaliza acá una
 		// sola vez en vez de repetir la duda en cada método.
 		return [ $params_b64, $signature, array_change_key_case( $params, CASE_UPPER ) ];
+	}
+
+	/**
+	 * Id del cobro adicional si la referencia es la de uno (la arma
+	 * BookingCharges::start_payment(): referencia de la reserva + "-C{id}"),
+	 * 0 si es la de una reserva o un carrito.
+	 */
+	public static function charge_id_from_ref( string $booking_ref ): int {
+		return preg_match( '/-\d{4}-\d{5,}-C(\d+)$/', $booking_ref, $m ) ? (int) $m[1] : 0;
+	}
+
+	/**
+	 * Un cobro adicional comparte el booking_id de la reserva, así que no puede
+	 * usar el mismo formato (repetiría el pedido ya cobrado). La letra "C" en la
+	 * quinta posición lo separa de los pedidos de reservas, que son solo
+	 * dígitos; la parte al azar distingue un reintento. 4 dígitos + C + 7
+	 * caracteres = 12, el máximo de Redsys.
+	 */
+	private function generate_charge_order_number( int $charge_id ): string {
+		return sprintf( '%04dC%s', $charge_id % 10000, strtoupper( substr( bin2hex( random_bytes( 4 ) ), 0, 7 ) ) );
 	}
 
 	private function generate_order_number( int $booking_id ): string {

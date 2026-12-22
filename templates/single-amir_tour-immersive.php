@@ -112,7 +112,7 @@ while ( have_posts() ) :
       <div class="amir-imm__book-inner">
         <h2><?php echo $is_en ? 'Reserve your spot' : 'Reservá tu lugar'; ?></h2>
         <?php if ( $db_id ) : ?>
-          <?php if ( defined( 'AMIR_EDITION' ) && AMIR_EDITION === 'pro_max' && ! $skip_upsell ) : ?>
+          <?php if ( \TourFlow\Core\Modules::promax() && ! $skip_upsell ) : ?>
             <?php // Pro Max: mismo criterio que single-amir_tour.php — el
             // flujo de reserva continúa con el upsell (§ 16.15 CONTRIBUTING.md),
             // salvo skip_upsell ("Reserva directa", § 16.76). ?>

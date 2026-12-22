@@ -26,16 +26,25 @@ class PricingEngine {
         int    $babies      = 0,
         string $coupon_code = '',
         array  $addons      = [],
-        string $lang        = 'es'
+        string $lang        = 'es',
+        // Opción elegida (price_model='fixed_options', pedido del cliente
+        // 2026-11-18) — apéndice al final de la firma a propósito, para no
+        // correr el orden posicional de los call sites existentes (todos
+        // pasan argumentos posicionales, no nombrados).
+        int    $option_id   = 0
     ): PriceQuote {
         $tour = $this->get_tour( $tour_id );
         if ( ! $tour ) {
             return PriceQuote::error( 'Tour no encontrado' );
         }
 
-        $quote = $tour->price_model === 'group'
-            ? $this->quote_group( $tour_id, $schedule_id, $date, $adults + $children + $babies )
-            : $this->quote_percapita( $tour_id, $schedule_id, $date, $adults, $children, $babies );
+        if ( $tour->price_model === 'group' ) {
+            $quote = $this->quote_group( $tour_id, $schedule_id, $date, $adults + $children + $babies );
+        } elseif ( $tour->price_model === 'fixed_options' ) {
+            $quote = $this->quote_fixed_options( $tour_id, $schedule_id, $date, $option_id );
+        } else {
+            $quote = $this->quote_percapita( $tour_id, $schedule_id, $date, $adults, $children, $babies );
+        }
 
         if ( ! $quote->is_valid() ) {
             return $quote;
@@ -295,6 +304,123 @@ class PricingEngine {
         );
     }
 
+    // ── Modelo opciones con nombre (precio fijo por opción elegida) ────────
+
+    /**
+     * price_model='fixed_options' (pedido del cliente 2026-11-18) — el
+     * cliente elige UNA fila person_type='option' entre las cargadas para
+     * el tour (ej. "Ulivo $56"), y el total es exactamente esa fila,
+     * siempre — a diferencia de 'group', acá no hay ningún rango de
+     * personas que matchear, cada opción es su propia identidad. El
+     * desglose de adultos/niños/bebés sigue viajando en la reserva para el
+     * manifiesto, pero nunca entra en este cálculo.
+     */
+    private function quote_fixed_options(
+        int $tour_id,
+        int $schedule_id,
+        string $date,
+        int $option_id
+    ): PriceQuote {
+        if ( $option_id <= 0 ) {
+            return PriceQuote::error( 'Elegí una opción para continuar' );
+        }
+
+        $prices  = $this->get_prices_for( $tour_id, $schedule_id, $date );
+        $matched = null;
+        foreach ( $prices as $price ) {
+            if ( $price->person_type === 'option' && (int) $price->id === $option_id ) {
+                $matched = $price;
+                break;
+            }
+        }
+
+        if ( ! $matched ) {
+            return PriceQuote::error( 'La opción elegida ya no está disponible — actualizá la página e intentá de nuevo' );
+        }
+
+        // Cupo por opción (pedido del cliente 2026-12-04: "Sicilia Mia, solo
+        // tenemos una de cada variante") — chequeo informativo para el
+        // cliente ANTES de llegar al pago; el chequeo que de verdad cuenta
+        // (atómico, con bloqueo) vive en BookingManager::create_pending(),
+        // mismo criterio que el resto de los chequeos de cupo de este
+        // motor (ver el comentario en quote_group()/quote_percapita()).
+        $stock = $matched->option_stock ?? null;
+        if ( $stock !== null && self::booked_count_for_option( $tour_id, $schedule_id, $date, (int) $matched->id ) >= (int) $stock ) {
+            return PriceQuote::error( 'Esta opción ya no tiene disponibilidad para esta fecha — elegí otra' );
+        }
+
+        $total = (float) $matched->price_mxn;
+
+        // Mismo bug/fix que quote_percapita()/quote_group() — ver el comentario ahí.
+        if ( $total <= 0 ) {
+            return PriceQuote::error( 'Precio no configurado para esta opción — contactá al operador' );
+        }
+
+        return new PriceQuote(
+            round( $total, 2 ),
+            $this->convert_to_usd( $total ),
+            [ [
+                'type'      => 'option',
+                'option_id' => (int) $matched->id,
+                'label_es'  => (string) ( $matched->option_name_es ?? '' ),
+                'label_en'  => (string) ( $matched->option_name_en ?? '' ),
+                'total_mxn' => round( $total, 2 ),
+            ] ],
+            'fixed_options'
+        );
+    }
+
+    /**
+     * Opciones vigentes de un tour fixed_options, para que el frontend
+     * arme las tarjetas de selección — misma vigencia (schedule/fecha) que
+     * get_prices_for(), filtrado a person_type='option'.
+     */
+    public function get_price_options( int $tour_id, int $schedule_id, string $date ): array {
+        $prices = $this->get_prices_for( $tour_id, $schedule_id, $date );
+        $out    = [];
+        foreach ( $prices as $price ) {
+            if ( $price->person_type !== 'option' ) {
+                continue;
+            }
+            $stock     = $price->option_stock ?? null;
+            $booked    = $stock !== null ? self::booked_count_for_option( $tour_id, $schedule_id, $date, (int) $price->id ) : 0;
+            $out[] = [
+                'id'        => (int) $price->id,
+                'name_es'   => (string) ( $price->option_name_es ?? '' ),
+                'name_en'   => (string) ( $price->option_name_en ?? '' ),
+                'desc_es'   => (string) ( $price->option_desc_es ?? '' ),
+                'desc_en'   => (string) ( $price->option_desc_en ?? '' ),
+                'price_mxn' => (float) $price->price_mxn,
+                // Cupo por opción (pedido del cliente 2026-12-04) — null =
+                // sin límite, el frontend no debe mostrar nada en ese caso;
+                // 'remaining' <= 0 = agotada, el frontend la muestra
+                // deshabilitada en vez de dejar elegirla para que falle recién
+                // al pagar.
+                'stock'     => $stock !== null ? (int) $stock : null,
+                'remaining' => $stock !== null ? max( 0, (int) $stock - $booked ) : null,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Cuántas reservas activas (pending/confirmed — mismo criterio que el
+     * resto de los chequeos de cupo de este archivo) ya consumieron esta
+     * opción puntual, para esta fecha. No filtra por schedule_id: una
+     * opción con nombre (ej. "Ulivo") es la misma unidad física sin
+     * importar el horario elegido, a diferencia de 'group'/'percapita' que
+     * sí reparten cupo por horario.
+     */
+    private static function booked_count_for_option( int $tour_id, int $schedule_id, string $date, int $option_id ): int {
+        global $wpdb;
+        return (int) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings
+             WHERE tour_id = %d AND tour_date = %s AND price_option_id = %d
+               AND status IN ('pending','confirmed','awaiting_payment','pending_provider_approval','date_requested')",
+            $tour_id, $date, $option_id
+        ) );
+    }
+
     // ── Costo del proveedor externo (marketplace, § 11 CONTRIBUTING.md) ────
 
     /**
@@ -382,7 +508,24 @@ class PricingEngine {
                 $today
             )
         );
-        return $group_price !== null ? (float) $group_price : null;
+        if ( $group_price !== null ) {
+            return (float) $group_price;
+        }
+
+        // Mismo fallback para price_model='fixed_options' (2026-11-18) — el
+        // "desde $X" de una tarjeta de catálogo es la opción más barata.
+        $option_price = $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT MIN(price_mxn) FROM {$wpdb->prefix}amir_prices
+                 WHERE tour_id = %d AND person_type = 'option'
+                   AND ( valid_from  IS NULL OR valid_from  <= %s )
+                   AND ( valid_until IS NULL OR valid_until >= %s )",
+                $tour_id,
+                $today,
+                $today
+            )
+        );
+        return $option_price !== null ? (float) $option_price : null;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
@@ -396,7 +539,8 @@ class PricingEngine {
 
         return $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT person_type, group_min, group_max, price_mxn, provider_cost_mxn
+                "SELECT id, person_type, group_min, group_max, price_mxn, provider_cost_mxn,
+                        option_name_es, option_name_en, option_desc_es, option_desc_en, option_stock
                  FROM {$wpdb->prefix}amir_prices
                  WHERE tour_id = %d
                    AND ( schedule_id = %d OR schedule_id IS NULL )

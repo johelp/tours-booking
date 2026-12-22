@@ -19,6 +19,7 @@ class AvailabilityEngine {
     // Caché en memoria para la misma request (evita queries repetidas)
     private array $rules_cache      = [];
     private array $bookings_cache   = [];
+    private array $date_cache        = [];
     private array $group_count_cache = [];
     private array $tour_cache        = [];
 
@@ -26,8 +27,11 @@ class AvailabilityEngine {
 
     /**
      * Verifica disponibilidad de una fecha + horario específico.
+     *
+     * $exclude_booking_id: reserva que no cuenta como ocupación (la propia,
+     * al reprogramarla dentro de la misma salida).
      */
-    public function check( int $tour_id, string $date, int $schedule_id ): AvailabilityResult {
+    public function check( int $tour_id, string $date, int $schedule_id, int $exclude_booking_id = 0 ): AvailabilityResult {
         // Cupo de reservas impagas ya vencidas: liberarlo acá (máx. 1 vez por
         // minuto) en vez de esperar al cron horario — ver PendingExpiry.
         PendingExpiry::release( true );
@@ -61,18 +65,12 @@ class AvailabilityEngine {
 
         // 3. Si no hay schedule_id, verificar solo capacidad máxima global
         if ( $schedule_id === 0 ) {
-            $max = (int) $tour->max_capacity;
+            $max = $this->tightest_cap( (int) $tour->max_capacity, $this->departure_cap( $tour ) );
             if ( $max <= 0 ) {
                 return AvailabilityResult::available( PHP_INT_MAX );
             }
             // Contar reservas del día sin importar horario
-            global $wpdb;
-            $booked = (int) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(adults+children+babies),0) FROM {$wpdb->prefix}amir_bookings
-                 WHERE tour_id=%d AND tour_date=%s AND status IN ('pending','confirmed')",
-                $tour_id, $date
-            ) );
-            $remaining = $max - $booked;
+            $remaining = $max - $this->get_date_booked_pax( $tour_id, $date, $exclude_booking_id );
             return $remaining > 0
                 ? AvailabilityResult::available( $remaining )
                 : AvailabilityResult::unavailable( 'Sin cupos', 0 );
@@ -80,10 +78,22 @@ class AvailabilityEngine {
 
         // 4. Verificar capacidad según modelo de precio
         if ( $tour->price_model === 'group' ) {
-            return $this->check_group_capacity( $tour_id, $schedule_id, $date );
+            return $this->check_group_capacity( $tour_id, $schedule_id, $date, $exclude_booking_id );
         }
 
-        return $this->check_percapita_capacity( $tour, $schedule_id, $date );
+        return $this->check_percapita_capacity( $tour, $schedule_id, $date, $exclude_booking_id );
+    }
+
+    /** Cupo compartido por todos los horarios de una fecha (0 = no se usa). No aplica a tours "grupo". */
+    private function departure_cap( object $tour ): int {
+        return ( $tour->price_model ?? '' ) === 'group' ? 0 : (int) ( $tour->departure_max_pax ?? 0 );
+    }
+
+    private function tightest_cap( int $a, int $b ): int {
+        if ( $a <= 0 ) {
+            return max( 0, $b );
+        }
+        return $b > 0 ? min( $a, $b ) : $a;
     }
 
     /**
@@ -149,6 +159,11 @@ class AvailabilityEngine {
                     $available    = true;
                     $total_slots += $check->slots_remaining;
                 }
+            }
+
+            $cap = $this->departure_cap( $tour );
+            if ( $available && $cap > 0 ) {
+                $total_slots = min( $total_slots, max( 0, $cap - $this->get_date_booked_pax( $tour_id, $date ) ) );
             }
 
             $result[ $date ] = [
@@ -227,16 +242,18 @@ class AvailabilityEngine {
     /**
      * Modelo per-capita: suma personas de reservas confirmadas vs. max_capacity.
      */
-    private function check_percapita_capacity( object $tour, int $schedule_id, string $date ): AvailabilityResult {
-        $booked = $this->get_booked_pax( (int) $tour->id, $schedule_id, $date );
-        $max    = (int) $tour->max_capacity;
+    private function check_percapita_capacity( object $tour, int $schedule_id, string $date, int $exclude_booking_id = 0 ): AvailabilityResult {
+        $max       = (int) $tour->max_capacity;
+        $cap       = $this->departure_cap( $tour );
+        $remaining = PHP_INT_MAX; // sin ningún límite configurado = siempre disponible
 
-        if ( $max <= 0 ) {
-            // Sin límite configurado = siempre disponible
-            return AvailabilityResult::available( PHP_INT_MAX );
+        if ( $max > 0 ) {
+            $remaining = $max - $this->get_booked_pax( (int) $tour->id, $schedule_id, $date, $exclude_booking_id );
         }
-
-        $remaining = $max - $booked;
+        // Cupo compartido: lo que queda en la fecha, sumando todos los horarios.
+        if ( $cap > 0 ) {
+            $remaining = min( $remaining, $cap - $this->get_date_booked_pax( (int) $tour->id, $date, $exclude_booking_id ) );
+        }
 
         if ( $remaining <= 0 ) {
             return AvailabilityResult::unavailable( 'Sin cupos', 0 );
@@ -248,8 +265,8 @@ class AvailabilityEngine {
     /**
      * Modelo grupo (catamarán): si hay UNA reserva confirmada = horario bloqueado.
      */
-    private function check_group_capacity( int $tour_id, int $schedule_id, string $date ): AvailabilityResult {
-        $booked_count = $this->get_confirmed_bookings_count( $tour_id, $schedule_id, $date );
+    private function check_group_capacity( int $tour_id, int $schedule_id, string $date, int $exclude_booking_id = 0 ): AvailabilityResult {
+        $booked_count = $this->get_confirmed_bookings_count( $tour_id, $schedule_id, $date, $exclude_booking_id );
 
         if ( $booked_count > 0 ) {
             return AvailabilityResult::unavailable( 'Horario reservado (tour privado)', 0 );
@@ -272,7 +289,7 @@ class AvailabilityEngine {
         global $wpdb;
         $tour = $wpdb->get_row(
             $wpdb->prepare(
-                "SELECT id, price_model, max_capacity, min_passengers, status, fixed_date
+                "SELECT id, price_model, max_capacity, min_passengers, status, fixed_date, departure_max_pax
                  FROM {$wpdb->prefix}amir_tours
                  WHERE id = %d AND status = 'active'",
                 $tour_id
@@ -318,8 +335,8 @@ class AvailabilityEngine {
     /**
      * Total de personas (adultos + niños + bebés) en reservas confirmadas.
      */
-    private function get_booked_pax( int $tour_id, int $schedule_id, string $date ): int {
-        $cache_key = "{$tour_id}_{$schedule_id}_{$date}";
+    private function get_booked_pax( int $tour_id, int $schedule_id, string $date, int $exclude_booking_id = 0 ): int {
+        $cache_key = "{$tour_id}_{$schedule_id}_{$date}" . ( $exclude_booking_id ? "_x{$exclude_booking_id}" : '' );
         if ( isset( $this->bookings_cache[ $cache_key ] ) ) {
             return $this->bookings_cache[ $cache_key ];
         }
@@ -332,10 +349,12 @@ class AvailabilityEngine {
                  WHERE tour_id    = %d
                    AND schedule_id = %d
                    AND tour_date   = %s
-                   AND status IN ('pending','confirmed')",
+                   AND status IN ('pending','confirmed')
+                   AND id != %d",
                 $tour_id,
                 $schedule_id,
-                $date
+                $date,
+                $exclude_booking_id
             )
         );
 
@@ -343,8 +362,34 @@ class AvailabilityEngine {
         return $result;
     }
 
-    private function get_confirmed_bookings_count( int $tour_id, int $schedule_id, string $date ): int {
-        $cache_key = "{$tour_id}_{$schedule_id}_{$date}";
+    /** Personas de todos los horarios de una fecha (cupo compartido). */
+    private function get_date_booked_pax( int $tour_id, string $date, int $exclude_booking_id = 0 ): int {
+        $cache_key = "{$tour_id}_{$date}" . ( $exclude_booking_id ? "_x{$exclude_booking_id}" : '' );
+        if ( isset( $this->date_cache[ $cache_key ] ) ) {
+            return $this->date_cache[ $cache_key ];
+        }
+
+        global $wpdb;
+        $result = (int) $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT COALESCE( SUM(adults + children + babies), 0 ) AS date_pax
+                 FROM {$wpdb->prefix}amir_bookings
+                 WHERE tour_id   = %d
+                   AND tour_date = %s
+                   AND status IN ('pending','confirmed')
+                   AND id != %d",
+                $tour_id,
+                $date,
+                $exclude_booking_id
+            )
+        );
+
+        $this->date_cache[ $cache_key ] = $result;
+        return $result;
+    }
+
+    private function get_confirmed_bookings_count( int $tour_id, int $schedule_id, string $date, int $exclude_booking_id = 0 ): int {
+        $cache_key = "{$tour_id}_{$schedule_id}_{$date}" . ( $exclude_booking_id ? "_x{$exclude_booking_id}" : '' );
         if ( isset( $this->group_count_cache[ $cache_key ] ) ) {
             return $this->group_count_cache[ $cache_key ];
         }
@@ -357,10 +402,12 @@ class AvailabilityEngine {
                  WHERE tour_id    = %d
                    AND schedule_id = %d
                    AND tour_date   = %s
-                   AND status IN ('pending','confirmed')",
+                   AND status IN ('pending','confirmed')
+                   AND id != %d",
                 $tour_id,
                 $schedule_id,
-                $date
+                $date,
+                $exclude_booking_id
             )
         );
 
@@ -384,6 +431,7 @@ class AvailabilityEngine {
         $end    = strtotime( $date_until );
         while ( $cursor <= $end ) {
             $date = date( 'Y-m-d', $cursor );
+            $this->date_cache[ "{$tour_id}_{$date}" ] ??= 0;
             foreach ( $schedule_ids as $sid ) {
                 $key = "{$tour_id}_{$sid}_{$date}";
                 $this->bookings_cache[ $key ]    ??= 0;
@@ -408,6 +456,8 @@ class AvailabilityEngine {
             $key = "{$tour_id}_{$row->schedule_id}_{$row->tour_date}";
             $this->bookings_cache[ $key ]    = (int) $row->pax;
             $this->group_count_cache[ $key ] = (int) $row->cnt;
+            $date_key = "{$tour_id}_{$row->tour_date}";
+            $this->date_cache[ $date_key ] = ( $this->date_cache[ $date_key ] ?? 0 ) + (int) $row->pax;
         }
     }
 }

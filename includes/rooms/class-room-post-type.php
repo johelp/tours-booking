@@ -16,7 +16,7 @@ class RoomPostType {
 	public const POST_TYPE = 'flow_room';
 
 	public function register(): void {
-		if ( AMIR_EDITION !== 'pro_max' ) {
+		if ( ! \TourFlow\Core\Modules::promax() ) {
 			return;
 		}
 

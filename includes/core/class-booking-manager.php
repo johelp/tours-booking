@@ -180,7 +180,11 @@ class BookingManager {
             (int) $data['babies'],
             sanitize_text_field( $data['coupon_code'] ?? '' ),
             is_array( $data['addons'] ?? null ) ? $data['addons'] : [],
-            $data['lang'] ?? 'es'
+            $data['lang'] ?? 'es',
+            // price_model='fixed_options' (pedido del cliente 2026-11-18) —
+            // id de la opción elegida ("Ulivo", etc.); 0 para cualquier
+            // otro modelo de precio, PricingEngine::quote() lo ignora.
+            (int) ( $data['option_id'] ?? 0 )
         );
 
         if ( ! $quote->is_valid() ) {
@@ -198,6 +202,14 @@ class BookingManager {
         // ── Transacción con bloqueo para prevenir overbooking concurrente ──────
         $wpdb->query( 'START TRANSACTION' );
 
+        // Primero la fila del tour: serializa las reservas simultáneas del
+        // mismo tour aunque sean de horarios distintos (cupo compartido por
+        // fecha, donde bloquear solo las filas del horario no alcanza).
+        $tour_row = $wpdb->get_row( $wpdb->prepare(
+            "SELECT max_capacity, departure_max_pax, price_model, provider_id, provider_charge_mode, request_only, deposit_enabled, deposit_pct, cancellation_policy FROM {$wpdb->prefix}amir_tours WHERE id = %d FOR UPDATE",
+            (int) $data['tour_id']
+        ) );
+
         // Re-leer cupos ocupados con bloqueo exclusivo (FOR UPDATE)
         // Esto garantiza que dos peticiones simultáneas no pasen la misma validación
         $booked_pax = (int) $wpdb->get_var( $wpdb->prepare(
@@ -211,10 +223,6 @@ class BookingManager {
             $data['date']
         ) );
 
-        $tour_row = $wpdb->get_row( $wpdb->prepare(
-            "SELECT max_capacity, price_model, provider_id, provider_charge_mode, request_only, deposit_enabled, deposit_pct FROM {$wpdb->prefix}amir_tours WHERE id = %d",
-            (int) $data['tour_id']
-        ) );
         $max_capacity = (int) ( $tour_row->max_capacity ?? 0 );
 
         // Tours "grupo" (price_model='group', ej. charter/tour privado
@@ -233,11 +241,51 @@ class BookingManager {
                 $wpdb->query( 'ROLLBACK' );
                 return BookingResult::error( 'No hay disponibilidad: Horario reservado (tour privado)' );
             }
-        } elseif ( $pax > ( $max_capacity - $booked_pax ) ) {
-            $wpdb->query( 'ROLLBACK' );
-            return BookingResult::error(
-                $this->slots_left_error( max( 0, $max_capacity - $booked_pax ), $data['lang'] ?? 'es' )
-            );
+        } else {
+            // max_capacity 0 = sin límite por horario (igual que
+            // AvailabilityEngine; antes acá rechazaba cualquier reserva).
+            $left = $max_capacity > 0 ? $max_capacity - $booked_pax : PHP_INT_MAX;
+            $departure_max = (int) ( $tour_row->departure_max_pax ?? 0 );
+            if ( $departure_max > 0 ) {
+                $left = min( $left, $departure_max - $this->departure_booked_pax( (int) $data['tour_id'], $data['date'] ) );
+            }
+            if ( $pax > $left ) {
+                $wpdb->query( 'ROLLBACK' );
+                return BookingResult::error(
+                    $this->slots_left_error( max( 0, $left ), $data['lang'] ?? 'es' )
+                );
+            }
+        }
+
+        // Cupo por OPCIÓN elegida (price_model='fixed_options', pedido del
+        // cliente 2026-12-04: "Sicilia Mia, solo tenemos una de cada
+        // variante") — ADEMÁS del chequeo de arriba, nunca en su lugar: si
+        // la opción elegida no tiene option_stock configurado (el caso de
+        // CUALQUIER tour fixed_options ya existente hoy, en Caliafarm o en
+        // Visit Sicily Experiences — los dos sitios en vivo sobre este mismo
+        // núcleo), este bloque no hace nada y el comportamiento es IDÉNTICO
+        // al de antes de este cambio. Solo empieza a limitar cuando el
+        // operador carga un número en "Cantidad disponible" para esa opción
+        // puntual.
+        $option_id = (int) ( $data['option_id'] ?? 0 );
+        if ( $option_id > 0 ) {
+            $option_row = $wpdb->get_row( $wpdb->prepare(
+                "SELECT option_stock FROM {$wpdb->prefix}amir_prices WHERE id = %d AND tour_id = %d AND person_type = 'option' FOR UPDATE",
+                $option_id, (int) $data['tour_id']
+            ) );
+            if ( $option_row && $option_row->option_stock !== null ) {
+                $option_booked = (int) $wpdb->get_var( $wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings
+                     WHERE tour_id = %d AND tour_date = %s AND price_option_id = %d
+                       AND status IN ('pending','confirmed','awaiting_payment','pending_provider_approval','date_requested')
+                     FOR UPDATE",
+                    (int) $data['tour_id'], $data['date'], $option_id
+                ) );
+                if ( $option_booked >= (int) $option_row->option_stock ) {
+                    $wpdb->query( 'ROLLBACK' );
+                    return BookingResult::error( 'No hay disponibilidad: esta opción ya no tiene cupo para esta fecha' );
+                }
+            }
         }
 
         // Cobro diferido a la confirmación del proveedor (§ 11.0
@@ -324,12 +372,34 @@ class BookingManager {
         $insert_data     += self::consent_snapshot( $data['lang'] ?? 'es' );
         $insert_formats = [ '%s','%s','%d','%d','%d','%s','%s','%s','%s','%s','%s','%s','%d','%d','%d','%f','%f','%f','%s','%f','%d','%s','%s','%s','%s' ];
 
+        // price_model='fixed_options' (pedido del cliente 2026-11-18) —
+        // snapshot del nombre de la opción elegida, no solo el id: si el
+        // operador edita o borra la opción después, la reserva/voucher/
+        // email siguen mostrando lo que el cliente vio y pagó al reservar
+        // (mismo criterio que name_snapshot en amir_booking_addons).
+        foreach ( $quote->breakdown as $item ) {
+            if ( ( $item['type'] ?? '' ) === 'option' ) {
+                $insert_data['price_option_id']       = (int) $item['option_id'];
+                $insert_data['price_option_label_es'] = (string) $item['label_es'];
+                $insert_data['price_option_label_en'] = (string) $item['label_en'];
+                $insert_formats[] = '%d';
+                $insert_formats[] = '%s';
+                $insert_formats[] = '%s';
+                break;
+            }
+        }
+
         if ( $is_deferred_charge ) {
             $insert_data['provider_response_token'] = self::generate_access_token();
             $insert_data['provider_notified_at']    = current_time( 'mysql' );
             $insert_formats[] = '%s';
             $insert_formats[] = '%s';
         }
+
+        $this->add_policy_snapshot(
+            $insert_data, $insert_formats,
+            CancellationPolicy::from_json( $tour_row->cancellation_policy ?? null )->to_storage()
+        );
 
         $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
 
@@ -477,6 +547,11 @@ class BookingManager {
             '%s', '%d', '%d', '%d', '%f', '%f', '%f', '%s', '%s', '%s', '%s',
         ];
 
+        $this->add_policy_snapshot(
+            $insert_data, $insert_formats,
+            CancellationPolicy::snapshot_for_tour( (int) $data['tour_id'] )
+        );
+
         $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
 
         if ( ! $inserted ) {
@@ -578,9 +653,7 @@ class BookingManager {
         $booking_ref  = $this->generate_ref();
         $access_token = self::generate_access_token();
 
-        $inserted = $wpdb->insert(
-            "{$wpdb->prefix}amir_bookings",
-            array_merge( $row, [
+        $insert_data = array_merge( $row, [
                 'booking_ref'    => $booking_ref,
                 'access_token'   => $access_token,
                 'tour_id'        => $tour_id,
@@ -591,12 +664,14 @@ class BookingManager {
                 'lang'           => $lang,
                 'customer_email' => sanitize_email( $data['customer_email'] ),
                 'created_at'     => current_time( 'mysql' ),
-            ] ),
-            [
-                '%s', '%s', '%d', '%d', '%d', '%f', '%f', '%f', '%s', // $row
-                '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s',
-            ]
-        );
+        ] );
+        $insert_formats = [
+            '%s', '%s', '%d', '%d', '%d', '%f', '%f', '%f', '%s', // $row
+            '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s',
+        ];
+        $this->add_policy_snapshot( $insert_data, $insert_formats, CancellationPolicy::snapshot_for_tour( $tour_id ) );
+
+        $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
 
         if ( ! $inserted ) {
             return BookingResult::error( 'Error al guardar tu registro. Por favor intenta de nuevo.' );
@@ -673,9 +748,7 @@ class BookingManager {
         $booking_ref  = $this->generate_ref();
         $access_token = self::generate_access_token();
 
-        $inserted = $wpdb->insert(
-            "{$wpdb->prefix}amir_bookings",
-            [
+        $insert_data = [
                 'booking_ref'      => $booking_ref,
                 'access_token'     => $access_token,
                 'tour_id'          => $tour_id,
@@ -695,12 +768,14 @@ class BookingManager {
                 'exchange_rate'    => $this->pricing->get_exchange_rate(),
                 'special_requests' => sanitize_textarea_field( $data['special_requests'] ?? '' ),
                 'created_at'       => current_time( 'mysql' ),
-            ],
-            [
-                '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s',
-                '%s', '%d', '%d', '%d', '%f', '%f', '%f', '%s', '%s',
-            ]
-        );
+        ];
+        $insert_formats = [
+            '%s', '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s',
+            '%s', '%d', '%d', '%d', '%f', '%f', '%f', '%s', '%s',
+        ];
+        $this->add_policy_snapshot( $insert_data, $insert_formats, CancellationPolicy::snapshot_for_tour( $tour_id ) );
+
+        $inserted = $wpdb->insert( "{$wpdb->prefix}amir_bookings", $insert_data, $insert_formats );
 
         if ( ! $inserted ) {
             return BookingResult::error( 'Error al guardar tu solicitud. Por favor intenta de nuevo.' );
@@ -759,6 +834,7 @@ class BookingManager {
 
         // Bloquear fila y verificar capacidad dentro de una transacción
         $wpdb->query( 'START TRANSACTION' );
+        $this->lock_tour( $tour_id );
 
         $booked_pax = (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(adults + children + babies), 0)
@@ -789,9 +865,7 @@ class BookingManager {
         $now             = current_time( 'mysql' );
         $awaiting_payment = ! empty( $data['awaiting_payment'] );
 
-        $inserted = $wpdb->insert(
-            $wpdb->prefix . 'amir_bookings',
-            array(
+        $insert_data = array(
                 'booking_ref'       => $booking_ref,
                 'access_token'      => $access_token,
                 'tour_id'           => $tour_id,
@@ -819,9 +893,11 @@ class BookingManager {
                 ),
                 'custom_email_note' => sanitize_textarea_field( $data['custom_email_note'] ?? '' ),
                 'confirmed_at'      => $awaiting_payment ? null : $now,
-            ),
-            array( '%s','%s','%d','%d','%d','%s','%s','%s','%s','%s','%s','%s','%d','%d','%d','%f','%s','%s','%s','%s' )
         );
+        $insert_formats = array( '%s','%s','%d','%d','%d','%s','%s','%s','%s','%s','%s','%s','%d','%d','%d','%f','%s','%s','%s','%s' );
+        $this->add_policy_snapshot( $insert_data, $insert_formats, CancellationPolicy::snapshot_for_tour( $tour_id ) );
+
+        $inserted = $wpdb->insert( $wpdb->prefix . 'amir_bookings', $insert_data, $insert_formats );
 
         if ( ! $inserted ) {
             $wpdb->query( 'ROLLBACK' );
@@ -896,35 +972,13 @@ class BookingManager {
 
         $booking = $this->get_booking( $booking_id );
 
-        // Depósito parcial ("Depósito parcial por tour") — un cobro que
-        // llega sobre una reserva YA `confirmed`, con depósito cobrado y
-        // saldo pendiente, es el pago del SALDO restante (link de "saldo
-        // restante" mandado aparte vía init_payment()), no una confirmación
-        // nueva: no hay que reenviar el email/voucher de "reserva
-        // confirmada" completo — la reserva ya estaba confirmada — solo
-        // registrar que el saldo se cobró.
-        if ( $booking && $booking->status === 'confirmed'
-             && ( $booking->item_type ?? 'tour' ) === 'tour'
-             && (int) ( $booking->deposit_pct ?? 0 ) > 0
-             && empty( $booking->balance_paid_at )
-        ) {
-            // UPDATE condicionado a que balance_paid_at siga vacío — atómico
-            // (hallazgo de auditoría de seguridad, 2026-09-24): dos llamadas
-            // casi simultáneas a confirm() para el pago del mismo saldo (el
-            // webhook de la pasarela y el POST /confirm-payment que dispara
-            // el propio cliente son caminos redundantes a propósito) no deben
-            // disparar el aviso de "saldo cobrado" dos veces. $wpdb->update()
-            // no puede expresar "IS NULL" en el WHERE, por eso acá se arma la
-            // sentencia a mano en vez de usar ese helper.
-            $updated = $wpdb->query( $wpdb->prepare(
-                "UPDATE {$wpdb->prefix}amir_bookings SET balance_paid_at = %s WHERE id = %d AND balance_paid_at IS NULL",
-                current_time( 'mysql' ), $booking_id
-            ) );
-            if ( $updated ) {
-                do_action( 'amir_booking_balance_paid', $booking_id );
-            }
-            return true;
-        }
+        // Una reserva YA confirmada cae en el chequeo de estado de más abajo y
+        // devuelve false. confirm() NUNCA registra el saldo de un depósito: es
+        // un cobro aparte, con su propia referencia (BookingCharges::mark_paid(),
+        // o "Marcar saldo cobrado" en el panel). Hasta 5.13.51 una segunda
+        // llamada para el MISMO pago del depósito (el webhook llega mientras
+        // /confirm-payment consulta a la pasarela, o un doble clic en el panel)
+        // se tomaba como pago del saldo y lo marcaba cobrado sin haberlo sido.
 
         // Pago que llega DESPUÉS de que la reserva venció por falta de pago
         // ('payment_expired', ver PendingExpiry) — ej. el cliente tardó en
@@ -1150,7 +1204,7 @@ class BookingManager {
         }
 
         $tour = $wpdb->get_row( $wpdb->prepare(
-            "SELECT max_capacity, price_model FROM {$wpdb->prefix}amir_tours WHERE id = %d",
+            "SELECT max_capacity, departure_max_pax, price_model FROM {$wpdb->prefix}amir_tours WHERE id = %d",
             (int) $booking->tour_id
         ) );
         $others = (int) $wpdb->get_var( $wpdb->prepare(
@@ -1165,11 +1219,16 @@ class BookingManager {
             return $others === 0;
         }
 
+        $pax = (int) $booking->adults + (int) $booking->children + (int) $booking->babies;
+        $cap = (int) ( $tour->departure_max_pax ?? 0 );
+        if ( $cap > 0 && $pax > $cap - $this->departure_booked_pax( (int) $booking->tour_id, (string) $booking->tour_date, (int) $booking->id ) ) {
+            return false;
+        }
+
         $max = (int) ( $tour->max_capacity ?? 0 );
         if ( $max <= 0 ) {
             return true;
         }
-        $pax = (int) $booking->adults + (int) $booking->children + (int) $booking->babies;
         return $pax <= ( $max - $others );
     }
 
@@ -1479,10 +1538,18 @@ class BookingManager {
 
     // ── Cancelar reserva ──────────────────────────────────────────────────
 
+    /**
+     * $requested_at ('Y-m-d H:i', hora del sitio): cuándo llegó el pedido del
+     * cliente. La política se aplica a ese momento, no a aquel en que el
+     * operador lo procesa. Vacío = el guardado al pedir la cancelación
+     * (estado 'cancellation_requested') o, si no hay, ahora. Solo cuenta para
+     * $reason_type = 'client'.
+     */
     public function cancel(
         int    $booking_id,
         string $reason_type = 'client',  // client | weather | min_pax | provider_rejected | provider_expired
-        string $internal_note = ''
+        string $internal_note = '',
+        ?string $requested_at = null
     ): BookingResult {
         global $wpdb;
 
@@ -1490,12 +1557,36 @@ class BookingManager {
         if ( ! $booking ) {
             return BookingResult::error( 'Reserva no encontrada' );
         }
-        if ( ! in_array( $booking->status, [ 'pending', 'confirmed', 'pending_provider_approval' ], true ) ) {
+        if ( ! in_array( $booking->status, [ 'pending', 'awaiting_payment', 'confirmed', 'pending_provider_approval', 'cancellation_requested' ], true ) ) {
             return BookingResult::error( 'Esta reserva ya fue cancelada o completada' );
         }
 
+        $request_time = null;
+        $stored_time  = null;
+        if ( $reason_type === 'client' ) {
+            $raw = $requested_at
+                ?: ( $booking->status === 'cancellation_requested' ? ( $booking->cancellation_requested_at ?? null ) : null );
+            if ( $raw ) {
+                $request_time = $this->parse_request_time( $raw );
+                if ( ! $request_time ) {
+                    return BookingResult::error( 'La fecha del pedido de cancelación no es válida (no puede ser futura).' );
+                }
+                $stored_time = $request_time->format( 'Y-m-d H:i:s' );
+            }
+        }
+
         // Calcular política de reembolso
-        $refund = $this->calculate_refund( $booking, $reason_type );
+        $refund = $this->calculate_refund( $booking, $reason_type, $request_time );
+
+        // Una reserva que nunca se pagó (sin cobro ni confirmación) no tiene
+        // nada que devolver, diga lo que diga la política.
+        if ( $this->was_never_paid( $booking ) ) {
+            $refund = [
+                'charge_pct' => 0,
+                'refund_mxn' => 0.0,
+                'message'    => 'La reserva no tenía ningún cobro: no hay nada que reembolsar.',
+            ];
+        }
 
         $status_map = [
             'weather'           => 'cancelled_weather',
@@ -1512,16 +1603,23 @@ class BookingManager {
         // esto da 0 filas afectadas y cortamos antes de reembolsar dos veces
         // la misma reserva. Sin este guard, wpdb->update() con solo
         // ['id' => $booking_id] en el WHERE no distingue esos casos.
+        $data    = [
+            'status'                  => $new_status,
+            'cancellation_policy_pct' => $refund['charge_pct'],
+            'refund_amount_mxn'       => $refund['refund_mxn'],
+            'internal_notes'          => $booking->internal_notes . "\n[" . current_time( 'mysql' ) . "] " . $internal_note,
+        ];
+        $formats = [ '%s', '%d', '%f', '%s' ];
+        if ( $stored_time ) {
+            $data['cancellation_requested_at'] = $stored_time;
+            $formats[] = '%s';
+        }
+
         $updated = $wpdb->update(
             "{$wpdb->prefix}amir_bookings",
-            [
-                'status'                  => $new_status,
-                'cancellation_policy_pct' => $refund['charge_pct'],
-                'refund_amount_mxn'       => $refund['refund_mxn'],
-                'internal_notes'          => $booking->internal_notes . "\n[" . current_time( 'mysql' ) . "] " . $internal_note,
-            ],
+            $data,
             [ 'id' => $booking_id, 'status' => $booking->status ],
-            [ '%s', '%d', '%f', '%s' ],
+            $formats,
             [ '%d', '%s' ]
         );
 
@@ -1529,39 +1627,340 @@ class BookingManager {
             return BookingResult::error( 'Esta reserva ya fue cancelada o completada' );
         }
 
-        // Procesar reembolso con la pasarela que corresponda (Stripe o MP)
-        $charge_ref = $booking->gateway_charge_id ?: $booking->stripe_charge_id;
-        if ( $refund['refund_mxn'] > 0 && $charge_ref ) {
-            do_action( 'amir_process_gateway_refund', $booking_id, $refund['refund_mxn'] );
+        // Los cobros adicionales sin pagar se anulan ANTES de mirar qué hay
+        // que devolver: uno que se pague en este instante queda 'paid' (y
+        // entra en el reembolso) o encuentra el cobro anulado (y se devuelve
+        // solo) — nunca queda cobrado sin devolver.
+        BookingCharges::void_pending( $booking_id );
+
+        $refund_total = (float) $refund['refund_mxn'];
+        $parts        = [];
+        if ( $refund_total > 0 ) {
+            $pct          = 100 - (int) $refund['charge_pct'];
+            $refund_total = round( $this->charged_amount( $booking ) * $pct / 100, 2 );
+            $parts        = $this->split_refund( $booking, $refund_total, $pct );
+            // Un adicional pagado entre el cálculo y la anulación cambia el total.
+            if ( abs( $refund_total - (float) $refund['refund_mxn'] ) >= 0.005 ) {
+                $wpdb->update(
+                    "{$wpdb->prefix}amir_bookings",
+                    [ 'refund_amount_mxn' => $refund_total ],
+                    [ 'id' => $booking_id ], [ '%f' ], [ '%d' ]
+                );
+            }
+        }
+
+        // Procesar reembolso con la pasarela que corresponda (Stripe o MP),
+        // cada parte contra el cargo del que salió.
+        $manual = 0.0;
+        foreach ( $parts as $part ) {
+            $by_hand = $part['cash'] || $this->send_gateway_refund( $booking, $part['amount'], $part['charge'] ) === 'manual';
+            if ( $by_hand ) {
+                $manual += $part['amount'];
+            }
+            if ( $part['charge'] ) {
+                BookingCharges::register_refund( (int) $part['charge']->id, $part['amount'] );
+            }
         }
 
         do_action( 'amir_booking_cancelled', $booking_id, $reason_type );
 
-        return new BookingResult( true, $booking_id, $booking->booking_ref, (float)$refund['refund_mxn'], null, '', $refund['message'] );
+        $result = new BookingResult( true, $booking_id, $booking->booking_ref, $refund_total, null, '', $refund['message'] );
+        $result->manual_refund_mxn = round( $manual, 2 );
+        $result->refund_outcome    = $refund_total <= 0 ? 'none' : ( $manual > 0 ? 'manual' : 'sent' );
+        return $result;
+    }
+
+    /**
+     * Pide el reembolso a la pasarela y devuelve qué pasó con el dinero:
+     * 'sent' (la pasarela lo aceptó), 'manual' (hay que devolverlo a mano:
+     * falló, no hay cargo o se cobró fuera de la pasarela) o 'none' (no había
+     * nada que devolver).
+     */
+    public function send_gateway_refund( object $booking, float $amount, ?object $charge = null ): string {
+        if ( $amount <= 0 ) {
+            return 'none';
+        }
+        $reference = $charge
+            ? ( ( $charge->payment_gateway ?? '' ) === 'manual' ? '' : (string) ( $charge->gateway_charge_id ?? '' ) )
+            : ( ( $booking->gateway_charge_id ?? '' ) ?: ( $booking->stripe_charge_id ?? '' ) );
+        if ( ! $reference ) {
+            return 'manual';
+        }
+
+        global $wpdb;
+        $id = (int) $booking->id;
+        // Marca de agua: solo cuenta el evento que genere ESTE pedido, no uno
+        // de un reembolso anterior de la misma reserva.
+        $before = (int) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COALESCE(MAX(id), 0) FROM {$wpdb->prefix}amir_payment_events WHERE booking_id = %d", $id
+        ) );
+
+        do_action( 'amir_process_gateway_refund', $id, $amount, $charge );
+
+        $event = $wpdb->get_var( $wpdb->prepare(
+            "SELECT event_type FROM {$wpdb->prefix}amir_payment_events
+             WHERE booking_id = %d AND id > %d AND event_type IN ('refund_succeeded','refund_failed','refund_skipped')
+             ORDER BY id DESC LIMIT 1",
+            $id, $before
+        ) );
+        return $event === 'refund_succeeded' ? 'sent' : 'manual';
+    }
+
+    // ── Anular un extra y reembolsarlo ────────────────────────────────────
+
+    /**
+     * Anula un extra ya cobrado (ej. la subida en teleférico suspendida) y
+     * devuelve su importe completo, sin tocar el resto de la reserva. El
+     * total_mxn de la reserva no cambia; lo devuelto se acumula en
+     * partial_refunded_mxn para que una cancelación posterior no lo devuelva
+     * dos veces.
+     */
+    public function refund_addon( int $booking_addon_id, string $note = '' ): BookingResult {
+        global $wpdb;
+
+        $addon = $wpdb->get_row( $wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}amir_booking_addons WHERE id = %d", $booking_addon_id
+        ) );
+        $booking = $addon ? $this->get_booking( (int) $addon->booking_id ) : null;
+        if ( ! $booking ) {
+            return BookingResult::error( 'Extra no encontrado.' );
+        }
+        $error = $this->addon_refund_blocker( $booking, $addon );
+        if ( $error ) {
+            return BookingResult::error( $error );
+        }
+
+        $amount = $this->addon_refund_amount( $booking, $addon );
+
+        // Reclamo atómico: un doble clic no puede devolver dos veces.
+        $claimed = $wpdb->query( $wpdb->prepare(
+            "UPDATE {$wpdb->prefix}amir_booking_addons SET refunded_at = %s, refunded_mxn = %f
+             WHERE id = %d AND refunded_at IS NULL",
+            current_time( 'mysql' ), $amount, $booking_addon_id
+        ) );
+        if ( ! $claimed ) {
+            return BookingResult::error( 'Este extra ya fue anulado.' );
+        }
+
+        // El importe sale del cobro original (o de efectivo) y, si no
+        // alcanza, del cobro del saldo.
+        $parts    = [];
+        $left     = $amount;
+        $own_part = 0.0;
+        foreach ( $this->refund_sources( $booking ) as $source ) {
+            if ( $left <= 0 || ( $source['charge'] && $source['charge']->kind !== BookingCharges::KIND_BALANCE ) ) {
+                continue;
+            }
+            $take            = round( min( $left, $source['amount'] ), 2 );
+            $left            = round( $left - $take, 2 );
+            $own_part       += $source['charge'] ? 0.0 : $take;
+            $source['amount'] = $take;
+            $parts[]         = $source;
+        }
+
+        $wpdb->query( $wpdb->prepare(
+            "UPDATE {$wpdb->prefix}amir_bookings
+             SET partial_refunded_mxn = partial_refunded_mxn + %f,
+                 internal_notes = CONCAT( COALESCE( internal_notes, '' ), %s )
+             WHERE id = %d",
+            $own_part,
+            "\n[" . current_time( 'mysql' ) . "] Extra anulado: {$addon->name_snapshot} (reembolso {$amount}). {$note}",
+            (int) $booking->id
+        ) );
+
+        $manual = 0.0;
+        foreach ( $parts as $part ) {
+            if ( $part['cash'] || $this->send_gateway_refund( $booking, $part['amount'], $part['charge'] ) === 'manual' ) {
+                $manual += $part['amount'];
+            }
+            if ( $part['charge'] ) {
+                BookingCharges::register_refund( (int) $part['charge']->id, $part['amount'] );
+            }
+        }
+
+        do_action( 'amir_booking_extra_refunded', (int) $booking->id, $booking_addon_id, $amount );
+
+        $result = new BookingResult( true, (int) $booking->id, $booking->booking_ref, $amount );
+        $result->manual_refund_mxn = round( $manual, 2 );
+        $result->refund_outcome    = $amount <= 0 ? 'none' : ( $manual > 0 ? 'manual' : 'sent' );
+        return $result;
+    }
+
+    /** Cuánto se devolvería al anular un extra: su precio, sin pasar lo cobrado por la reserva. */
+    public function addon_refund_amount( object $booking, object $addon ): float {
+        $available = 0.0;
+        foreach ( $this->refund_sources( $booking ) as $source ) {
+            if ( ! $source['charge'] || $source['charge']->kind === BookingCharges::KIND_BALANCE ) {
+                $available += $source['amount'];
+            }
+        }
+        return round( min( (float) $addon->total_mxn, $available ), 2 );
+    }
+
+    /** Por qué un extra no se puede anular con reembolso, o null si se puede. */
+    public function addon_refund_blocker( object $booking, object $addon ): ?string {
+        if ( ! empty( $addon->refunded_at ) ) {
+            return 'Este extra ya fue anulado.';
+        }
+        if ( ! in_array( $booking->status, [ 'confirmed', 'completed', 'cancellation_requested', 'pending_provider_approval' ], true ) ) {
+            return 'Solo se puede anular un extra de una reserva activa y pagada.';
+        }
+        if ( ( $booking->item_type ?? 'tour' ) !== 'tour' ) {
+            return 'La anulación de extras solo aplica a reservas de tours.';
+        }
+        if ( in_array( $booking->booking_source ?? '', [ 'tripadvisor', 'getyourguide' ], true ) ) {
+            return 'Reserva externa: el reembolso se gestiona en la plataforma de origen.';
+        }
+        if ( (int) ( $booking->deposit_pct ?? 0 ) > 0 && empty( $booking->balance_paid_at ) ) {
+            return 'La reserva tiene saldo pendiente: ajustá el cobro del saldo en lugar de reembolsar.';
+        }
+        return null;
+    }
+
+    /** Pedido de cancelación escrito a mano o guardado → fecha en hora del sitio; null si no se entiende o es futura. */
+    private function parse_request_time( string $raw ): ?\DateTimeImmutable {
+        $raw = str_replace( 'T', ' ', trim( $raw ) );
+        $tz  = CancellationPolicy::timezone();
+        foreach ( [ '!Y-m-d H:i:s', '!Y-m-d H:i' ] as $format ) {
+            $date = \DateTimeImmutable::createFromFormat( $format, $raw, $tz );
+            if ( $date && $date->format( substr( $format, 1 ) ) === $raw ) {
+                // Un minuto de margen: el formulario precarga "ahora".
+                return $date->getTimestamp() > CancellationPolicy::now()->getTimestamp() + 60 ? null : $date;
+            }
+        }
+        return null;
     }
 
     // ── Política de reembolso ─────────────────────────────────────────────
 
     /**
+     * Reembolso que corresponde a una reserva, sin cancelarla — para la vista
+     * previa del panel.
+     */
+    public function preview_refund( object $booking, string $reason_type = 'client', ?\DateTimeInterface $requested_at = null ): array {
+        return $this->calculate_refund( $booking, $reason_type, $requested_at );
+    }
+
+    /** Política que aceptó el cliente al reservar (la estándar en reservas anteriores a esta función). */
+    public function booking_policy( object $booking ): CancellationPolicy {
+        return CancellationPolicy::from_json( $booking->cancellation_policy ?? null );
+    }
+
+    /** Hora de salida del horario reservado, o null si la reserva no tiene horario. */
+    public function booking_start_time( object $booking ): ?string {
+        $schedule_id = (int) ( $booking->schedule_id ?? 0 );
+        if ( $schedule_id <= 0 ) {
+            return null;
+        }
+        global $wpdb;
+        $time = $wpdb->get_var( $wpdb->prepare(
+            "SELECT time_start FROM {$wpdb->prefix}amir_tour_schedules WHERE id = %d",
+            $schedule_id
+        ) );
+        return $time ? (string) $time : null;
+    }
+
+    /**
+     * De dónde salió la plata de una reserva y cuánto queda por devolver de
+     * cada origen: el cobro al reservar (depósito o total), el saldo cobrado
+     * en persona y los cobros adicionales pagados (incluido el saldo pagado
+     * online). Descuenta lo ya devuelto por extras anulados.
+     *
+     * @return array<int,array{amount:float,charge:?object,cash:bool}>
+     */
+    public function refund_sources( object $booking ): array {
+        $pct      = (int) ( $booking->deposit_pct ?? 0 );
+        $total    = (float) $booking->total_mxn;
+        $initial  = $pct > 0 ? round( $total * $pct / 100, 2 ) : $total;
+        $returned = (float) ( $booking->partial_refunded_mxn ?? 0 );
+        $charges  = BookingCharges::for_booking( (int) ( $booking->id ?? 0 ) );
+
+        $sources = [];
+        $own     = round( $initial - $returned, 2 );
+        if ( $own > 0 ) {
+            $sources[] = [ 'amount' => $own, 'charge' => null, 'cash' => false ];
+        }
+
+        // Saldo marcado como cobrado sin un cobro online: se cobró en persona.
+        $balance_online = array_filter( $charges, fn( $c ) => $c->kind === BookingCharges::KIND_BALANCE && $c->paid_at );
+        if ( $pct > 0 && ! empty( $booking->balance_paid_at ) && ! $balance_online ) {
+            // Lo devuelto por extras que no cubrió el depósito ya salió del saldo.
+            $cash = round( $total - $initial - max( 0.0, $returned - $initial ), 2 );
+            if ( $cash > 0 ) {
+                $sources[] = [ 'amount' => $cash, 'charge' => null, 'cash' => true ];
+            }
+        }
+
+        foreach ( $charges as $charge ) {
+            $left = round( (float) $charge->amount_mxn - (float) $charge->refunded_mxn, 2 );
+            if ( $charge->status === 'paid' && $left > 0 ) {
+                $sources[] = [ 'amount' => $left, 'charge' => $charge, 'cash' => false ];
+            }
+        }
+
+        return $sources;
+    }
+
+    /** Reserva que todavía no pagó nada: pendiente de pago o de aprobación, sin cargo ni confirmación. */
+    public function was_never_paid( object $booking ): bool {
+        return in_array( $booking->status ?? '', [ 'pending', 'awaiting_payment', 'pending_provider_approval', 'cancellation_requested' ], true )
+            && empty( $booking->gateway_charge_id ) && empty( $booking->stripe_charge_id ) && empty( $booking->confirmed_at );
+    }
+
+    /** Todo lo cobrado por una reserva y todavía no devuelto. */
+    public function charged_amount( object $booking ): float {
+        return round( array_sum( array_column( $this->refund_sources( $booking ), 'amount' ) ), 2 );
+    }
+
+    /**
+     * Reparte un reembolso del $pct% entre los orígenes (el último absorbe el
+     * redondeo, para que las partes sumen exactamente $total).
+     *
+     * @return array<int,array{amount:float,charge:?object,cash:bool}>
+     */
+    public function split_refund( object $booking, float $total, int $pct ): array {
+        $sources = $this->refund_sources( $booking );
+        $parts   = [];
+        $left    = $total;
+        $last    = count( $sources ) - 1;
+        foreach ( $sources as $i => $source ) {
+            $amount = $i === $last ? $left : round( min( $left, $source['amount'] * $pct / 100 ), 2 );
+            $left   = round( $left - $amount, 2 );
+            if ( $amount > 0 ) {
+                $source['amount'] = round( $amount, 2 );
+                $parts[]          = $source;
+            }
+        }
+        return $parts;
+    }
+
+    /** Parte de un reembolso que habrá que devolver a mano (sin cargo en la pasarela). */
+    public function manual_part( object $booking, float $total, int $pct ): float {
+        $manual = 0.0;
+        foreach ( $this->split_refund( $booking, $total, $pct ) as $part ) {
+            $row     = $part['charge'] ?: $booking;
+            $has_ref = ( $row->gateway_charge_id ?? '' ) || ( ! $part['charge'] && ( $booking->stripe_charge_id ?? '' ) );
+            if ( $part['cash'] || ! $has_ref || ( $row->payment_gateway ?? '' ) === 'manual' ) {
+                $manual += $part['amount'];
+            }
+        }
+        return round( $manual, 2 );
+    }
+
+    /**
      * Calcula el reembolso según la política de cancelación.
      *
-     * Fuerza mayor (clima, mínimo pax): siempre 100%
-     * Cliente:
-     *   7+ días antes  → 100% reembolso (0% cargo)
-     *   3–6 días antes → 50% reembolso (50% cargo)
-     *   0–2 días antes → 0% reembolso (100% cargo)
+     * Fuerza mayor (clima, mínimo pax) o rechazo del proveedor: siempre 100%.
+     * Pedido del cliente: la política copiada en la reserva (ver
+     * CancellationPolicy), aplicada al momento en que llegó el pedido.
+     * Sin política propia: 7+ días 100%, 3-6 días 50%, 0-2 días 0%.
      */
-    private function calculate_refund( object $booking, string $reason_type ): array {
-        // Depósito parcial por tour ("Depósito parcial por tour",
-        // CONTRIBUTING.md) — la política de cancelación (100/50/0% según
-        // antelación) se aplica sobre el monto REALMENTE cobrado (el
-        // depósito), nunca sobre total_mxn completo: si solo se cobró un
-        // 20% de depósito, reembolsar total_mxn sería devolver plata que
-        // nunca se cobró. deposit_pct=0 (default, sin depósito) deja
-        // $charged_mxn === total_mxn, comportamiento idéntico al de antes.
-        $charged_mxn = ( $booking->deposit_pct ?? 0 ) > 0
-            ? round( (float) $booking->total_mxn * (int) $booking->deposit_pct / 100, 2 )
-            : (float) $booking->total_mxn;
+    private function calculate_refund( object $booking, string $reason_type, ?\DateTimeInterface $requested_at = null ): array {
+        // La política se aplica sobre el monto REALMENTE cobrado (el
+        // depósito, si lo hubo), nunca sobre total_mxn completo: reembolsar
+        // total_mxn con un depósito del 20% sería devolver plata que nunca se
+        // cobró. deposit_pct=0 deja $charged_mxn === total_mxn.
+        $charged_mxn = $this->charged_amount( $booking );
 
         // Cancelación por el operador, o por el proveedor externo (rechazo o
         // vencimiento del plazo de aprobación) = siempre reembolso total, no
@@ -1583,42 +1982,59 @@ class BookingManager {
             ];
         }
 
-        $today      = new \DateTime( current_time( 'Y-m-d' ) );
-        $tour_date  = new \DateTime( $booking->tour_date );
-        $days_until = (int) $today->diff( $tour_date )->days;
+        $policy = $this->booking_policy( $booking );
+        $result = $policy->evaluate(
+            (string) $booking->tour_date,
+            $policy->uses_hours() ? $this->booking_start_time( $booking ) : null,
+            $requested_at
+        );
+        $pct    = $result['refund_pct'];
+        $lines  = $policy->lines( 'es' );
 
-        // Si ya pasó la fecha, no hay reembolso
-        if ( $tour_date < $today ) {
-            return [
-                'charge_pct' => 100,
-                'refund_mxn' => 0.0,
-                'message'    => 'El tour ya se realizó. No aplica reembolso.',
-            ];
+        if ( $result['tier'] === 'past' ) {
+            $message = 'El tour ya se realizó. No aplica reembolso.';
+        } elseif ( $result['tier'] === 'full' ) {
+            $message = sprintf( 'Reembolso total. Política: %s.', $lines['full'] );
+        } elseif ( $result['tier'] === 'partial' ) {
+            $message = sprintf( 'Reembolso del %d%%. Política: %s.', $pct, $lines['partial'] );
+        } else {
+            $message = sprintf( 'Sin reembolso. Política: %s.', $lines['none'] );
         }
 
-        if ( $days_until >= 7 ) {
-            return [
-                'charge_pct' => 0,
-                'refund_mxn' => $charged_mxn,
-                'message'    => 'Reembolso total (cancelación con 7+ días de anticipación).',
-            ];
-        }
-
-        if ( $days_until >= 3 ) {
-            $refund = round( $charged_mxn * 0.50, 2 );
-            return [
-                'charge_pct' => 50,
-                'refund_mxn' => $refund,
-                'message'    => sprintf( 'Reembolso del 50%% (cancelación con %d días de anticipación).', $days_until ),
-            ];
-        }
-
-        // 0–2 días: sin reembolso
         return [
-            'charge_pct' => 100,
-            'refund_mxn' => 0.0,
-            'message'    => 'Sin reembolso (cancelación dentro de los 2 días previos al tour).',
+            'charge_pct' => 100 - $pct,
+            'refund_mxn' => round( $charged_mxn * $pct / 100, 2 ),
+            'message'    => $message,
         ];
+    }
+
+    /** Bloquea la fila del tour hasta el COMMIT/ROLLBACK de la transacción en curso. */
+    private function lock_tour( int $tour_id ): void {
+        global $wpdb;
+        $wpdb->get_var( $wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}amir_tours WHERE id = %d FOR UPDATE", $tour_id
+        ) );
+    }
+
+    /** Personas que ya ocupan lugar en una fecha, sumando todos los horarios (lectura con bloqueo). */
+    private function departure_booked_pax( int $tour_id, string $date, int $exclude_booking_id = 0 ): int {
+        global $wpdb;
+        return (int) $wpdb->get_var( $wpdb->prepare(
+            "SELECT COALESCE(SUM(adults + children + babies), 0) AS departure_pax
+             FROM {$wpdb->prefix}amir_bookings
+             WHERE tour_id = %d AND tour_date = %s
+               AND status IN ('pending', 'confirmed') AND id != %d
+             FOR UPDATE",
+            $tour_id, $date, $exclude_booking_id
+        ) );
+    }
+
+    /** Agrega la copia de la política a un INSERT (NULL = estándar: no se escribe nada). */
+    private function add_policy_snapshot( array &$data, array &$formats, ?string $snapshot ): void {
+        if ( $snapshot !== null ) {
+            $data['cancellation_policy'] = $snapshot;
+            $formats[] = '%s';
+        }
     }
 
     // ── Reprogramar reserva ───────────────────────────────────────────────
@@ -1631,20 +2047,28 @@ class BookingManager {
             return BookingResult::error( 'Reserva no encontrada' );
         }
 
-        // Verificar disponibilidad en nueva fecha
+        // Verificar disponibilidad en nueva fecha, sin contar la propia
+        // reserva (pasar de un horario a otro de la misma salida no ocupa
+        // lugares nuevos del cupo compartido). Con el tour bloqueado para que
+        // nadie tome esos lugares entre el chequeo y el cambio.
+        $wpdb->query( 'START TRANSACTION' );
+        $this->lock_tour( (int) $booking->tour_id );
         $avail = $this->availability->check(
             (int) $booking->tour_id,
             $new_date,
-            $new_schedule_id
+            $new_schedule_id,
+            $booking_id
         );
 
         if ( ! $avail->available ) {
+            $wpdb->query( 'ROLLBACK' );
             return BookingResult::error( 'La nueva fecha no tiene disponibilidad.' );
         }
 
         // Verificar que el grupo completo cabe en los cupos disponibles
         $pax = (int)$booking->adults + (int)$booking->children + (int)$booking->babies;
         if ( $pax > $avail->slots_remaining ) {
+            $wpdb->query( 'ROLLBACK' );
             return BookingResult::error(
                 $this->slots_left_error( $avail->slots_remaining, $booking->lang ?? 'es' )
             );
@@ -1661,6 +2085,7 @@ class BookingManager {
             [ '%s', '%d', '%s' ],
             [ '%d' ]
         );
+        $wpdb->query( 'COMMIT' );
 
         do_action( 'amir_booking_rescheduled', $booking_id );
 
@@ -2005,6 +2430,12 @@ class BookingResult {
      * confirmada de una por no haber nada que cobrar (ver create_pending()).
      */
     public $status = 'pending';
+
+    /** @var string Tras cancelar o anular un extra: 'sent' | 'manual' | 'none' (ver BookingManager::send_gateway_refund()). */
+    public $refund_outcome = 'none';
+
+    /** @var float Parte del reembolso que el operador tiene que devolver a mano. */
+    public $manual_refund_mxn = 0.0;
 
     public function __construct( bool $success, int $booking_id = 0, string $booking_ref = '', float $total_mxn = 0.0, $quote = null, string $error = '', string $message = '' ) {
         $this->success     = $success;

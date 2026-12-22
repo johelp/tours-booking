@@ -85,6 +85,21 @@ class Rest {
 			return new \WP_REST_Response( [ 'received' => true ], 200 );
 		}
 
+		// Cobros adicionales (núcleo 5.13.50+): tienen su propia referencia.
+		// Un rechazo no cambia nada: la misma preferencia se puede reintentar.
+		$charge = class_exists( '\AmirBooking\Core\BookingCharges' )
+			? \AmirBooking\Core\BookingCharges::by_reference( (string) $event->gateway_reference )
+			: null;
+		if ( $charge ) {
+			\AmirBooking\Payments\PaymentEventLogger::log(
+				(int) $charge->booking_id, $gateway->id(), 'webhook_' . $event->type, $event->reason, $event->raw
+			);
+			if ( $event->type === \AmirBooking\Payments\PaymentEvent::SUCCEEDED ) {
+				\AmirBooking\Core\BookingCharges::mark_paid( (int) $charge->id, (string) $event->charge_reference, $gateway->id() );
+			}
+			return new \WP_REST_Response( [ 'received' => true ], 200 );
+		}
+
 		global $wpdb;
 		$booking = $wpdb->get_row( $wpdb->prepare(
 			"SELECT * FROM {$wpdb->prefix}amir_bookings WHERE gateway_reference = %s",

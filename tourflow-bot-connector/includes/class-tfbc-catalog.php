@@ -268,6 +268,29 @@ class Catalog {
 	 */
 	public static function book( array $p ): array {
 		$manager = new \AmirBooking\Core\BookingManager();
+
+		// Idempotencia: si ya hay una reserva pendiente vigente del mismo
+		// email, tour y fecha, se devuelve esa en vez de retener cupo de nuevo
+		// (un bot que reintenta, o un cliente que repite el pedido).
+		$existing = self::find_open_duplicate( (int) $p['tour_id'], (string) $p['date'], (string) $p['customer_email'] );
+		if ( $existing ) {
+			return [
+				'success'          => true,
+				'duplicate'        => true,
+				'booking_ref'      => $existing->booking_ref,
+				'status'           => $existing->status,
+				'total'            => (float) $existing->total_mxn,
+				// Con depósito parcial se cobra solo ese % al pagar (misma cuenta que init-payment del núcleo).
+				'due_now'          => (int) ( $existing->deposit_pct ?? 0 ) > 0
+					? round( (float) $existing->total_mxn * (int) $existing->deposit_pct / 100, 2 )
+					: (float) $existing->total_mxn,
+				'currency'         => self::currency(),
+				'requires_payment' => true,
+				'payment_url'      => self::pay_url( $existing ),
+				'email_sent'       => false,
+			];
+		}
+
 		$result  = $manager->create_pending( [
 			'tour_id'           => (int) $p['tour_id'],
 			'schedule_id'       => (int) ( $p['schedule_id'] ?? 0 ),
@@ -292,6 +315,20 @@ class Catalog {
 		}
 
 		$booking = $manager->get_booking_by_ref( $result->booking_ref );
+
+		// Email al cliente con el link de pago (el mismo `PaymentLinkEmail` que
+		// usa la reserva manual del admin). Solo si hay pago pendiente: las
+		// reservas sin pago inmediato ya tienen su propio aviso del núcleo.
+		$email_sent = false;
+		if ( $result->requires_payment && $booking && ( $p['send_email'] ?? true ) ) {
+			$dispatcher = new \AmirBooking\Emails\EmailDispatcher();
+			$full       = $dispatcher->get_booking_with_tour( (int) $booking->id );
+			if ( $full ) {
+				$sent       = $dispatcher->send_payment_link_notice( $full );
+				$email_sent = ! empty( $sent['success'] );
+			}
+		}
+
 		return [
 			'success'          => true,
 			'booking_ref'      => $result->booking_ref,
@@ -304,7 +341,24 @@ class Catalog {
 			// Sin pago inmediato (aprobación de proveedor, solicitud de fecha,
 			// cotización a medida): el sitio avisa por email, no hay link.
 			'payment_url'      => $result->requires_payment && $booking ? self::pay_url( $booking ) : null,
+			'email_sent'       => $email_sent,
+			'hold_minutes'     => (int) get_option( 'amir_pending_expire_mins', 15 ),
 		];
+	}
+
+	/** Reserva pendiente aún vigente del mismo email/tour/fecha, o null. */
+	private static function find_open_duplicate( int $tour_id, string $date, string $email ): ?object {
+		global $wpdb;
+		$minutes = max( 1, (int) get_option( 'amir_pending_expire_mins', 15 ) );
+		$row     = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM {$wpdb->prefix}amir_bookings
+			 WHERE tour_id = %d AND tour_date = %s AND customer_email = %s
+			   AND status IN ('pending','awaiting_payment')
+			   AND created_at > DATE_SUB( NOW(), INTERVAL %d MINUTE )
+			 ORDER BY id DESC LIMIT 1",
+			$tour_id, $date, $email, $minutes
+		) );
+		return $row ?: null;
 	}
 
 	private static function pay_url( object $booking ): string {

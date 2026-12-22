@@ -548,7 +548,19 @@ class FieldPage {
         <p style="font-size:12px;color:#5a7068;text-align:center;margin:8px 0;"><?php echo esc_html( $this->tt( 'Para reprogramar el check-in/check-out de esta habitación, usá el panel completo → Reservas.', 'To reschedule this room\'s check-in/check-out, use the full panel → Bookings.' ) ); ?></p>
         <?php endif; ?>
 
-        <form method="post" onsubmit="return confirm('<?php echo esc_js( $this->tt( '¿Cancelar esta reserva?', 'Cancel this booking?' ) ); ?>');">
+        <?php
+        // "Cancelar" acá es a pedido del cliente y con fecha de ahora: se
+        // muestra el importe antes de confirmar. Para otro motivo u otra fecha
+        // del pedido está el panel completo → Reservas.
+        $manager_c     = new \AmirBooking\Core\BookingManager();
+        $never_charged = $manager_c->was_never_paid( $b );
+        $preview       = $manager_c->preview_refund( $b, 'client' );
+        $cancel_ask    = sprintf(
+            $this->tt( '¿Cancelar a pedido del cliente? Reembolso que corresponde si el pedido llegó ahora: %s', "Cancel at the customer's request? Refund due if the request arrived now: %s" ),
+            \AmirBooking\Core\Currency::format( $never_charged ? 0.0 : (float) $preview['refund_mxn'] )
+        );
+        ?>
+        <form method="post" onsubmit="return confirm('<?php echo esc_js( $cancel_ask ); ?>');">
           <?php wp_nonce_field( 'amir_field_action' ); ?>
           <input type="hidden" name="amir_action" value="cancel" />
           <input type="hidden" name="id" value="<?php echo (int) $b->id; ?>" />
@@ -848,6 +860,7 @@ class FieldPage {
                 return [ 'ok' => false, 'text' => $this->tt( 'Esta reserva no tiene un saldo de depósito pendiente.', 'This booking has no pending deposit balance.' ) ];
             }
             $wpdb->update( "{$wpdb->prefix}amir_bookings", [ 'balance_paid_at' => current_time('mysql') ], [ 'id' => $id ], [ '%s' ], [ '%d' ] );
+            \AmirBooking\Core\BookingCharges::void_pending( $id, \AmirBooking\Core\BookingCharges::KIND_BALANCE );
             return [ 'ok' => true, 'text' => '💰 ' . $this->tt( 'Saldo marcado como cobrado.', 'Balance marked as collected.' ) ];
         }
 
@@ -896,7 +909,17 @@ class FieldPage {
 
         if ( $action === 'cancel' ) {
             $result = $manager->cancel( $id, 'client' );
-            return [ 'ok' => $result->success, 'text' => $result->success ? $this->tt( 'Reserva cancelada.', 'Booking cancelled.' ) : $result->error ];
+            if ( ! $result->success ) {
+                return [ 'ok' => false, 'text' => $result->error ];
+            }
+            $outcome = $result->refund_outcome;
+            $amount  = \AmirBooking\Core\Currency::format( (float) ( $outcome === 'manual' ? $result->manual_refund_mxn : $result->total_mxn ) );
+            $detail  = $outcome === 'sent'
+                ? sprintf( $this->tt( 'Reembolso de %s enviado a la pasarela.', 'Refund of %s sent to the payment gateway.' ), $amount )
+                : ( $outcome === 'manual'
+                    ? sprintf( $this->tt( '⚠️ El reembolso de %s NO salió por la pasarela: devolvelo a mano.', '⚠️ The %s refund did NOT go through the gateway: return it manually.' ), $amount )
+                    : $this->tt( 'No corresponde reembolso.', 'No refund is due.' ) );
+            return [ 'ok' => true, 'text' => $this->tt( 'Reserva cancelada. ', 'Booking cancelled. ' ) . $detail ];
         }
 
         if ( $action === 'reschedule' ) {

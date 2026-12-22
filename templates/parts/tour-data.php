@@ -60,7 +60,7 @@ if ( ! $db_id ) {
 // Pro Max es English-first (decisión del cliente 2026-08-04): si ninguna
 // señal de idioma resuelve nada, cae a 'en' en vez de 'es' — Lite/Pro
 // (Amir Adventours) siguen exactamente igual que siempre.
-$lang  = \AmirBooking\Core\Shortcodes::detect_lang( AMIR_EDITION === 'pro_max' ? 'en' : null );
+$lang  = \AmirBooking\Core\Shortcodes::detect_lang( \TourFlow\Core\Modules::promax() ? 'en' : null );
 $is_en = $lang === 'en';
 
 // Campos del tour — contenido multi-idioma vía Languages::tour_field():

@@ -65,6 +65,17 @@ class BookingsPage {
     }
 
     /**
+     * Bug real reportado por el cliente (2026-12-04): el nombre de cada
+     * integrante (`amir_tours.require_participant_names`, v5.8.0) nunca se
+     * mostraba en esta pantalla (listado ni detalle) — solo en el Panel
+     * rápido (`QuickSection::participants_cell()`, mismo patrón acá).
+     */
+    private function participant_names( object $b ): string {
+        $names = json_decode( $b->participant_names ?? '[]', true );
+        return is_array( $names ) && ! empty( $names ) ? implode( ', ', $names ) : '';
+    }
+
+    /**
      * Punto de entrada público para AdminMenu::maybe_export_bookings_csv()
      * (hook admin_init) — el `if ($action==='export')` que vivía acá adentro
      * era tarde: WordPress ya manda las cabeceras HTTP + el HTML del admin
@@ -228,6 +239,9 @@ class BookingsPage {
               <td>
                 <?php echo $b->adults + $b->children + $b->babies; ?> pax
                 <br><span style="font-size:11px;color:#5a7068;"><?php echo $b->adults; ?>A <?php echo $b->children; ?>N <?php echo $b->babies; ?>B</span>
+                <?php if ( $this->participant_names( $b ) ) : ?>
+                  <br><span style="font-size:11px;color:#5a7068;">👤 <?php echo esc_html( $this->participant_names( $b ) ); ?></span>
+                <?php endif; ?>
               </td>
               <td style="font-weight:700;"><?php echo \AmirBooking\Core\Currency::format((float)$b->total_mxn, 0); ?></td>
               <td>
@@ -303,7 +317,7 @@ class BookingsPage {
         }
 
         $addons = $wpdb->get_results( $wpdb->prepare(
-            "SELECT name_snapshot, qty, unit_price_mxn, total_mxn
+            "SELECT id, name_snapshot, qty, unit_price_mxn, total_mxn, refunded_at, refunded_mxn
              FROM {$wpdb->prefix}amir_booking_addons WHERE booking_id = %d ORDER BY id",
             $booking_id
         ) ) ?? [];
@@ -334,6 +348,9 @@ class BookingsPage {
                 <div class="ab-detail-row"><span>Check-in</span><strong><?php echo esc_html($b->tour_date); ?></strong></div>
                 <div class="ab-detail-row"><span>Check-out</span><strong><?php echo esc_html($b->check_out_date); ?></strong></div>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Huéspedes', 'Guests' ) ); ?></span><strong><?php echo (int) $b->adults; ?></strong></div>
+                <?php if ( $this->participant_names( $b ) ) : ?>
+                <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Integrantes', 'Participants' ) ); ?></span><span><?php echo esc_html( $this->participant_names( $b ) ); ?></span></div>
+                <?php endif; ?>
                 <?php if ($b->special_requests) : ?>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Solicitudes', 'Requests' ) ); ?></span><span><?php echo nl2br(esc_html($b->special_requests)); ?></span></div>
                 <?php endif; ?>
@@ -347,6 +364,15 @@ class BookingsPage {
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Tour', 'Tour' ) ); ?></span><strong><?php echo esc_html($b->tour_name); ?></strong></div>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Fecha', 'Date' ) ); ?></span><strong><?php echo esc_html($b->tour_date); ?></strong></div>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Horario', 'Schedule' ) ); ?></span><strong><?php echo $this->fmt_time($b->time_start); ?> – <?php echo $this->fmt_time($b->time_end); ?> <?php echo $b->schedule_label ? '('.$b->schedule_label.')' : ''; ?></strong></div>
+                <?php
+                // price_model='fixed_options' (pedido 2026-11-18) — snapshot
+                // en la reserva, no en amir_prices (sobrevive si el operador
+                // edita/borra la opción después).
+                $opt_label = $b->price_option_label_es ?? $b->price_option_label_en ?? '';
+                ?>
+                <?php if ( $opt_label !== '' ) : ?>
+                <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Opción elegida', 'Chosen option' ) ); ?></span><strong><?php echo esc_html( $opt_label ); ?></strong></div>
+                <?php endif; ?>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Personas', 'People' ) ); ?></span>
                   <strong>
                     <?php echo $b->adults; ?> <?php echo esc_html( $this->tt( 'adultos', 'adults' ) ); ?>
@@ -355,6 +381,9 @@ class BookingsPage {
                     <span style="color:#5a7068;font-weight:400;"> (<?php echo $b->adults+$b->children+$b->babies; ?> <?php echo esc_html( $this->tt( 'total', 'total' ) ); ?>)</span>
                   </strong>
                 </div>
+                <?php if ( $this->participant_names( $b ) ) : ?>
+                <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Integrantes', 'Participants' ) ); ?></span><span><?php echo esc_html( $this->participant_names( $b ) ); ?></span></div>
+                <?php endif; ?>
                 <?php if ($b->special_requests) : ?>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Solicitudes', 'Requests' ) ); ?></span><span><?php echo esc_html($b->special_requests); ?></span></div>
                 <?php endif; ?>
@@ -415,15 +444,30 @@ class BookingsPage {
             <div class="ab-detail-card">
               <div class="ab-detail-card-title">🎁 <?php echo esc_html( $this->tt( 'Servicios extra', 'Extra services' ) ); ?></div>
               <div class="ab-detail-grid">
+                <?php $addon_manager = new \AmirBooking\Core\BookingManager(); ?>
                 <?php foreach ( $addons as $ad ) : ?>
                 <div class="ab-detail-row">
                   <span><?php echo esc_html( $ad->name_snapshot ); ?><?php echo $ad->qty > 1 ? ' × ' . (int) $ad->qty : ''; ?></span>
-                  <strong><?php echo \AmirBooking\Core\Currency::format( (float) $ad->total_mxn ); ?></strong>
+                  <span style="display:flex;gap:10px;align-items:center;">
+                    <strong<?php echo $ad->refunded_at ? ' style="text-decoration:line-through;color:#888;"' : ''; ?>><?php echo \AmirBooking\Core\Currency::format( (float) $ad->total_mxn ); ?></strong>
+                    <?php if ( $ad->refunded_at ) : ?>
+                      <em style="color:#a3282c;"><?php echo esc_html( sprintf( $this->tt( 'Anulado — reembolso %s', 'Cancelled — refunded %s' ), \AmirBooking\Core\Currency::format( (float) $ad->refunded_mxn ) ) ); ?></em>
+                    <?php elseif ( ! $addon_manager->addon_refund_blocker( $b, $ad ) ) : ?>
+                      <form method="post" style="margin:0;" onsubmit="return confirm('<?php echo esc_js( sprintf( $this->tt( '¿Anular este extra y reembolsar %1$s? %2$s', 'Cancel this extra and refund %1$s? %2$s' ), \AmirBooking\Core\Currency::format( $addon_manager->addon_refund_amount( $b, $ad ) ), $this->refund_channel_note( $b ) ) ); ?>');">
+                        <?php wp_nonce_field('amir_booking_action_'.$booking_id); ?>
+                        <input type="hidden" name="amir_action" value="refund_addon" />
+                        <input type="hidden" name="booking_addon_id" value="<?php echo (int) $ad->id; ?>" />
+                        <button type="submit" class="button button-small"><?php echo esc_html( $this->tt( 'Anular y reembolsar', 'Cancel and refund' ) ); ?></button>
+                      </form>
+                    <?php endif; ?>
+                  </span>
                 </div>
                 <?php endforeach; ?>
               </div>
             </div>
             <?php endif; ?>
+
+            <?php $this->render_charges_card( $b ); ?>
 
             <!-- Notas internas -->
             <div class="ab-detail-card">
@@ -568,6 +612,8 @@ class BookingsPage {
                        dónde cargarla — a diferencia del de rechazar, que sí.
                        Mismo campo/mecanismo que ya usan create_manual() y el
                        rechazo (BaseEmail::custom_email_note, "Nota del operador"). -->
+                  <label style="display:block;font-size:12px;font-weight:600;color:#1a2e24;margin-bottom:4px;"><?php echo esc_html( $this->tt( 'Cobrar ahora solo una seña (%) — vacío = el total', 'Charge only a deposit now (%) — empty = full amount' ) ); ?></label>
+                  <input type="number" name="deposit_pct" min="1" max="99" step="1" style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px;font-size:13px;box-sizing:border-box;margin-bottom:8px;" />
                   <label style="display:block;font-size:12px;font-weight:600;color:#1a2e24;margin-bottom:4px;"><?php echo esc_html( $this->tt( 'Mensaje para el cliente (opcional)', 'Message for the customer (optional)' ) ); ?></label>
                   <textarea name="custom_email_note" rows="3" placeholder="<?php echo esc_attr( $this->tt( 'Ej: Armamos el recorrido con 2 paradas extra que pediste — el precio ya las incluye.', 'E.g.: We put together the route with the 2 extra stops you asked for — the price already includes them.' ) ); ?>"
                             style="width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px;font-size:13px;box-sizing:border-box;margin-bottom:8px;"><?php echo esc_textarea( $b->custom_email_note ?? '' ); ?></textarea>
@@ -616,21 +662,22 @@ class BookingsPage {
               <?php endif; ?>
 
               <?php if ( $b->status === 'cancellation_requested' ) : ?>
-              <!-- Aprobar cancelación (manual) -->
+              <!-- Aprobar cancelación: calcula y envía el reembolso según la política de la reserva -->
               <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:14px;margin-bottom:10px;">
                 <div style="font-size:13px;font-weight:700;color:#e24b4a;margin-bottom:8px;"><?php echo esc_html( $this->tt( 'Solicitud de cancelación', 'Cancellation request' ) ); ?></div>
                 <p style="font-size:13px;color:#5a7068;margin:0 0 10px;">
-                  <?php echo esc_html( $this->tt( 'El cliente solicitó cancelar esta reserva. Revisa la política y procesa el reembolso manualmente en el dashboard de Stripe si corresponde.', 'The customer requested to cancel this booking. Check the policy and process the refund manually in the Stripe dashboard if applicable.' ) ); ?>
+                  <?php echo esc_html( $this->tt( 'El cliente solicitó cancelar esta reserva. Al aprobar se aplica la política que aceptó, según la fecha y hora en que llegó el pedido.', 'The customer requested to cancel this booking. Approving applies the policy they accepted, based on the date and time the request arrived.' ) ); ?>
                 </p>
                 <p style="font-size:12px;color:#5a7068;margin:0 0 12px;">
                   <?php echo $this->cancellation_policy_text($b); ?>
                 </p>
-                <form method="post" style="display:flex;gap:8px;">
+                <form method="post" class="amir-cancel-form">
                   <?php wp_nonce_field('amir_booking_action_'.$booking_id); ?>
                   <input type="hidden" name="amir_action" value="approve_cancellation" />
-                  <textarea name="cancel_note" rows="2" placeholder="<?php echo esc_attr( $this->tt( 'Nota sobre el reembolso (opcional)…', 'Note about the refund (optional)…' ) ); ?>"
-                            style="flex:1;border:1px solid #fecaca;border-radius:6px;padding:7px;font-size:12px;box-sizing:border-box;"></textarea>
-                  <button type="submit" class="button" style="background:#e24b4a;color:#fff;border-color:#e24b4a;align-self:flex-start;flex-shrink:0;"><?php echo esc_html( $this->tt( 'Aprobar cancelación', 'Approve cancellation' ) ); ?></button>
+                  <?php $this->render_client_refund_fields( $b ); ?>
+                  <textarea name="cancel_note" rows="2" placeholder="<?php echo esc_attr( $this->tt( 'Nota interna (opcional)…', 'Internal note (optional)…' ) ); ?>"
+                            style="width:100%;border:1px solid #fecaca;border-radius:6px;padding:7px;font-size:12px;box-sizing:border-box;margin-bottom:8px;"></textarea>
+                  <button type="submit" class="button" style="width:100%;background:#e24b4a;color:#fff;border-color:#e24b4a;"><?php echo esc_html( $this->tt( 'Aprobar cancelación y reembolsar', 'Approve cancellation and refund' ) ); ?></button>
                 </form>
                 <form method="post" style="margin-top:8px;">
                   <?php wp_nonce_field('amir_booking_action_'.$booking_id); ?>
@@ -641,19 +688,26 @@ class BookingsPage {
               <?php endif; ?>
 
               <?php if ( in_array($b->status, ['confirmed'], true) ) : ?>
-              <!-- Cancelar por operador -->
+              <!-- Cancelar por operador, o a pedido del cliente (ej. avisó por email) -->
+              <?php $full_refund = \AmirBooking\Core\Currency::format( ( new \AmirBooking\Core\BookingManager() )->charged_amount( $b ) ); ?>
               <details style="margin-bottom:10px;">
-                <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#e24b4a;padding:8px 0;"><?php echo esc_html( $this->tt( 'Cancelar por condición climática / mínimo pax', 'Cancel due to weather / minimum pax' ) ); ?></summary>
+                <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#e24b4a;padding:8px 0;"><?php echo esc_html( $this->tt( 'Cancelar reserva', 'Cancel booking' ) ); ?></summary>
                 <div style="padding-top:10px;">
-                  <form method="post">
+                  <form method="post" class="amir-cancel-form">
                     <?php wp_nonce_field('amir_booking_action_'.$booking_id); ?>
                     <input type="hidden" name="amir_action" value="cancel_operator" />
-                    <select name="cancel_reason" style="<?php echo $this->input_style(); ?> width:100%;margin-bottom:8px;">
+                    <select name="cancel_reason" class="amir-cancel-reason" style="<?php echo $this->input_style(); ?> width:100%;margin-bottom:8px;">
                       <option value="weather"><?php echo esc_html( $this->tt( 'Condiciones climáticas', 'Weather conditions' ) ); ?></option>
                       <option value="min_pax"><?php echo esc_html( $this->tt( 'Mínimo de pasajeros no alcanzado', 'Minimum passengers not reached' ) ); ?></option>
+                      <option value="client"><?php echo esc_html( $this->tt( 'A pedido del cliente (según la política)', "At the customer's request (per policy)" ) ); ?></option>
                     </select>
-                    <p style="font-size:12px;color:#5a7068;margin:0 0 8px;"><?php echo esc_html( $this->tt( 'Reembolso completo al cliente. Procesar manualmente en Stripe.', 'Full refund to the customer. Process manually in Stripe.' ) ); ?></p>
-                    <button type="submit" class="button" onclick="return confirm('<?php echo esc_js( $this->tt( '¿Confirmas la cancelación? El cliente será notificado por email.', 'Confirm the cancellation? The customer will be notified by email.' ) ); ?>')"><?php echo esc_html( $this->tt( 'Confirmar cancelación', 'Confirm cancellation' ) ); ?></button>
+                    <p class="amir-operator-refund" style="font-size:12px;color:#5a7068;margin:0 0 8px;"><strong data-refund-text><?php echo esc_html( sprintf( $this->tt( 'Reembolso completo: %s.', 'Full refund: %s.' ), $full_refund ) ); ?></strong></p>
+                    <div class="amir-client-refund" style="display:none;">
+                      <p style="font-size:12px;color:#5a7068;margin:0 0 8px;"><?php echo $this->cancellation_policy_text($b); ?></p>
+                      <?php $this->render_client_refund_fields( $b ); ?>
+                    </div>
+                    <p style="font-size:12px;color:#5a7068;margin:0 0 8px;"><?php echo esc_html( $this->refund_channel_note( $b ) ); ?></p>
+                    <button type="submit" class="button"><?php echo esc_html( $this->tt( 'Confirmar cancelación', 'Confirm cancellation' ) ); ?></button>
                   </form>
                 </div>
               </details>
@@ -666,6 +720,7 @@ class BookingsPage {
                   <form method="post">
                     <?php wp_nonce_field('amir_booking_action_'.$booking_id); ?>
                     <input type="hidden" name="amir_action" value="reschedule" />
+                    <?php echo $this->reschedule_notice( $b ); // HTML ya escapado ?>
                     <label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;"><?php echo esc_html( $this->tt( 'Nueva fecha', 'New date' ) ); ?></label>
                     <input type="date" name="new_date" min="<?php echo date('Y-m-d',strtotime('+1 day')); ?>"
                            style="<?php echo $this->input_style(); ?> width:100%;margin-bottom:8px;" required />
@@ -815,6 +870,7 @@ class BookingsPage {
         </div><!-- grid -->
         </div><!-- wrap -->
         <?php
+        $this->render_cancel_script();
     }
 
     // ── Procesar acciones del detalle ─────────────────────────────────────
@@ -888,6 +944,7 @@ class BookingsPage {
                     return $this->tt( 'Esta reserva no tiene un saldo de depósito pendiente.', 'This booking has no pending deposit balance.' );
                 }
                 $wpdb->update( "{$wpdb->prefix}amir_bookings", [ 'balance_paid_at' => current_time('mysql') ], [ 'id' => $booking_id ], [ '%s' ], [ '%d' ] );
+                \AmirBooking\Core\BookingCharges::void_pending( $booking_id, \AmirBooking\Core\BookingCharges::KIND_BALANCE );
                 return '✅ ' . $this->tt( 'Saldo marcado como cobrado.', 'Balance marked as collected.' );
 
             // Alternativa a la de arriba: en vez de un cobro en persona, se
@@ -1006,6 +1063,13 @@ class BookingsPage {
                 $custom_note = sanitize_textarea_field( wp_unslash( $_POST['custom_email_note'] ?? '' ) );
                 $update_data['custom_email_note'] = $custom_note;
                 $update_format[]                  = '%s';
+                // Seña opcional: el link cobra solo ese porcentaje; el saldo se
+                // pide después desde la reserva ("Enviar link de pago del saldo").
+                $deposit = absint( $_POST['deposit_pct'] ?? 0 );
+                if ( $deposit >= 1 && $deposit <= 99 ) {
+                    $update_data['deposit_pct'] = $deposit;
+                    $update_format[]            = '%d';
+                }
                 $wpdb->update(
                     "{$wpdb->prefix}amir_bookings",
                     $update_data,
@@ -1079,30 +1143,68 @@ class BookingsPage {
                 return '↩ ' . $this->tt( 'Solicitud reactivada — ya podés aprobarla (con un precio nuevo si corresponde) o rechazarla de nuevo.', 'Request reactivated — you can now approve it (with a new price if needed) or reject it again.' );
 
             case 'approve_cancellation':
-                $note = sanitize_textarea_field(wp_unslash($_POST['cancel_note'] ?? ''));
-                $wpdb->update(
-                    "{$wpdb->prefix}amir_bookings",
-                    [
-                        'status'         => 'cancelled_client',
-                        'internal_notes' => $wpdb->get_var($wpdb->prepare("SELECT internal_notes FROM {$wpdb->prefix}amir_bookings WHERE id=%d",$booking_id))
-                            . "\n[" . current_time('d/m/Y H:i') . "] Cancelación aprobada por ".wp_get_current_user()->display_name.". ".$note,
-                    ],
-                    ['id' => $booking_id]
+                $manager = new \AmirBooking\Core\BookingManager();
+                $b       = $manager->get_booking( $booking_id );
+                if ( ! $b || $b->status !== 'cancellation_requested' ) {
+                    return $this->tt( 'Esta reserva no tiene una solicitud de cancelación pendiente.', 'This booking has no pending cancellation request.' );
+                }
+                $note   = sanitize_textarea_field(wp_unslash($_POST['cancel_note'] ?? ''));
+                $result = $manager->cancel(
+                    $booking_id,
+                    'client',
+                    'Cancelación aprobada por ' . wp_get_current_user()->display_name . '. ' . $note,
+                    sanitize_text_field( wp_unslash( $_POST['requested_at'] ?? '' ) ) ?: null
                 );
-                do_action('amir_booking_cancelled', $booking_id, 'client');
-                return $this->tt( 'Cancelación aprobada. Procesa el reembolso en el dashboard de Stripe si corresponde.', 'Cancellation approved. Process the refund in the Stripe dashboard if applicable.' );
+                if ( ! $result->success ) {
+                    return $result->error;
+                }
+                return $this->tt( 'Cancelación aprobada. ', 'Cancellation approved. ' ) . $this->refund_result_text( $result )
+                    . ' ' . $this->tt( 'Email enviado al cliente.', 'Email sent to the customer.' );
 
             case 'reject_cancellation':
-                $wpdb->update("{$wpdb->prefix}amir_bookings", ['status'=>'confirmed'], ['id'=>$booking_id]);
+                $b = (new \AmirBooking\Core\BookingManager())->get_booking($booking_id);
+                if ( ! $b || $b->status !== 'cancellation_requested' ) {
+                    return $this->tt( 'Esta reserva no tiene una solicitud de cancelación pendiente.', 'This booking has no pending cancellation request.' );
+                }
+                // Se borra la hora del pedido: un pedido futuro cuenta desde su propia fecha.
+                $wpdb->update("{$wpdb->prefix}amir_bookings", ['status'=>'confirmed', 'cancellation_requested_at'=>null], ['id'=>$booking_id]);
                 return $this->tt( 'Solicitud de cancelación rechazada. La reserva continúa confirmada.', 'Cancellation request rejected. The booking remains confirmed.' );
 
             case 'cancel_operator':
-                $reason = in_array($_POST['cancel_reason']??'', ['weather','min_pax'], true)
+                $reason = in_array($_POST['cancel_reason']??'', ['weather','min_pax','client'], true)
                     ? sanitize_key($_POST['cancel_reason'])
                     : 'weather';
                 $manager = new \AmirBooking\Core\BookingManager();
-                $result  = $manager->cancel($booking_id, $reason);
-                return $result->success ? $this->tt( 'Tour cancelado. ', 'Tour cancelled. ' ) . $result->message . ' ' . $this->tt( 'Email enviado al cliente.', 'Email sent to the customer.' ) : $result->error;
+                $result  = $manager->cancel(
+                    $booking_id,
+                    $reason,
+                    $reason === 'client' ? 'Cancelada a pedido del cliente, registrada por ' . wp_get_current_user()->display_name . '.' : '',
+                    $reason === 'client' ? ( sanitize_text_field( wp_unslash( $_POST['requested_at'] ?? '' ) ) ?: null ) : null
+                );
+                if ( ! $result->success ) {
+                    return $result->error;
+                }
+                return $this->tt( 'Reserva cancelada. ', 'Booking cancelled. ' ) . $this->refund_result_text( $result )
+                    . ' ' . $this->tt( 'Email enviado al cliente.', 'Email sent to the customer.' );
+
+            case 'refund_addon':
+                $addon_row = (int) ( $_POST['booking_addon_id'] ?? 0 );
+                // El extra tiene que ser de ESTA reserva (la del nonce).
+                $owner = (int) $wpdb->get_var( $wpdb->prepare( "SELECT booking_id FROM {$wpdb->prefix}amir_booking_addons WHERE id = %d", $addon_row ) );
+                if ( $owner !== $booking_id ) {
+                    return $this->tt( 'Extra no encontrado.', 'Extra not found.' );
+                }
+                $result = ( new \AmirBooking\Core\BookingManager() )->refund_addon( $addon_row, 'Anulado por ' . wp_get_current_user()->display_name . '.' );
+                return $result->success
+                    ? $this->tt( 'Extra anulado. ', 'Extra cancelled. ' ) . $this->refund_result_text( $result ) . ' ' . $this->tt( 'Email enviado al cliente.', 'Email sent to the customer.' )
+                    : esc_html( $result->error );
+
+            case 'add_charge':
+            case 'send_charge':
+            case 'void_charge':
+            case 'refund_charge':
+            case 'mark_charge_paid':
+                return $this->handle_charge_action( $action, $booking_id );
 
             case 'reschedule':
                 $new_date = sanitize_text_field($_POST['new_date'] ?? '');
@@ -1360,13 +1462,267 @@ class BookingsPage {
         ];
     }
 
+    /** Advierte (sin bloquear) cuando el cambio de fecha llega fuera del plazo de la política. */
+    private function reschedule_notice( object $b ): string {
+        $manager = new \AmirBooking\Core\BookingManager();
+        $policy  = $manager->booking_policy( $b );
+        $limit   = $policy->change_deadline( (string) $b->tour_date, $policy->uses_hours() ? $manager->booking_start_time( $b ) : null );
+        $late    = \AmirBooking\Core\CancellationPolicy::now()->getTimestamp() > $limit->getTimestamp();
+        $text    = $late
+            ? '⚠️ ' . sprintf( $this->tt( 'Fuera de plazo: los cambios de fecha se aceptaban hasta el %s. Podés hacerlo igual.', 'Late: date changes were accepted until %s. You can still do it.' ), $limit->format( 'd/m/Y H:i' ) )
+            : sprintf( $this->tt( 'En plazo (cambios hasta el %s).', 'In time (changes accepted until %s).' ), $limit->format( 'd/m/Y H:i' ) );
+        return '<p style="font-size:12px;margin:0 0 8px;color:' . ( $late ? '#b45309' : '#5a7068' ) . ';">' . esc_html( $text ) . '<br>'
+            . esc_html( $this->tt( 'Si cambia el precio, agregá un cobro en "Cobros adicionales".', 'If the price changes, add a charge under "Additional charges".' ) ) . '</p>';
+    }
+
+    private function render_charges_card( object $b ): void {
+        global $wpdb;
+        $charges  = \AmirBooking\Core\BookingCharges::for_booking( (int) $b->id );
+        $can_add  = in_array( $b->status, \AmirBooking\Core\BookingCharges::CHARGEABLE_STATUSES, true );
+        if ( ! $charges && ! $can_add ) {
+            return;
+        }
+        $statuses = [
+            'pending'  => $this->tt( 'Pendiente de pago', 'Awaiting payment' ), 'paid' => $this->tt( 'Pagado', 'Paid' ),
+            'refunded' => $this->tt( 'Reembolsado', 'Refunded' ), 'void' => $this->tt( 'Anulado', 'Voided' ),
+        ];
+        $extras = ! empty( $b->tour_id ) ? $wpdb->get_results( $wpdb->prepare(
+            "SELECT id, name_es, name_en, price_mxn FROM {$wpdb->prefix}amir_addons WHERE tour_id = %d AND active = 1 ORDER BY sort_order, id", (int) $b->tour_id
+        ) ) : [];
+        ?>
+        <div class="ab-detail-card">
+          <div class="ab-detail-card-title">➕ <?php echo esc_html( $this->tt( 'Cobros adicionales', 'Additional charges' ) ); ?></div>
+          <?php foreach ( $charges as $c ) : ?>
+            <div class="ab-detail-row" style="flex-wrap:wrap;">
+              <span style="flex:1;min-width:180px;"><?php echo esc_html( $c->concept ); ?><br>
+                <small><?php echo esc_html( $statuses[ $c->status ] ?? $c->status ); ?><?php
+                  if ( (float) $c->refunded_mxn > 0 ) { echo ' · ' . esc_html( $this->tt( 'devuelto ', 'refunded ' ) . wp_strip_all_tags( \AmirBooking\Core\Currency::format( (float) $c->refunded_mxn ) ) ); } ?></small></span>
+              <strong><?php echo \AmirBooking\Core\Currency::format( (float) $c->amount_mxn ); ?></strong>
+              <?php if ( $c->status === 'pending' ) : ?>
+                <span style="width:100%;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <input type="text" readonly value="<?php echo esc_attr( \AmirBooking\Core\BookingCharges::pay_url( $c ) ); ?>" onclick="this.select()" style="flex:1;min-width:220px;font-size:11px;" aria-label="<?php echo esc_attr( $this->tt( 'Link de pago', 'Payment link' ) ); ?>" />
+                  <?php
+                    $this->charge_button( $b, $c, 'send_charge', $this->tt( 'Enviar link', 'Email link' ) );
+                    $this->charge_button( $b, $c, 'void_charge', $this->tt( 'Anular', 'Void' ), $this->tt( '¿Anular este cobro?', 'Void this charge?' ) );
+                    $this->charge_button( $b, $c, 'mark_charge_paid', $this->tt( 'Cobrado en persona', 'Collected in person' ), $this->tt( '¿Marcar como cobrado en efectivo o transferencia?', 'Mark as collected in cash or by transfer?' ) );
+                  ?>
+                </span>
+              <?php elseif ( $c->status === 'paid' && $c->kind !== \AmirBooking\Core\BookingCharges::KIND_BALANCE ) : ?>
+                <?php $this->charge_button( $b, $c, 'refund_charge', $this->tt( 'Reembolsar', 'Refund' ), sprintf( $this->tt( '¿Reembolsar %s al cliente?', 'Refund %s to the customer?' ), wp_strip_all_tags( \AmirBooking\Core\Currency::format( (float) $c->amount_mxn - (float) $c->refunded_mxn ) ) ) ); ?>
+              <?php endif; ?>
+            </div>
+          <?php endforeach; ?>
+          <?php if ( $can_add ) : ?>
+            <form method="post" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+              <?php wp_nonce_field( 'amir_booking_action_' . $b->id ); ?>
+              <input type="hidden" name="amir_action" value="add_charge" />
+              <?php if ( $extras ) : ?>
+                <select name="charge_addon_id" style="<?php echo $this->input_style(); ?>"
+                        onchange="var o=this.options[this.selectedIndex];if(o.value!=='0'){this.form.charge_concept.value=o.dataset.name;this.form.charge_amount.value=o.dataset.price;}">
+                  <option value="0"><?php echo esc_html( $this->tt( 'Otro concepto', 'Other' ) ); ?></option>
+                  <?php foreach ( $extras as $x ) : $name = ( ( $b->lang ?? 'es' ) === 'es' ? $x->name_es : $x->name_en ) ?: $x->name_es; ?>
+                    <option value="<?php echo (int) $x->id; ?>" data-name="<?php echo esc_attr( $name ); ?>" data-price="<?php echo esc_attr( $x->price_mxn ); ?>"><?php echo esc_html( $x->name_es ); ?></option>
+                  <?php endforeach; ?>
+                </select>
+              <?php endif; ?>
+              <input type="text" name="charge_concept" required maxlength="255" placeholder="<?php echo esc_attr( $this->tt( 'Concepto (lo ve el cliente)', 'Description (shown to the customer)' ) ); ?>" style="flex:1;min-width:200px;<?php echo $this->input_style(); ?>" />
+              <input type="number" name="charge_amount" required min="0.01" step="0.01" placeholder="<?php echo esc_attr( $this->tt( 'Importe total', 'Total amount' ) ); ?>" style="width:130px;<?php echo $this->input_style(); ?>" />
+              <label style="font-size:12px;"><input type="checkbox" name="charge_send" value="1" checked /> <?php echo esc_html( $this->tt( 'Enviar el link por email', 'Email the link' ) ); ?></label>
+              <button type="submit" class="button button-primary"><?php echo esc_html( $this->tt( 'Agregar cobro', 'Add charge' ) ); ?></button>
+            </form>
+          <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    private function charge_button( object $b, object $charge, string $action, string $label, string $confirm = '' ): void {
+        echo '<form method="post" style="margin:0;"' . ( $confirm ? ' onsubmit="return confirm(' . esc_attr( wp_json_encode( $confirm ) ) . ');"' : '' ) . '>';
+        wp_nonce_field( 'amir_booking_action_' . $b->id );
+        echo '<input type="hidden" name="amir_action" value="' . esc_attr( $action ) . '" />'
+            . '<input type="hidden" name="charge_id" value="' . (int) $charge->id . '" />'
+            . '<button type="submit" class="button button-small">' . esc_html( $label ) . '</button></form>';
+    }
+
+    private function handle_charge_action( string $action, int $booking_id ): string {
+        $manager = new \AmirBooking\Core\BookingManager();
+        $booking = $manager->get_booking( $booking_id );
+        if ( ! $booking ) {
+            return $this->tt( 'Reserva no encontrada.', 'Booking not found.' );
+        }
+        $dispatcher = new \AmirBooking\Emails\EmailDispatcher();
+
+        if ( $action === 'add_charge' ) {
+            $charge = \AmirBooking\Core\BookingCharges::create(
+                $booking,
+                sanitize_text_field( wp_unslash( $_POST['charge_concept'] ?? '' ) ),
+                (float) ( $_POST['charge_amount'] ?? 0 ),
+                \AmirBooking\Core\BookingCharges::KIND_EXTRA,
+                absint( $_POST['charge_addon_id'] ?? 0 ),
+                wp_get_current_user()->display_name
+            );
+            if ( ! is_object( $charge ) ) {
+                return esc_html( $charge );
+            }
+            if ( empty( $_POST['charge_send'] ) ) {
+                return $this->tt( 'Cobro agregado. Copiá el link para enviarlo.', 'Charge added. Copy the link to share it.' );
+            }
+            return $dispatcher->send_charge_link( $charge )['success']
+                ? $this->tt( 'Cobro agregado y link enviado al cliente.', 'Charge added and link emailed to the customer.' )
+                : $this->tt( 'Cobro agregado, pero no se pudo enviar el email. Copiá el link.', 'Charge added, but the email could not be sent. Copy the link.' );
+        }
+
+        $charge = \AmirBooking\Core\BookingCharges::get( absint( $_POST['charge_id'] ?? 0 ) );
+        // El cobro tiene que ser de ESTA reserva (la del nonce).
+        if ( ! $charge || (int) $charge->booking_id !== $booking_id ) {
+            return $this->tt( 'Cobro no encontrado.', 'Charge not found.' );
+        }
+
+        switch ( $action ) {
+            case 'send_charge':
+                return $charge->status === 'pending' && $dispatcher->send_charge_link( $charge )['success']
+                    ? $this->tt( 'Link enviado al cliente.', 'Link emailed to the customer.' )
+                    : $this->tt( 'No se pudo enviar.', 'Could not send.' );
+            case 'void_charge':
+                return \AmirBooking\Core\BookingCharges::void( (int) $charge->id )
+                    ? $this->tt( 'Cobro anulado.', 'Charge voided.' )
+                    : $this->tt( 'Solo se puede anular un cobro pendiente.', 'Only a pending charge can be voided.' );
+            case 'mark_charge_paid':
+                if ( $charge->status !== 'pending' ) {
+                    return $this->tt( 'Este cobro no está pendiente.', 'This charge is not pending.' );
+                }
+                \AmirBooking\Core\BookingCharges::mark_paid( (int) $charge->id, 'manual', 'manual' );
+                return $this->tt( 'Marcado como cobrado.', 'Marked as collected.' );
+            case 'refund_charge':
+                $result = \AmirBooking\Core\BookingCharges::refund( (int) $charge->id );
+                return $result->success ? $this->refund_result_text( $result ) . ' ' . $this->tt( 'Email enviado al cliente.', 'Email sent to the customer.' ) : esc_html( $result->error );
+        }
+        return '';
+    }
+
+    /** La política que aceptó el cliente, en HTML ya escapado. */
     private function cancellation_policy_text( object $b ): string {
-        $today     = new \DateTime(current_time('Y-m-d'));
-        $tour_date = new \DateTime($b->tour_date);
-        $days      = (int)$today->diff($tour_date)->days;
-        if ($days >= 7) return $this->tt( '7+ días de anticipación → Reembolso 100%.', '7+ days in advance → 100% refund.' );
-        if ($days >= 3) return $this->tt( '3-6 días de anticipación → Reembolso 50% (', '3-6 days in advance → 50% refund (' ) . \AmirBooking\Core\Currency::format($b->total_mxn*0.5) . ").";
-        return $this->tt( 'Menos de 3 días → Sin reembolso según política.', 'Less than 3 days → No refund per policy.' );
+        $policy = ( new \AmirBooking\Core\BookingManager() )->booking_policy( $b );
+        return implode( '<br>', array_map( 'esc_html', $policy->lines( $this->tt( 'es', 'en' ) ) ) );
+    }
+
+    /**
+     * Campo "cuándo llegó el pedido" + importe que corresponde. Los límites de
+     * cada tramo los calcula CancellationPolicy; el script solo elige cuál
+     * corresponde a la fecha escrita.
+     */
+    private function render_client_refund_fields( object $b ): void {
+        $manager   = new \AmirBooking\Core\BookingManager();
+        $now       = \AmirBooking\Core\CancellationPolicy::now()->format( 'Y-m-d\TH:i' );
+        $stored    = $b->status === 'cancellation_requested' && ! empty( $b->cancellation_requested_at )
+            ? date( 'Y-m-d\TH:i', strtotime( $b->cancellation_requested_at ) )
+            : $now;
+        $unpaid    = $manager->was_never_paid( $b );
+        $external  = in_array( $b->booking_source, [ 'tripadvisor', 'getyourguide' ], true );
+        $tiers     = [];
+
+        if ( $unpaid ) {
+            $none = $this->tt( 'La reserva no tiene ningún cobro: no hay nada que reembolsar.', 'This booking was never charged: nothing to refund.' );
+        } elseif ( $external ) {
+            $none = $this->tt( 'Reserva externa: el reembolso lo gestiona la plataforma de origen.', 'External booking: the refund is handled by the source platform.' );
+        } else {
+            $policy  = $manager->booking_policy( $b );
+            $limits  = $policy->deadlines( (string) $b->tour_date, $policy->uses_hours() ? $manager->booking_start_time( $b ) : null );
+            $charged = $manager->charged_amount( $b );
+            $text    = fn( int $pct ) => sprintf(
+                $this->tt( 'Reembolso del %1$d%%: %2$s.', '%1$d%% refund: %2$s.' ),
+                $pct,
+                \AmirBooking\Core\Currency::format( round( $charged * $pct / 100, 2 ) )
+            );
+            // Nunca más allá del día de la experiencia.
+            $last = $b->tour_date . 'T23:59';
+            $tiers[] = [ 'until' => min( $limits['full']->format( 'Y-m-d\TH:i' ), $last ), 'text' => $text( 100 ) ];
+            if ( $limits['partial'] ) {
+                $tiers[] = [ 'until' => min( $limits['partial']->format( 'Y-m-d\TH:i' ), $last ), 'text' => $text( (int) $policy->partial_pct() ) ];
+            }
+            $none = $this->tt( 'Sin reembolso según la política.', 'No refund per policy.' );
+        }
+
+        $current = $none;
+        foreach ( $tiers as $tier ) {
+            if ( $stored <= $tier['until'] ) {
+                $current = $tier['text'];
+                break;
+            }
+        }
+        ?>
+        <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">
+          <?php echo esc_html( $this->tt( 'Cuándo llegó el pedido', 'When the request arrived' ) ); ?>
+          (<?php echo esc_html( \AmirBooking\Core\CancellationPolicy::timezone()->getName() ); ?>)
+        </label>
+        <input type="datetime-local" name="requested_at" value="<?php echo esc_attr( $stored ); ?>" max="<?php echo esc_attr( $now ); ?>"
+               data-tiers="<?php echo esc_attr( wp_json_encode( $tiers ) ); ?>" data-none="<?php echo esc_attr( $none ); ?>"
+               style="width:100%;border:1px solid #fecaca;border-radius:6px;padding:7px;font-size:13px;box-sizing:border-box;margin-bottom:6px;" />
+        <p style="font-size:13px;color:#1a2e24;margin:0 0 8px;"><strong data-refund-text><?php echo esc_html( $current ); ?></strong></p>
+        <?php
+    }
+
+    /** Aviso de por dónde sale el dinero al cancelar. */
+    private function refund_channel_note( object $b ): string {
+        $manager = new \AmirBooking\Core\BookingManager();
+        $charged = $manager->charged_amount( $b );
+        $manual  = $manager->manual_part( $b, $charged, 100 );
+        if ( $manual <= 0 ) {
+            return $this->tt( 'El reembolso se envía automáticamente a la pasarela de pago. No lo repitas a mano.', 'The refund is sent to the payment gateway automatically. Do not repeat it by hand.' );
+        }
+        if ( $manual >= $charged ) {
+            return $this->tt( 'Esta reserva no tiene un cargo en la pasarela: si corresponde reembolso, devolvelo a mano.', 'This booking has no gateway charge: if a refund is due, return it manually.' );
+        }
+        return sprintf( $this->tt( 'Parte de lo cobrado (%s) no pasó por la pasarela: esa parte se devuelve a mano; el resto sale automáticamente.', 'Part of the amount paid (%s) did not go through the gateway: return that part manually; the rest is refunded automatically.' ), wp_strip_all_tags( \AmirBooking\Core\Currency::format( $manual ) ) );
+    }
+
+    private function refund_result_text( \AmirBooking\Core\BookingResult $result ): string {
+        $amount = \AmirBooking\Core\Currency::format( (float) $result->total_mxn );
+        switch ( $result->refund_outcome ) {
+            case 'sent':
+                return sprintf( $this->tt( 'Reembolso de %s enviado a la pasarela.', 'Refund of %s sent to the payment gateway.' ), $amount );
+            case 'manual':
+                $manual = \AmirBooking\Core\Currency::format( (float) $result->manual_refund_mxn );
+                $sent   = round( (float) $result->total_mxn - (float) $result->manual_refund_mxn, 2 );
+                return sprintf( $this->tt( '⚠️ ATENCIÓN: %s NO salieron por la pasarela. Devolvelos a mano y revisá el Log de pagos.', '⚠️ WARNING: %s did NOT go through the gateway. Return it manually and check the payment log.' ), $manual )
+                    . ( $sent > 0 ? ' ' . sprintf( $this->tt( 'El resto (%s) se envió a la pasarela.', 'The rest (%s) was sent to the gateway.' ), \AmirBooking\Core\Currency::format( $sent ) ) : '' );
+            default:
+                return $this->tt( 'No corresponde reembolso.', 'No refund is due.' );
+        }
+    }
+
+    /** Actualiza el importe al cambiar motivo o fecha, y pide confirmación mostrándolo. */
+    private function render_cancel_script(): void {
+        $confirm = $this->tt( '¿Confirmás la cancelación? El cliente será notificado por email.', 'Confirm the cancellation? The customer will be notified by email.' );
+        ?>
+        <script>
+        document.querySelectorAll('.amir-cancel-form').forEach(function (form) {
+          var reason = form.querySelector('.amir-cancel-reason');
+          var client = form.querySelector('.amir-client-refund');
+          var operator = form.querySelector('.amir-operator-refund');
+          var when = form.querySelector('input[name="requested_at"]');
+          function refresh() {
+            if (reason) {
+              var isClient = reason.value === 'client';
+              client.style.display = isClient ? '' : 'none';
+              operator.style.display = isClient ? 'none' : '';
+              when.disabled = !isClient;
+            }
+            if (!when) return;
+            var tiers = JSON.parse(when.dataset.tiers || '[]');
+            var match = tiers.find(function (t) { return when.value && when.value <= t.until; });
+            when.parentNode.querySelector('input[name="requested_at"] + p [data-refund-text]').textContent = match ? match.text : when.dataset.none;
+          }
+          if (reason) reason.addEventListener('change', refresh);
+          if (when) { when.addEventListener('input', refresh); when.addEventListener('change', refresh); }
+          refresh();
+          form.addEventListener('submit', function (e) {
+            var scope = reason ? (reason.value === 'client' ? client : operator) : form;
+            var amount = scope.querySelector('[data-refund-text]').textContent;
+            if (!window.confirm(amount + '\n\n' + <?php echo wp_json_encode( $confirm ); ?>)) e.preventDefault();
+          });
+        });
+        </script>
+        <?php
     }
 
     private function filter_query_string( array $f ): string {

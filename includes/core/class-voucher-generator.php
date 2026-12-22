@@ -25,6 +25,19 @@ class VoucherGenerator {
     protected string $upload_dir;
     protected string $upload_url;
 
+    /**
+     * true si el último HTML armado por render_pdf_html()/build_cart_document()
+     * vino realmente modificado por el filtro amir_voucher_render_html (un
+     * satélite tiene una plantilla propia guardada para este tipo/idioma) —
+     * decide si generate_with_tcpdf()/CartVoucherGenerator::generate_for_cart()
+     * usan Dompdf en vez de TCPDF (2026-12-01, pedido del cliente: la
+     * personalización con TCPDF "es algo limitada"). Sin plantilla propia el
+     * HTML default nunca cambia, así que esto queda en false y el voucher de
+     * cualquier sitio sin esta personalización sigue exactamente igual que
+     * siempre, con TCPDF.
+     */
+    protected bool $last_render_customized = false;
+
     public function __construct() {
         $dirs             = wp_upload_dir();
         $this->upload_dir = $dirs['basedir'] . '/amir-booking/vouchers/';
@@ -199,6 +212,24 @@ class VoucherGenerator {
             }
         }
 
+        // QR ya embebido como data URI dentro del HTML; no se usa $pdf->Image() por separado
+        $html = $this->build_voucher_html($booking, true);
+
+        // Plantilla personalizada (satélite tourflow-custom-emails, filtro
+        // amir_voucher_render_html) — TCPDF soporta mucho menos CSS que un
+        // navegador (ver docblock de render_pdf_html()); Dompdf se acerca
+        // bastante más a lo que el operador diseña a ojo. El voucher DEFAULT
+        // de TourFlow (sin plantilla propia) nunca entra acá — sigue con
+        // TCPDF exactamente como siempre, cero cambio para esos sitios.
+        if ( $this->last_render_customized ) {
+            $dompdf_path = $this->render_filtered_html_with_dompdf( $html, $filepath );
+            if ( $dompdf_path !== '' ) {
+                return $dompdf_path;
+            }
+            // Dompdf no disponible (vendor/ desactualizado) — seguir con
+            // TCPDF es mejor que no entregar ningún PDF.
+        }
+
         $pdf = new \TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
         $pdf->SetCreator( get_option( 'amir_company_name', 'TourFlow' ) );
         $pdf->SetAuthor( get_option( 'amir_company_name', 'TourFlow' ) );
@@ -208,16 +239,43 @@ class VoucherGenerator {
         $pdf->SetMargins(14, 14, 14);
         $pdf->SetAutoPageBreak(false, 0);
         $pdf->AddPage();
-
-        // QR ya embebido como data URI dentro del HTML; no se usa $pdf->Image() por separado
-        $html = $this->build_voucher_html($booking, true);
         $pdf->writeHTML($html, true, false, true, false, '');
 
         $pdf->Output($filepath, 'F');
         return file_exists($filepath) ? $filepath : '';
     }
 
-    // ── Generación con DOMPDF ─────────────────────────────────────────────
+    /**
+     * Renderiza un documento HTML completo a PDF con Dompdf — SOLO para el
+     * voucher con plantilla personalizada (ver last_render_customized más
+     * arriba). Dompdf soporta mucho más CSS que TCPDF (background-color
+     * directo en cualquier elemento, border-radius, box-shadow, gradientes,
+     * floats) pero sigue sin ser un navegador real: nada de flexbox/grid, y
+     * tablas siguen siendo el layout más confiable para columnas. Devuelve
+     * '' si Dompdf no está instalado (composer sin reinstalar) o si falla —
+     * el caller cae a TCPDF en ese caso, nunca se queda sin PDF.
+     */
+    protected function render_filtered_html_with_dompdf( string $html, string $filepath ): string {
+        if ( ! class_exists( '\Dompdf\Dompdf' ) ) {
+            return '';
+        }
+        try {
+            $dompdf = new \Dompdf\Dompdf( [
+                'isRemoteEnabled'      => true,
+                'isHtml5ParserEnabled' => true,
+                'defaultFont'          => 'DejaVu Sans',
+            ] );
+            $dompdf->setPaper( 'A4', 'portrait' );
+            $dompdf->loadHtml( $html );
+            $dompdf->render();
+            file_put_contents( $filepath, $dompdf->output() );
+        } catch ( \Throwable $e ) {
+            return '';
+        }
+        return file_exists( $filepath ) ? $filepath : '';
+    }
+
+    // ── Generación con DOMPDF (fallback histórico: TCPDF no disponible) ───
 
     private function generate_with_dompdf( object $booking, string $filepath ): string {
         $autoload = AMIR_PLUGIN_DIR . 'vendor/dompdf/autoload.inc.php';
@@ -300,7 +358,7 @@ class VoucherGenerator {
             __( 'Octubre', 'amir-booking' ), __( 'Noviembre', 'amir-booking' ), __( 'Diciembre', 'amir-booking' ),
         ];
         [$y,$m,$d]  = explode('-', $b->tour_date);
-        $date_fmt   = (int)$d . ' ' . $months[(int)$m-1] . ' ' . $y;
+        $date_fmt   = $lang === 'es' ? (int)$d . ' ' . $months[(int)$m-1] . ' ' . $y : $months[(int)$m-1] . ' ' . (int)$d . ', ' . $y;
 
         $fmtTime = function(string $t): string {
             [$h,$mi] = explode(':', $t);
@@ -412,7 +470,7 @@ class VoucherGenerator {
     </div>
     <div class="ref-date">
       <?php esc_html_e( 'Reservado el', 'amir-booking' ); ?><br>
-      <?php echo date('d/m/Y', strtotime($b->created_at)); ?>
+      <?php echo date( ( $b->lang ?: 'es' ) === 'es' ? 'd/m/Y' : 'm/d/Y', strtotime($b->created_at)); ?>
     </div>
   </div>
 
@@ -422,6 +480,15 @@ class VoucherGenerator {
     <div class="info-row"><span class="label"><?php esc_html_e( 'Tour', 'amir-booking' ); ?></span><span class="value"><?php echo esc_html($tour_name); ?></span></div>
     <div class="info-row"><span class="label"><?php esc_html_e( 'Fecha', 'amir-booking' ); ?></span><span class="value"><?php echo $date_fmt; ?></span></div>
     <div class="info-row"><span class="label"><?php esc_html_e( 'Hora de salida', 'amir-booking' ); ?></span><span class="value"><?php echo $fmtTime($b->time_start??'00:00'); ?></span></div>
+    <?php
+    // price_model='fixed_options' (pedido 2026-11-18) — snapshot en la
+    // reserva, no en amir_prices (ver price_option_row() en class-email-dispatcher.php).
+    $opt_label = $lang === 'en' ? ( $b->price_option_label_en ?? '' ) : ( $b->price_option_label_es ?? '' );
+    $opt_label = $opt_label ?: ( $b->price_option_label_es ?? $b->price_option_label_en ?? '' );
+    ?>
+    <?php if ( $opt_label !== '' ) : ?>
+    <div class="info-row"><span class="label"><?php esc_html_e( 'Opción elegida', 'amir-booking' ); ?></span><span class="value"><?php echo esc_html( $opt_label ); ?></span></div>
+    <?php endif; ?>
     <div class="info-row"><span class="label"><?php esc_html_e( 'Personas', 'amir-booking' ); ?></span><span class="value"><?php echo esc_html($pax_str); ?></span></div>
     <div class="info-row"><span class="label"><?php esc_html_e( 'Total pagado', 'amir-booking' ); ?></span><span class="value" style="font-size:14px;color:<?php echo esc_attr($brand_color); ?>;"><?php echo Currency::format((float)$b->total_mxn); ?></span></div>
   </div>
@@ -473,9 +540,16 @@ class VoucherGenerator {
   <div class="section">
     <div class="policy-box">
       <p><strong><?php esc_html_e( 'Política de cancelación', 'amir-booking' ); ?></strong></p>
+      <?php $policy_v = CancellationPolicy::from_json( $b->cancellation_policy ?? null ); ?>
+      <?php if ( $policy_v->is_standard() ) : ?>
       <p>✓ <?php esc_html_e( '7+ días antes: reembolso completo', 'amir-booking' ); ?></p>
       <p>▸ <?php esc_html_e( '3–6 días antes: reembolso del 50%', 'amir-booking' ); ?></p>
       <p>✕ <?php esc_html_e( 'Menos de 3 días: sin reembolso', 'amir-booking' ); ?></p>
+      <?php else : ?>
+      <?php foreach ( $policy_v->lines( $lang ) as $tier_v => $line_v ) : ?>
+      <p><?php echo esc_html( [ 'full' => '✓', 'partial' => '▸', 'none' => '✕' ][ $tier_v ] . ' ' . $line_v ); ?></p>
+      <?php endforeach; ?>
+      <?php endif; ?>
       <p style="margin-top:4px;font-style:italic;"><?php esc_html_e( 'Cancelaciones por clima o mínimo de pasajeros: reembolso completo.', 'amir-booking' ); ?></p>
     </div>
   </div>
@@ -656,7 +730,7 @@ class VoucherGenerator {
         ];
 
         $date_parts = explode('-', $b->tour_date);
-        $date_fmt   = (int)$date_parts[2] . ' ' . $months[ (int)$date_parts[1] - 1 ] . ' ' . $date_parts[0];
+        $date_fmt   = $lang === 'es' ? (int)$date_parts[2] . ' ' . $months[ (int)$date_parts[1] - 1 ] . ' ' . $date_parts[0] : $months[ (int)$date_parts[1] - 1 ] . ' ' . (int)$date_parts[2] . ', ' . $date_parts[0];
 
         $time_raw = isset($b->time_start) ? $b->time_start : '00:00';
         $t_parts  = explode(':', $time_raw);
@@ -782,6 +856,11 @@ class VoucherGenerator {
             sprintf( __( 'Menos de 3 días: %s', 'amir-booking' ), '<b>' . __( 'sin reembolso', 'amir-booking' ) . '</b>' ),
             '<i>' . __( 'Por clima o mínimo de pasajeros: reembolso completo.', 'amir-booking' ) . '</i>',
         );
+        $policy_p = CancellationPolicy::from_json( $b->cancellation_policy ?? null );
+        if ( ! $policy_p->is_standard() ) {
+            $weather = array_pop( $pol );
+            $pol     = array_merge( array_map( 'esc_html', array_values( $policy_p->lines( $lang ) ) ), [ $weather ] );
+        }
         $pol_html = '';
         foreach ( $pol as $p ) {
             $pol_html .= '<div style="font-size:8.5pt;color:#78350f;padding:2px 0;">' . $p . '</div>';
@@ -853,7 +932,7 @@ class VoucherGenerator {
                . '</td>'
                . '<td style="background-color:' . $green . ';padding:10px 14px;text-align:right;" valign="middle">'
                . '<div style="font-size:8pt;color:#fff;">' . $booked_on . '</div>'
-               . '<div style="font-size:10pt;font-weight:bold;color:#fff;">' . date( 'd/m/Y', strtotime( $b->created_at ) ) . '</div>'
+               . '<div style="font-size:10pt;font-weight:bold;color:#fff;">' . date( $lang === 'es' ? 'd/m/Y' : 'm/d/Y', strtotime( $b->created_at ) ) . '</div>'
                . '</td>'
                . '</tr></table>';
 
@@ -910,6 +989,48 @@ class VoucherGenerator {
 
         $html .= '</body></html>';
 
-        return $html;
+        // Punto de extensión para un plugin satélite que quiera reemplazar
+        // la plantilla COMPLETA del voucher PDF (pedido del cliente
+        // 2026-11-19, "el voucher es poco agradable a la vista, ¿se puede
+        // editar con HTML como los emails?") — mismo patrón aditivo que
+        // `amir_email_render_html` en BaseEmail::send(): el default es
+        // justo el HTML que ya se armaba siempre, así que ningún sitio sin
+        // satélite nota la diferencia. $vars trae todo ya resuelto (fecha
+        // formateada, QR y logo como data URI, moneda ya formateada) para
+        // que el satélite no tenga que reimplementar ese cálculo — solo
+        // sustituir {{variable}} en su propia plantilla.
+        //
+        // OJO caller: TCPDF soporta mucho menos CSS/HTML que un navegador o
+        // un cliente de email (sin flexbox/grid, `background-color` debe ir
+        // por <td> y no por <table>, los símbolos Unicode necesitan
+        // font-family:dejavusans — ver comentarios de este mismo método,
+        // bugs reales de 2026-08-22) — un satélite que genere este HTML
+        // debe documentar esa limitación, no asumir que "se ve igual que
+        // en el navegador".
+        $vars = [
+            'booking_ref'    => esc_html( $b->booking_ref ),
+            'customer_name'  => esc_html( $b->customer_name ),
+            'customer_email' => esc_html( $b->customer_email ),
+            'customer_phone' => esc_html( $b->customer_phone ?? '' ),
+            'tour_name'      => esc_html( $tour_name ),
+            'tour_date'      => $date_fmt,
+            'time'           => $t_disp,
+            'people'         => esc_html( $pax_str ),
+            'total'          => Currency::format( (float) $b->total_mxn ),
+            'meeting_point'  => esc_html( $meeting ?: '' ),
+            'maps_url'       => esc_url( $maps_url ),
+            'company_name'   => esc_html( $company_name ),
+            'wa_phone'       => esc_html( $wa ),
+            'site_url'       => esc_url( $site ),
+            'logo_img'       => $logo_uri ? '<img src="' . $logo_uri . '" height="36" alt="' . esc_attr( $company_name ) . '" />' : '',
+            'qr_img'         => $qr_uri ? '<img src="' . $qr_uri . '" width="72" height="72" alt="QR" />' : '',
+            'booked_on'      => date( $lang === 'es' ? 'd/m/Y' : 'm/d/Y', strtotime( $b->created_at ) ),
+            'brand_color'    => $green,
+            'lang'           => $lang,
+        ];
+
+        $filtered                      = apply_filters( 'amir_voucher_render_html', $html, $b, $vars, $this, 'single' );
+        $this->last_render_customized  = ( $filtered !== $html );
+        return $filtered;
     }
 }

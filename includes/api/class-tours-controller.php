@@ -269,22 +269,33 @@ class ToursController {
         global $wpdb;
         $rows = $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT person_type, group_min, group_max, price_mxn, schedule_id, valid_from, valid_until
+                "SELECT id, person_type, group_min, group_max, price_mxn, schedule_id, valid_from, valid_until,
+                        option_name_es, option_name_en, option_desc_es, option_desc_en
                  FROM {$wpdb->prefix}amir_prices
                  WHERE tour_id = %d
                    AND ( valid_from  IS NULL OR valid_from  <= CURDATE() )
                    AND ( valid_until IS NULL OR valid_until >= CURDATE() )
-                 ORDER BY person_type, group_min",
+                 ORDER BY person_type, group_min, id",
                 $tour_id
             )
         ) ?? [];
 
         return array_map( fn( $p ) => [
-            'person_type' => $p->person_type,
-            'group_min'   => $p->group_min  ? (int) $p->group_min  : null,
-            'group_max'   => $p->group_max  ? (int) $p->group_max  : null,
-            'price_mxn'   => (float) $p->price_mxn,
-            'schedule_id' => $p->schedule_id ? (int) $p->schedule_id : null,
+            // Las filas adult/child/baby/group no necesitaban 'id' hasta
+            // ahora — se agrega igual para todas, inofensivo, porque
+            // price_model='fixed_options' (pedido 2026-11-18) sí lo
+            // necesita: es lo que el widget manda como option_id al elegir
+            // una tarjeta (BookingWidget.jsx, StepPeople).
+            'id'             => (int) $p->id,
+            'person_type'    => $p->person_type,
+            'group_min'      => $p->group_min  ? (int) $p->group_min  : null,
+            'group_max'      => $p->group_max  ? (int) $p->group_max  : null,
+            'price_mxn'      => (float) $p->price_mxn,
+            'schedule_id'    => $p->schedule_id ? (int) $p->schedule_id : null,
+            'option_name_es' => $p->option_name_es ?: null,
+            'option_name_en' => $p->option_name_en ?: null,
+            'option_desc_es' => $p->option_desc_es ?: null,
+            'option_desc_en' => $p->option_desc_en ?: null,
         ], $rows );
     }
 
@@ -292,7 +303,7 @@ class ToursController {
         global $wpdb;
         $rows = $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT id, pricing_type, name_es, name_en, content_i18n, price_mxn
+                "SELECT id, pricing_type, name_es, name_en, description_es, description_en, content_i18n, price_mxn
                  FROM {$wpdb->prefix}amir_addons
                  WHERE tour_id = %d AND active = 1
                  ORDER BY sort_order ASC, id ASC",
@@ -303,6 +314,7 @@ class ToursController {
         return array_map( fn( $a ) => [
             'id'           => (int) $a->id,
             'name'         => \AmirBooking\Core\Languages::tour_field( $a, 'name', $lang ),
+            'description'  => (string) \AmirBooking\Core\Languages::tour_field( $a, 'description', $lang ),
             'price_mxn'    => (float) $a->price_mxn,
             'pricing_type' => $a->pricing_type,
         ], $rows );
@@ -410,8 +422,14 @@ class ToursController {
             // widget pide un input de nombre por adulto+niño cuando viene
             // en true (StepDetails). Ver BookingManager::participant_names_error().
             'require_participant_names' => (bool) $r->require_participant_names,
+            // Política de cancelación vigente: tramos + líneas es/en/it, para
+            // que el widget y los frontends externos muestren la misma que se aplica.
+            'cancellation_policy' => \AmirBooking\Core\CancellationPolicy::from_json( $r->cancellation_policy ?? null )->to_api(),
             'max_capacity'     => (int) $r->max_capacity,
             'min_passengers'   => (int) $r->min_passengers,
+            // Totales por salida (todos los horarios de una fecha); 0 = sin uso.
+            'departure_min_pax' => (int) ( $r->departure_min_pax ?? 0 ),
+            'departure_max_pax' => (int) ( $r->departure_max_pax ?? 0 ),
             'languages'        => json_decode( $r->languages ?: '[]', true ),
             'gallery_images'   => json_decode( $r->gallery_images ?: '[]', true ),
             'categories'       => \AmirBooking\Core\Languages::categories( $r ),

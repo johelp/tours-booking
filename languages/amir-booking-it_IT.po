@@ -578,3 +578,81 @@ msgstr "🔄 La tua prenotazione è stata riprogrammata — %s"
 
 msgid "Pago no completado"
 msgstr "Pagamento non completato"
+
+msgid "La política de cancelación no se guardó (se mantiene la anterior). Revisá que el tramo parcial sea más cercano a la salida que el reembolso total, y que el porcentaje esté entre 1 y 99."
+msgstr "La politica di cancellazione non è stata salvata (resta quella precedente). Controlla che la fascia parziale sia più vicina alla partenza del rimborso totale e che la percentuale sia tra 1 e 99."
+
+msgid "Ninguna reserva individual puede tener menos personas que este número (ej. un tour que solo tiene sentido operar en pareja o más). Para exigir un total por salida (ej. 15 personas en el bus) usá \"Mínimo por salida\", más abajo."
+msgstr "Nessuna singola prenotazione può avere meno persone di questo numero (es. un tour che ha senso solo da due persone in su). Per richiedere un totale per partenza (es. 15 persone sul bus) usa \"Minimo per partenza\" più in basso."
+
+msgid "👥 Totales por salida (opcional)"
+msgstr "👥 Totali per partenza (facoltativo)"
+
+msgid "Una <strong>salida</strong> es este tour en una fecha, <strong>sumando todos sus horarios</strong> (ej. un bus con dos puntos de encuentro). Dejá 0 para no usarlo."
+msgstr "Una <strong>partenza</strong> è questo tour in una data, <strong>sommando tutti i suoi orari</strong> (es. un bus con due punti d'incontro). Lascia 0 per non usarlo."
+
+msgid "Cupo máximo por salida"
+msgstr "Capienza massima per partenza"
+
+msgid "Tope compartido entre todos los horarios. La \"Capacidad máxima\" de arriba sigue siendo el tope de cada horario: gana el más ajustado. No aplica a precio por grupo."
+msgstr "Limite condiviso tra tutti gli orari. La \"Capienza massima\" sopra resta il limite di ogni orario: vale il più restrittivo. Non si applica al prezzo per gruppo."
+
+msgid "Mínimo por salida"
+msgstr "Minimo per partenza"
+
+msgid "Solo avisa por email al administrador si la salida no llega con las reservas confirmadas. No bloquea reservas ni cancela nada."
+msgstr "Avvisa solo l'amministratore via email se la partenza non raggiunge il minimo con le prenotazioni confermate. Non blocca prenotazioni né cancella nulla."
+
+msgid "Avisar con cuántos días de anticipación"
+msgstr "Con quanti giorni di anticipo avvisare"
+
+msgid "Si prometés avisar al cliente con 7 días, poné 9 o 10 para tener margen."
+msgstr "Se prometti di avvisare il cliente 7 giorni prima, metti 9 o 10 per avere margine."
+
+msgid "días antes"
+msgstr "giorni prima"
+
+msgid "horas antes"
+msgstr "ore prima"
+
+msgid "↩️ Cancelaciones y reembolsos"
+msgstr "↩️ Cancellazioni e rimborsi"
+
+msgid "Cuánto se devuelve cuando <strong>el cliente</strong> cancela. Las cancelaciones por clima o por mínimo no alcanzado devuelven siempre el 100%. Cada reserva guarda la política vigente al momento de reservar: cambiarla acá no afecta reservas ya hechas."
+msgstr "Quanto si rimborsa quando <strong>il cliente</strong> cancella. Le cancellazioni per meteo o per minimo non raggiunto rimborsano sempre il 100%. Ogni prenotazione conserva la politica in vigore al momento della prenotazione: modificarla qui non cambia le prenotazioni già fatte."
+
+msgid "Estándar: 7 días o más 100% · 3 a 6 días 50% · menos de 3 sin reembolso"
+msgstr "Standard: 7 giorni o più 100% · da 3 a 6 giorni 50% · meno di 3 nessun rimborso"
+
+msgid "Personalizada para este tour"
+msgstr "Personalizzata per questo tour"
+
+msgid "Precargar: 7 días / 48 horas"
+msgstr "Precompila: 7 giorni / 48 ore"
+
+msgid "Precargar: 14 días / 7 días"
+msgstr "Precompila: 14 giorni / 7 giorni"
+
+msgid "Reembolso total (100%) si cancela al menos…"
+msgstr "Rimborso totale (100%) se cancella almeno…"
+
+msgid "Reembolso parcial si cancela al menos…"
+msgstr "Rimborso parziale se cancella almeno…"
+
+msgid "Dejalo vacío si no hay tramo parcial."
+msgstr "Lascia vuoto se non c'è una fascia parziale."
+
+msgid "Porcentaje del reembolso parcial"
+msgstr "Percentuale del rimborso parziale"
+
+msgid "\"Días\" cuenta días de calendario. \"Horas\" cuenta horas exactas hasta la hora de inicio del horario reservado, según la zona horaria de Ajustes → Generales."
+msgstr "\"Giorni\" conta i giorni di calendario. \"Ore\" conta le ore esatte fino all'orario di inizio prenotato, nel fuso orario di Impostazioni → Generali."
+
+msgid "Lo que ve el cliente:"
+msgstr "Cosa vede il cliente:"
+
+msgid "Descripción (ES), opcional"
+msgstr "Descrizione (ES), facoltativa"
+
+msgid "🚌 Salidas"
+msgstr "🚌 Partenze"

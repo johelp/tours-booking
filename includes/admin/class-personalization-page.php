@@ -31,35 +31,38 @@ class PersonalizationPage {
             $this->save_settings();
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $this->tt( 'Personalización guardada.', 'Personalization saved.' ) ) . '</p></div>';
         }
+
+        $is_pro = in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true );
+        $tabs   = [
+            'brand'  => $this->tt( 'Marca', 'Branding' ),
+            'widget' => $this->tt( 'Widget de reserva', 'Booking widget' ),
+        ];
+        if ( $is_pro ) {
+            $tabs['pages'] = $this->tt( 'Ficha del tour', 'Tour pages' );
+        }
+        $tabs['messages'] = $this->tt( 'Email y voucher', 'Email & voucher' );
+        $tabs['legal']    = $this->tt( 'Cancelación y términos', 'Cancellation & terms' );
+        if ( $is_pro ) {
+            $tabs['shortcodes'] = 'Shortcodes';
+        }
+        $active_tab = SettingsUi::active_tab( $tabs );
         ?>
         <div class="wrap ab-admin-wrap">
-        <style>
-        .ab-admin-wrap{max-width:860px}
-        .ab-settings-section{background:#fff;border:1px solid #e1f5ee;border-radius:10px;padding:20px 22px;margin-bottom:20px}
-        .ab-settings-section h3{font-size:15px;font-weight:700;color:#1D9E75;margin:0 0 16px;padding-bottom:10px;border-bottom:1px solid #e1f5ee}
-        .ab-field{margin-bottom:14px}
-        .ab-field label{display:block;font-size:13px;font-weight:600;color:#1a2e24;margin-bottom:5px}
-        .ab-field input,.ab-field select{border:1px solid #c3d9d0;border-radius:6px;padding:8px 11px;font-size:13px;width:100%;max-width:420px;box-sizing:border-box}
-        .ab-field input:focus,.ab-field select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 2px rgba(29,158,117,.15)}
-        .ab-hint{font-size:11px;color:#5a7068;margin-top:3px}
-        .ab-field-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-        </style>
+        <?php SettingsUi::styles(); ?>
 
-        <h1>🎨 <?php echo esc_html( $this->tt( 'Personalización', 'Personalization' ) ); ?></h1>
-        <p style="color:#5a7068;font-size:13px;max-width:70ch;margin-top:-8px;">
-          <?php echo wp_kses_post( sprintf(
-            $this->tt(
-              'Cómo se ve y qué dice el plugin de cara al cliente — colores del widget, marca, y los textos de email/voucher/política. La configuración operativa (pasarelas de pago, moneda, idiomas) vive en %s.',
-              'How the plugin looks and what it says to the customer — widget colors, branding, and the email/voucher/policy texts. Operational settings (payment gateways, currency, languages) live in %s.'
-            ),
-            '<a href="' . esc_url( admin_url('admin.php?page=amir-settings') ) . '">' . esc_html( $this->tt('Configuración','Settings') ) . '</a>'
-          ) ); ?>
-        </p>
+        <h1><?php echo esc_html( $this->tt( 'Personalización', 'Personalization' ) ); ?></h1>
+        <?php
+        SettingsUi::screen_switcher( 'amir-personalization', [
+            'amir-settings'        => [ $this->tt( 'Configuración', 'Settings' ), $this->tt( 'Cómo funciona: cobros, reservas, idiomas e integraciones.', 'How it works: payments, bookings, languages and integrations.' ) ],
+            'amir-personalization' => [ $this->tt( 'Personalización', 'Personalization' ), $this->tt( 'Qué ve tu cliente: marca, widget, emails, voucher y textos.', 'What your customer sees: branding, widget, emails, voucher and texts.' ) ],
+        ] );
+        SettingsUi::tabs( 'amir-personalization', $tabs, $active_tab );
+        ?>
         <form method="post">
           <?php wp_nonce_field('amir_personalization','amir_personalization_nonce'); ?>
 
           <!-- Widget de reserva -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="widget" class="ab-settings-section">
             <h3>🎨 <?php echo esc_html( $this->tt( 'Widget de reserva', 'Booking widget' ) ); ?></h3>
             <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
               <?php echo esc_html( $this->tt( 'Personalización visual de', 'Visual customization of' ) ); ?> <code>[flow_booking]</code> — <?php echo esc_html( $this->tt( 'se aplica al instante, sin recompilar nada.', 'applies instantly, nothing to rebuild.' ) ); ?>
@@ -81,7 +84,7 @@ class PersonalizationPage {
                 <label><?php echo esc_html( $this->tt( 'Tipografía', 'Typography' ) ); ?></label>
                 <select name="amir_widget_font">
                   <?php foreach ( \AmirBooking\Core\WidgetTheme::fonts() as $key => $f ) : ?>
-                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::font_key(), $key ); ?>><?php echo esc_html( $f['label'] ); ?></option>
+                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::font_key(), $key ); ?>><?php echo esc_html( $this->option_label( $f['label'] ) ); ?></option>
                   <?php endforeach; ?>
                 </select>
               </div>
@@ -91,7 +94,7 @@ class PersonalizationPage {
                 <label><?php echo esc_html( $this->tt( 'Tamaño de texto', 'Text size' ) ); ?></label>
                 <select name="amir_widget_font_scale">
                   <?php foreach ( \AmirBooking\Core\WidgetTheme::scales() as $key => $s ) : ?>
-                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::scale_key(), $key ); ?>><?php echo esc_html( $s['label'] ); ?></option>
+                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::scale_key(), $key ); ?>><?php echo esc_html( $this->option_label( $s['label'] ) ); ?></option>
                   <?php endforeach; ?>
                 </select>
                 <p class="ab-hint"><?php echo esc_html( $this->tt( 'Los campos de formulario y los botones nunca bajan de su tamaño mínimo táctil/legible, aunque elijas "Compacto".', 'Form fields and buttons never go below their minimum tap-friendly/legible size, even if you choose "Compact".' ) ); ?></p>
@@ -100,7 +103,7 @@ class PersonalizationPage {
                 <label><?php echo esc_html( $this->tt( 'Radio de esquinas', 'Corner radius' ) ); ?></label>
                 <select name="amir_widget_radius">
                   <?php foreach ( \AmirBooking\Core\WidgetTheme::radii() as $key => $r ) : ?>
-                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::radius_key(), $key ); ?>><?php echo esc_html( $r['label'] ); ?></option>
+                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::radius_key(), $key ); ?>><?php echo esc_html( $this->option_label( $r['label'] ) ); ?></option>
                   <?php endforeach; ?>
                 </select>
               </div>
@@ -118,7 +121,7 @@ class PersonalizationPage {
                 <label><?php echo esc_html( $this->tt( 'Estilo del widget', 'Widget style' ) ); ?></label>
                 <select name="amir_widget_style">
                   <?php foreach ( \AmirBooking\Core\WidgetTheme::styles() as $key => $s ) : ?>
-                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::style_key(), $key ); ?>><?php echo esc_html( $s['label'] ); ?></option>
+                    <option value="<?php echo esc_attr( $key ); ?>" <?php selected( \AmirBooking\Core\WidgetTheme::style_key(), $key ); ?>><?php echo esc_html( $this->option_label( $s['label'] ) ); ?></option>
                   <?php endforeach; ?>
                 </select>
                 <p class="ab-hint"><?php echo esc_html( $this->tt( 'Mismos 7 pasos y la misma lógica de reserva — Fullwidth solo cambia el ancho y la barra de progreso a un estilo más grande, pensado para páginas sin sidebar.', 'Same 7 steps and the same booking logic — Fullwidth only changes the width and the progress bar to a bigger style, meant for pages without a sidebar.' ) ); ?></p>
@@ -128,7 +131,7 @@ class PersonalizationPage {
 
           <?php if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) : ?>
           <!-- Plantilla de detalle de tour — Pro y superior -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="pages" class="ab-settings-section">
             <h3>🖼 <?php echo esc_html( $this->tt( 'Plantilla de detalle de tour', 'Tour detail template' ) ); ?></h3>
             <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
               <?php echo wp_kses_post( $this->tt(
@@ -140,7 +143,7 @@ class PersonalizationPage {
               <label><?php echo esc_html( $this->tt( 'Plantilla activa', 'Active template' ) ); ?></label>
               <select name="amir_tour_template" style="max-width:280px;">
                 <?php foreach ( \AmirBooking\Core\TemplateLoader::tour_template_options() as $key => $label ) : ?>
-                  <option value="<?php echo esc_attr( $key ); ?>" <?php selected( get_option( 'amir_tour_template', 'classic' ), $key ); ?>><?php echo esc_html( $label ); ?></option>
+                  <option value="<?php echo esc_attr( $key ); ?>" <?php selected( get_option( 'amir_tour_template', 'classic' ), $key ); ?>><?php echo esc_html( $this->option_label( $label ) ); ?></option>
                 <?php endforeach; ?>
               </select>
               <p class="ab-hint">
@@ -171,7 +174,7 @@ class PersonalizationPage {
           <?php endif; ?>
 
           <!-- ── Identidad de marca ── -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="brand" class="ab-settings-section">
             <h3>🎨 <?php echo esc_html( $this->tt( 'Identidad de marca', 'Brand identity' ) ); ?></h3>
 
             <!-- Logo -->
@@ -234,99 +237,83 @@ class PersonalizationPage {
                 <label><?php echo esc_html( sprintf( $this->tt( 'Eslogan (%s)', 'Tagline (%s)' ), 'Español' ) ); ?></label>
                 <input type="text" name="amir_company_tagline_es"
                        value="<?php echo esc_attr(get_option('amir_company_tagline_es','')); ?>"
-                       placeholder="Ej: Experiencias en Bacalar · Quintana Roo, México" />
+                       placeholder="Ej: Excursiones en grupos pequeños desde tu ciudad" />
               </div>
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Eslogan (%s)', 'Tagline (%s)' ), 'English' ) ); ?></label>
                 <input type="text" name="amir_company_tagline_en"
                        value="<?php echo esc_attr(get_option('amir_company_tagline_en','')); ?>"
-                       placeholder="Ex: Experiences in Bacalar · Quintana Roo, Mexico" />
+                       placeholder="E.g.: Small-group day trips from your city" />
               </div>
             </div>
 
-            <!-- Prefijo de reserva -->
-            <div class="ab-field-row">
-              <div class="ab-field">
-                <label><?php echo esc_html( $this->tt( 'Prefijo de número de reserva', 'Booking number prefix' ) ); ?></label>
-                <input type="text" name="amir_booking_ref_prefix" maxlength="10"
-                       value="<?php echo esc_attr(get_option('amir_booking_ref_prefix','BK')); ?>"
-                       placeholder="BK" style="width:120px;text-transform:uppercase;" />
-                <p class="ab-hint"><?php echo wp_kses_post( sprintf(
-                  $this->tt( 'Ejemplo: %s. Solo letras y números, sin espacios. Las reservas ya creadas conservan su número actual — esto solo aplica a las nuevas.', 'Example: %s. Letters and numbers only, no spaces. Existing bookings keep their current number — this only applies to new ones.' ),
-                  '<strong>BK-' . date('Y') . '-00001</strong>'
-                ) ); ?></p>
-              </div>
-            </div>
           </div>
 
           <!-- ── Contenido del email ── -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="messages" class="ab-settings-section">
             <h3>📧 <?php echo esc_html( $this->tt( 'Contenido del email de confirmación', 'Confirmation email content' ) ); ?></h3>
-            <p style="font-size:12px;color:#5a7068;margin:0 0 14px;"><?php echo esc_html( $this->tt( 'Una recomendación por línea. Se muestran como lista en el email de confirmación.', 'One recommendation per line. Shown as a list in the confirmation email.' ) ); ?></p>
+            <p style="font-size:12px;color:#5a7068;margin:0 0 14px;"><?php echo esc_html( $this->tt( 'Una recomendación por línea, como lista en el email de confirmación. Si dejás el campo vacío se envía la lista incorporada del plugin, pensada para actividades de agua (traje de baño, protector biodegradable): escribí la tuya.', 'One recommendation per line, shown as a list in the confirmation email. Left empty, the plugin sends its built-in list, written for water activities (swimsuit, biodegradable sunscreen): write your own.' ) ); ?></p>
             <div class="ab-field-row">
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Recomendaciones (%s)', 'Recommendations (%s)' ), 'Español' ) ); ?></label>
-                <textarea name="amir_email_recs_es" rows="7" style="<?php echo $this->input_style_ta(); ?>"
-                          placeholder="Llega 10 minutos antes al punto de encuentro.&#10;Usa ropa cómoda y protector solar biodegradable.&#10;Trae agua y snacks ligeros.&#10;Lleva tu documento de identidad."><?php
-                  echo esc_textarea(get_option('amir_email_recs_es',
-                    "Llega 10 minutos antes al punto de encuentro.\nUsa ropa cómoda y protector solar biodegradable.\nTrae agua y snacks ligeros.\nLleva tu documento de identidad."));
+                <textarea name="amir_email_recs_es" rows="7" class="ab-wide"
+                          placeholder="Llegá 10 minutos antes al punto de encuentro.&#10;Usá calzado cómodo.&#10;Llevá agua."><?php
+                  echo esc_textarea( get_option( 'amir_email_recs_es', '' ) );
                 ?></textarea>
               </div>
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Recomendaciones (%s)', 'Recommendations (%s)' ), 'English' ) ); ?></label>
-                <textarea name="amir_email_recs_en" rows="7" style="<?php echo $this->input_style_ta(); ?>"
-                          placeholder="Arrive 10 minutes before departure.&#10;Wear comfortable clothes and biodegradable sunscreen.&#10;Bring water and light snacks.&#10;Carry a photo ID."><?php
-                  echo esc_textarea(get_option('amir_email_recs_en',
-                    "Arrive 10 minutes before departure.\nWear comfortable clothes and biodegradable sunscreen.\nBring water and light snacks.\nCarry a photo ID."));
+                <textarea name="amir_email_recs_en" rows="7" class="ab-wide"
+                          placeholder="Arrive 10 minutes early at the meeting point.&#10;Wear comfortable shoes.&#10;Bring water."><?php
+                  echo esc_textarea( get_option( 'amir_email_recs_en', '' ) );
                 ?></textarea>
               </div>
             </div>
           </div>
 
           <!-- ── Contenido del voucher PDF ── -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="messages" class="ab-settings-section">
             <h3>📄 <?php echo esc_html( $this->tt( 'Contenido del voucher PDF', 'PDF voucher content' ) ); ?></h3>
-            <p style="font-size:12px;color:#5a7068;margin:0 0 14px;"><?php echo esc_html( $this->tt( 'Una recomendación por línea. Se muestran en la sección "Recuerda llevar" del PDF.', 'One recommendation per line. Shown in the "Remember to bring" section of the PDF.' ) ); ?></p>
+            <p style="font-size:12px;color:#5a7068;margin:0 0 14px;"><?php echo esc_html( $this->tt( 'Una recomendación por línea, en la sección "Recuerda llevar" del PDF. Si dejás el campo vacío se imprime la lista incorporada, pensada para actividades de agua: escribí la tuya.', 'One recommendation per line, in the "Remember to bring" section of the PDF. Left empty, the built-in list is printed, written for water activities: write your own.' ) ); ?></p>
             <div class="ab-field-row">
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Recomendaciones voucher (%s)', 'Voucher recommendations (%s)' ), 'Español' ) ); ?></label>
-                <textarea name="amir_voucher_recs_es" rows="7" style="<?php echo $this->input_style_ta(); ?>"
-                          placeholder="Ropa cómoda y traje de baño&#10;Protector solar biodegradable (obligatorio)&#10;Agua y snacks ligeros"><?php
-                  echo esc_textarea(get_option('amir_voucher_recs_es',
-                    "Ropa cómoda y traje de baño\nProtector solar biodegradable (obligatorio)\nAgua y snacks ligeros\nDocumento de identidad\nCámara en bolsa impermeable\nLlega 10 min antes a tu hora de salida"));
+                <textarea name="amir_voucher_recs_es" rows="7" class="ab-wide"
+                          placeholder="Llegá 10 minutos antes al punto de encuentro.&#10;Usá calzado cómodo.&#10;Llevá agua."><?php
+                  echo esc_textarea( get_option( 'amir_voucher_recs_es', '' ) );
                 ?></textarea>
               </div>
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Recomendaciones voucher (%s)', 'Voucher recommendations (%s)' ), 'English' ) ); ?></label>
-                <textarea name="amir_voucher_recs_en" rows="7" style="<?php echo $this->input_style_ta(); ?>"
-                          placeholder="Comfortable clothes and swimsuit&#10;Biodegradable sunscreen (required)&#10;Water and light snacks"><?php
-                  echo esc_textarea(get_option('amir_voucher_recs_en',
-                    "Comfortable clothes and swimsuit\nBiodegradable sunscreen (required)\nWater and light snacks\nPhoto ID\nCamera in waterproof bag\nArrive 10 min before departure"));
+                <textarea name="amir_voucher_recs_en" rows="7" class="ab-wide"
+                          placeholder="Arrive 10 minutes early at the meeting point.&#10;Wear comfortable shoes.&#10;Bring water."><?php
+                  echo esc_textarea( get_option( 'amir_voucher_recs_en', '' ) );
                 ?></textarea>
               </div>
             </div>
           </div>
 
           <!-- ── Política de cancelación en el widget ── -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="legal" class="ab-settings-section">
             <h3>📋 <?php echo esc_html( $this->tt( 'Política de cancelación (widget de reserva)', 'Cancellation policy (booking widget)' ) ); ?></h3>
             <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
               <?php echo esc_html( $this->tt(
                 'Una línea por renglón. Se muestra en el paso de resumen antes de pagar, junto al checkbox de aceptación. Vacío = se muestran las 3 líneas por defecto ("7+ días: reembolso completo", etc.).',
                 'One line per row. Shown in the summary step before paying, next to the acceptance checkbox. Empty = the 3 default lines are shown ("7+ days: full refund", etc.).'
               ) ); ?>
+              <br><strong><?php echo esc_html( $this->tt( 'Los tours con una política propia (editor del tour) muestran sus propias líneas en lugar de este texto.', 'Tours with their own policy (tour editor) show their own lines instead of this text.' ) ); ?></strong>
             </p>
             <div class="ab-field-row">
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Política (%s)', 'Policy (%s)' ), 'Español' ) ); ?></label>
-                <textarea name="amir_policy_text_es" rows="4" style="<?php echo $this->input_style_ta(); ?>"
+                <textarea name="amir_policy_text_es" rows="4" class="ab-wide"
                           placeholder="✓ 7+ días antes: reembolso completo&#10;▸ 3–6 días antes: reembolso del 50 %&#10;✕ Menos de 3 días: sin reembolso"><?php
                   echo esc_textarea( get_option( 'amir_policy_text_es', '' ) );
                 ?></textarea>
               </div>
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Política (%s)', 'Policy (%s)' ), 'English' ) ); ?></label>
-                <textarea name="amir_policy_text_en" rows="4" style="<?php echo $this->input_style_ta(); ?>"
+                <textarea name="amir_policy_text_en" rows="4" class="ab-wide"
                           placeholder="✓ 7+ days before: full refund&#10;▸ 3–6 days before: 50% refund&#10;✕ Less than 3 days: no refund"><?php
                   echo esc_textarea( get_option( 'amir_policy_text_en', '' ) );
                 ?></textarea>
@@ -335,7 +322,7 @@ class PersonalizationPage {
           </div>
 
           <!-- ── Términos y condiciones en el widget (GDPR: checkbox propio, separado de la cancelación) ── -->
-          <div class="ab-settings-section">
+          <div data-ab-panel="legal" class="ab-settings-section">
             <h3>📜 <?php echo esc_html( $this->tt( 'Términos y condiciones (widget de reserva)', 'Terms and conditions (booking widget)' ) ); ?></h3>
             <p style="font-size:12px;color:#5a7068;margin:0 0 14px;">
               <?php echo esc_html( $this->tt(
@@ -346,14 +333,14 @@ class PersonalizationPage {
             <div class="ab-field-row">
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Términos (%s)', 'Terms (%s)' ), 'Español' ) ); ?></label>
-                <textarea name="amir_terms_text_es" rows="4" style="<?php echo $this->input_style_ta(); ?>"
+                <textarea name="amir_terms_text_es" rows="4" class="ab-wide"
                           placeholder="Al reservar aceptas nuestros términos de servicio y el tratamiento de tus datos personales según nuestra política de privacidad."><?php
                   echo esc_textarea( get_option( 'amir_terms_text_es', '' ) );
                 ?></textarea>
               </div>
               <div class="ab-field">
                 <label><?php echo esc_html( sprintf( $this->tt( 'Términos (%s)', 'Terms (%s)' ), 'English' ) ); ?></label>
-                <textarea name="amir_terms_text_en" rows="4" style="<?php echo $this->input_style_ta(); ?>"
+                <textarea name="amir_terms_text_en" rows="4" class="ab-wide"
                           placeholder="By booking you accept our terms of service and the processing of your personal data per our privacy policy."><?php
                   echo esc_textarea( get_option( 'amir_terms_text_en', '' ) );
                 ?></textarea>
@@ -361,7 +348,12 @@ class PersonalizationPage {
             </div>
           </div>
 
-          <button type="submit" class="button button-primary" style="padding:10px 28px;font-size:14px;"><?php echo esc_html( $this->tt( 'Guardar personalización', 'Save personalization' ) ); ?></button>
+          <?php SettingsUi::save_bar(
+            $this->tt( 'Guardar personalización', 'Save personalization' ),
+            $this->tt( 'Hay cambios sin guardar', 'You have unsaved changes' ),
+            array_values( array_diff( array_keys( $tabs ), [ 'shortcodes' ] ) ),
+            $active_tab
+          ); ?>
         </form>
 
         <?php if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) : ?>
@@ -369,6 +361,7 @@ class PersonalizationPage {
         <?php endif; ?>
 
         </div>
+        <?php SettingsUi::script(); ?>
 
         <script>
         (function(){
@@ -438,6 +431,7 @@ class PersonalizationPage {
                             logoUrl.value = attachment.url;
                             preview.innerHTML = '<img src="' + url + '" style="max-width:118px;max-height:46px;object-fit:contain;" />';
                             if ( removeBtn ) { removeBtn.style.display = ''; }
+                            logoId.dispatchEvent(new Event('ab:changed', { bubbles: true }));
                         });
 
                         mediaFrame.open();
@@ -451,6 +445,7 @@ class PersonalizationPage {
                         logoUrl.value = '';
                         preview.innerHTML = '<span style="font-size:11px;color:#5a7068;"><?php echo esc_js( $this->tt( 'Sin logo', 'No logo' ) ); ?></span>';
                         removeBtn.style.display = 'none';
+                        logoId.dispatchEvent(new Event('ab:changed', { bubbles: true }));
                     });
                 }
             });
@@ -459,8 +454,22 @@ class PersonalizationPage {
         <?php
     }
 
-    private function input_style_ta(): string {
-        return 'width:100%;border:1px solid #c3d9d0;border-radius:6px;padding:8px 11px;font-size:13px;box-sizing:border-box;resize:vertical;';
+    /** Las listas curadas (widget y plantillas) traen sus etiquetas en español. */
+    private function option_label( string $label ): string {
+        $english = [
+            'Sistema (por defecto)'    => 'System (default)',
+            'Compacto'                 => 'Compact',
+            'Normal (por defecto)'     => 'Normal (default)',
+            'Grande'                   => 'Large',
+            'Cuadrado'                 => 'Square',
+            'Redondeado (por defecto)' => 'Rounded (default)',
+            'Muy redondeado'           => 'Extra rounded',
+            'Clásica (compacta)'       => 'Classic (compact)',
+            'Fullwidth (paso ancho)'   => 'Full width (wide steps)',
+            'Clásica'                  => 'Classic',
+            'Inmersiva'                => 'Immersive',
+        ];
+        return isset( $english[ $label ] ) ? $this->tt( $label, $english[ $label ] ) : $label;
     }
 
     /**
@@ -489,7 +498,7 @@ class PersonalizationPage {
         global $wpdb;
         $providers = $wpdb->get_results( "SELECT id, business_name FROM {$wpdb->prefix}amir_providers WHERE active = 1 ORDER BY business_name ASC" );
         ?>
-        <div class="ab-settings-section">
+        <div data-ab-panel="shortcodes" class="ab-settings-section">
           <h3>🧩 <?php echo esc_html( $this->tt( 'Generador de shortcode — grilla de tours', 'Shortcode generator — tour grid' ) ); ?></h3>
           <p style="font-size:12px;color:#5a7068;margin:0 0 16px;">
             <?php echo wp_kses_post( $this->tt(
@@ -845,10 +854,5 @@ class PersonalizationPage {
             }
         }
 
-        // Prefijo de reserva: solo letras/números en mayúscula, sin espacios.
-        if ( isset( $_POST['amir_booking_ref_prefix'] ) ) {
-            $prefix = strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', $_POST['amir_booking_ref_prefix'] ) );
-            update_option( 'amir_booking_ref_prefix', $prefix !== '' ? substr( $prefix, 0, 10 ) : 'BK' );
-        }
     }
 }
