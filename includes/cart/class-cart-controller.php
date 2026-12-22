@@ -125,6 +125,10 @@ class CartController {
 			'source'           => 'direct',
 		];
 
+		// Reintento tras abandonar un intento de pago anterior: se libera lo que ese mismo cliente dejó
+		// retenido (ver PendingExpiry::release_for_customer) para que no choque contra sí mismo.
+		\AmirBooking\Core\PendingExpiry::release_for_customer( (string) $customer['customer_email'] );
+
 		$created_ids   = [];   // todos los booking_id creados — para poder limpiar si algo falla después
 		$payable       = [];   // [ ['result' => BookingResult, 'item_type' => ...], ... ] — items que sí requieren cobro ahora
 		$grand_total   = 0.0;

@@ -269,22 +269,33 @@ class ToursController {
         global $wpdb;
         $rows = $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT person_type, group_min, group_max, price_mxn, schedule_id, valid_from, valid_until
+                "SELECT id, person_type, group_min, group_max, price_mxn, schedule_id, valid_from, valid_until,
+                        option_name_es, option_name_en, option_desc_es, option_desc_en
                  FROM {$wpdb->prefix}amir_prices
                  WHERE tour_id = %d
                    AND ( valid_from  IS NULL OR valid_from  <= CURDATE() )
                    AND ( valid_until IS NULL OR valid_until >= CURDATE() )
-                 ORDER BY person_type, group_min",
+                 ORDER BY person_type, group_min, id",
                 $tour_id
             )
         ) ?? [];
 
         return array_map( fn( $p ) => [
-            'person_type' => $p->person_type,
-            'group_min'   => $p->group_min  ? (int) $p->group_min  : null,
-            'group_max'   => $p->group_max  ? (int) $p->group_max  : null,
-            'price_mxn'   => (float) $p->price_mxn,
-            'schedule_id' => $p->schedule_id ? (int) $p->schedule_id : null,
+            // Las filas adult/child/baby/group no necesitaban 'id' hasta
+            // ahora — se agrega igual para todas, inofensivo, porque
+            // price_model='fixed_options' (pedido 2026-11-18) sí lo
+            // necesita: es lo que el widget manda como option_id al elegir
+            // una tarjeta (BookingWidget.jsx, StepPeople).
+            'id'             => (int) $p->id,
+            'person_type'    => $p->person_type,
+            'group_min'      => $p->group_min  ? (int) $p->group_min  : null,
+            'group_max'      => $p->group_max  ? (int) $p->group_max  : null,
+            'price_mxn'      => (float) $p->price_mxn,
+            'schedule_id'    => $p->schedule_id ? (int) $p->schedule_id : null,
+            'option_name_es' => $p->option_name_es ?: null,
+            'option_name_en' => $p->option_name_en ?: null,
+            'option_desc_es' => $p->option_desc_es ?: null,
+            'option_desc_en' => $p->option_desc_en ?: null,
         ], $rows );
     }
 

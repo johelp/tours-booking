@@ -298,8 +298,111 @@ class EmailDispatcher {
             $mailer->send();
         }
 
-        // Notificar también al admin
-        $this->notify_admin_new_booking( $booking );
+        // Notificar también al admin — misma excepción que el email al
+        // cliente de arriba: un carrito multi-ítem se avisa UNA sola vez,
+        // consolidado, vía notify_admin_cart_confirmed() (enganchado a
+        // flow_cart_confirmed, § CONTRIBUTING.md). Sin este guard, un
+        // carrito de N ítems (tour+habitación+extra) mandaba N emails
+        // "[Nueva reserva]" idénticos salvo por el ítem — pedido del
+        // cliente 2026-11-19 tras notar el mismo ruido que ya se había
+        // corregido del lado del cliente en v5.13.21.
+        if ( empty( $booking->cart_group_id ) || ! empty( $booking->provider_responded_at ) ) {
+            $this->notify_admin_new_booking( $booking );
+        }
+    }
+
+    /**
+     * Aviso único al admin por TODO un carrito confirmado (§ arriba) —
+     * mismo criterio y misma consulta que
+     * TourFlow\Cart\CartConfirmationEmail::send_for() (resuelve nombre de
+     * tour/habitación por idioma), pero en texto plano, sin pasar por
+     * BaseEmail/type_key() — este aviso es interno, nunca debe verse
+     * afectado por una plantilla personalizada del operador
+     * (tourflow-custom-emails). Colgado de flow_cart_confirmed, que ya
+     * dispara una única vez por carrito vía el "único ganador" atómico de
+     * CartController::claim_cart_email() — cero riesgo de duplicarse con
+     * el email al cliente.
+     */
+    public function notify_admin_cart_confirmed( string $cart_group_id ): void {
+        $admin_email = get_option( 'amir_admin_email', get_option( 'admin_email' ) );
+        if ( ! $admin_email ) {
+            return;
+        }
+
+        global $wpdb;
+        $bookings = $wpdb->get_results( $wpdb->prepare(
+            "SELECT b.*, t.name_es AS tour_name_es, t.name_en AS tour_name_en,
+                    s.time_start, s.time_end,
+                    r.name_es AS room_name_es, r.name_en AS room_name_en
+             FROM {$wpdb->prefix}amir_bookings b
+             LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+             LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
+             LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
+             WHERE b.cart_group_id = %s AND b.status IN ('confirmed','pending_provider_approval')
+             ORDER BY b.item_type ASC, b.tour_date ASC",
+            $cart_group_id
+        ) );
+        if ( empty( $bookings ) ) {
+            return;
+        }
+
+        $primary = $bookings[0];
+        $lines   = [];
+        $total   = 0.0;
+        foreach ( $bookings as $i => $b ) {
+            if ( $b->item_type === 'room' ) {
+                $name = $b->room_name_es ?: $b->room_name_en;
+                $date = $b->tour_date . ' → ' . ( $b->check_out_date ?? '' );
+            } elseif ( $b->item_type === 'product' ) {
+                $name = (string) $wpdb->get_var( $wpdb->prepare(
+                    "SELECT name_snapshot FROM {$wpdb->prefix}amir_booking_addons WHERE booking_id = %d LIMIT 1",
+                    $b->id
+                ) );
+                $date = '—';
+            } else {
+                $name = $b->tour_name_es ?: $b->tour_name_en;
+                $date = $b->tour_date . ( $b->time_start ? ' ' . $b->time_start : '' );
+            }
+            $pending = $b->status === 'pending_provider_approval' ? ' [PENDIENTE DE PROVEEDOR]' : '';
+            $lines[] = sprintf(
+                "%d. %s — %s — %s (%d pax) — %s%s",
+                $i + 1,
+                $name,
+                $date,
+                $b->booking_ref,
+                (int) $b->adults + (int) $b->children + (int) $b->babies,
+                \AmirBooking\Core\Currency::format( (float) $b->total_mxn ),
+                $pending
+            );
+            $total += (float) $b->total_mxn;
+        }
+
+        $subject = sprintf(
+            '[Nueva reserva] CARRITO %s — %s (%d ítems)',
+            strtoupper( substr( $cart_group_id, 0, 8 ) ),
+            $primary->customer_name,
+            count( $bookings )
+        );
+
+        $body = sprintf(
+            "Nueva reserva de carrito recibida (%d ítems):\n\n" .
+            "Cliente: %s (%s)\n" .
+            "Teléfono: %s\n\n" .
+            "%s\n\n" .
+            "Total: %s\n" .
+            "Origen: %s\n\n" .
+            "Ver en el panel: %s",
+            count( $bookings ),
+            $primary->customer_name,
+            $primary->customer_email,
+            $primary->customer_phone,
+            implode( "\n", $lines ),
+            \AmirBooking\Core\Currency::format( $total ),
+            $primary->booking_source,
+            admin_url( 'admin.php?page=amir-bookings-list' )
+        );
+
+        wp_mail( $admin_email, $subject, $body );
     }
 
     // ── Recordatorio pre-tour ─────────────────────────────────────────────
@@ -911,6 +1014,8 @@ abstract class BaseEmail {
             'tour'            => [ 'es' => 'Tour',                                     'en' => 'Tour' ],
             'date'            => [ 'es' => 'Fecha',                                    'en' => 'Date' ],
             'time'            => [ 'es' => 'Hora de salida',                           'en' => 'Departure time' ],
+            // price_model='fixed_options' (pedido 2026-11-18) — ej. "Ulivo".
+            'option'          => [ 'es' => 'Opción elegida',                           'en' => 'Chosen option' ],
             'meeting'         => [ 'es' => 'Punto de encuentro',                       'en' => 'Meeting point' ],
             'people'          => [ 'es' => 'Personas',                                 'en' => 'People' ],
             'total'           => [ 'es' => 'Total pagado',                             'en' => 'Total paid' ],
@@ -1002,6 +1107,10 @@ abstract class BaseEmail {
         static $months_en = [ 'January','February','March','April','May','June','July','August','September','October','November','December' ];
         $months = $this->lang === 'es' ? $months_es : $months_en;
         [ $y, $m, $d ] = explode( '-', $date );
+        // Español: "14 Abril 2027". Resto de idiomas: formato americano, "April 14, 2027".
+        if ( $this->lang !== 'es' ) {
+            return $months[ (int)$m - 1 ] . ' ' . (int)$d . ', ' . $y;
+        }
         return (int)$d . ' ' . $months[ (int)$m - 1 ] . ' ' . $y;
     }
 
@@ -1042,6 +1151,29 @@ abstract class BaseEmail {
         return "https://calendar.google.com/calendar/render?action=TEMPLATE&text={$title}&dates={$start}/{$start}&location={$loc}";
     }
 
+    /**
+     * price_model='fixed_options' (pedido del cliente 2026-11-18) — fila
+     * extra en la tabla de confirmación con la opción elegida (ej. "Ulivo"),
+     * leída del snapshot en la reserva (price_option_label_es/en), no de
+     * amir_prices — sigue mostrando lo que el cliente vio y pagó aunque el
+     * operador edite/borre la opción después. Vacía para cualquier reserva
+     * sin opción elegida (el resto de los modelos de precio).
+     */
+    protected function price_option_row(): string {
+        $b = $this->booking;
+        if ( empty( $b->price_option_label_es ) && empty( $b->price_option_label_en ) ) {
+            return '';
+        }
+        $label = $this->lang === 'en'
+            ? ( $b->price_option_label_en ?: $b->price_option_label_es )
+            : ( $b->price_option_label_es ?: $b->price_option_label_en );
+        return '
+          <tr>
+            <td>' . $this->t('option') . '</td>
+            <td>' . esc_html( $label ) . '</td>
+          </tr>';
+    }
+
     protected function booking_info_table(): string {
         $b   = $this->booking;
         $mp  = \AmirBooking\Core\Languages::tour_field( $b, 'meeting_point', $this->lang );
@@ -1063,7 +1195,7 @@ abstract class BaseEmail {
           <tr>
             <td>' . $this->t('time') . '</td>
             <td>' . $this->fmt_time( $b->time_start ?? '00:00' ) . '</td>
-          </tr>
+          </tr>' . $this->price_option_row() . '
           <tr>
             <td>' . $this->t('people') . '</td>
             <td>' . $this->pax_summary() . '</td>
@@ -1137,14 +1269,18 @@ class ConfirmationEmail extends BaseEmail {
                 . '<p>▸ ' . $this->text( 'policy_partial' ) . '</p>'
                 . '<p>✕ ' . $this->text( 'policy_none' ) . '</p></div>';
 
+        // Toggle en Configuración → General (pedido explícito del cliente,
+        // 2026-12-01: "poder desactivar el envío del voucher y solo mantener
+        // el email") — si está apagado, el email sigue con todos sus datos y
+        // el link de estado, solo se oculta el botón de descarga del PDF.
+        $voucher_enabled = get_option( 'amir_voucher_pdf_enabled', '1' ) === '1';
         $pdf_url = rest_url( 'amir/v1/bookings/' . rawurlencode($b->booking_ref) . '/pdf' )
                    . '?token=' . rawurlencode( $b->access_token ?? '' );
 
         $actions = '
-        <p style="text-align:center;margin-top:24px;">
-          <a href="' . esc_url($pdf_url) . '" class="btn">' . $this->t('download_pdf') . '</a>
-          &nbsp;&nbsp;
-          <a href="' . $this->calendar_url() . '" class="btn btn-outline">' . $this->t('add_cal') . '</a>
+        <p style="text-align:center;margin-top:24px;">'
+          . ( $voucher_enabled ? '<a href="' . esc_url($pdf_url) . '" class="btn">' . $this->t('download_pdf') . '</a>&nbsp;&nbsp;' : '' )
+          . '<a href="' . $this->calendar_url() . '" class="btn btn-outline">' . $this->t('add_cal') . '</a>
         </p>
         <p style="text-align:center;font-size:13px;margin-top:12px;">
           <a href="' . esc_url( $this->verify_url() ) . '" style="color:#5a7068;">' . esc_html( $this->t('view_status') ) . '</a>
@@ -1987,5 +2123,60 @@ class BalancePaidEmail extends BaseEmail {
         </div>';
 
         return $intro . $ref_box;
+    }
+}
+
+// ── Mensaje libre del operador al cliente ──────────────────────────────────────
+// Pedido explícito del cliente (2026-11-21), pensando en Piera/Panel rápido:
+// "el operador debe poder enviarle mensajes al cliente". A diferencia de los
+// demás emails de esta clase, el cuerpo entero es texto que el operador
+// escribe en el momento (QuickSection::handle_send_message()) — no hay copia
+// fija que editar desde TourFlow → Emails, así que no suma text_fields().
+// Recibir una respuesta del cliente queda fuera a propósito (pedido explícito
+// del cliente, "más difícil de implementar" — necesitaría un canal de
+// entrada, ej. WhatsApp Business API, agendado para otra sesión).
+class CustomerMessageEmail extends BaseEmail {
+
+    private string $message_text;
+
+    public function __construct( object $booking, string $message_text ) {
+        parent::__construct( $booking );
+        $this->message_text = $message_text;
+    }
+
+    protected function type_key(): string {
+        return 'operator_message';
+    }
+
+    protected function get_subject(): string {
+        return $this->lang === 'en'
+            ? sprintf( 'New message about your booking — %s', $this->booking->booking_ref )
+            : sprintf( 'Nuevo mensaje sobre tu reserva — %s', $this->booking->booking_ref );
+    }
+
+    protected function get_body_content(): string {
+        $b       = $this->booking;
+        $company = get_option( 'amir_company_name', 'TourFlow' );
+        $is_en   = $this->lang === 'en';
+
+        $intro = '<h1>' . ( $is_en ? 'You have a new message 💬' : 'Tenés un mensaje nuevo 💬' ) . '</h1>'
+            . '<p>' . sprintf(
+                $is_en
+                    ? 'Hello <strong>%s</strong>, the team at <strong>%s</strong> sent you a message about your booking <strong>%s</strong>:'
+                    : 'Hola <strong>%s</strong>, el equipo de <strong>%s</strong> te escribió sobre tu reserva <strong>%s</strong>:',
+                esc_html( $b->customer_name ),
+                esc_html( $company ),
+                esc_html( $b->booking_ref )
+            ) . '</p>';
+
+        $message_box = '<div style="background:#f4f7f5;border-radius:8px;padding:16px 20px;margin:16px 0;white-space:pre-wrap;font-size:15px;">'
+            . nl2br( esc_html( $this->message_text ) ) . '</div>';
+
+        $footer_note = '<p style="font-size:13px;color:#5a7068;">' . ( $is_en
+            ? 'If you need to reply, please reach us through our usual contact channels (phone/WhatsApp/email).'
+            : 'Si necesitás responder, escribinos por los medios de contacto habituales (teléfono/WhatsApp/email).'
+        ) . '</p>';
+
+        return $intro . $message_box . $footer_note;
     }
 }

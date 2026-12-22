@@ -42,27 +42,184 @@ defined( 'ABSPATH' ) || exit;
  */
 class QuickSection {
 
-	public static function render( string $base_url, string $lang ): void {
-		$can_view = current_user_can( \AmirBooking\Core\QuickPanelRole::CAP_VIEW )
+	/**
+	 * Bug real reportado por el cliente (2026-11-22): en celular, la barra
+	 * lateral del Panel rápido quedaba literalmente fuera de pantalla, sin
+	 * forma de abrirla — `nav()` del núcleo nunca le sumó el mecanismo de
+	 * drawer (checkbox+hamburguesa+overlay) que el menú completo recibió en
+	 * v5.11.2, porque hasta ahora el rol solo tenía UN ítem de menú. Al
+	 * separar en dos pantallas (pedido explícito del cliente, "mejorar la
+	 * experiencia... al igual que el tour manager"), `ManagerPanel::nav()`
+	 * pasó a usar el MISMO drawer que el menú completo también para este
+	 * rol — ver el comentario ahí.
+	 */
+	private static function check_access(): bool {
+		return current_user_can( \AmirBooking\Core\QuickPanelRole::CAP_VIEW )
 			|| current_user_can( 'manage_amir_booking' ) || current_user_can( 'manage_options' );
-		if ( ! $can_view ) {
+	}
+
+	private static function can_payments(): bool {
+		return current_user_can( \AmirBooking\Core\QuickPanelRole::CAP_PAYMENTS )
+			|| current_user_can( 'manage_amir_booking' ) || current_user_can( 'manage_options' );
+	}
+
+	/** "Dashboard" — solo el resumen de hoy/mañana/pasado mañana, para un vistazo rápido al entrar. */
+	public static function render_dashboard( string $base_url, string $lang ): void {
+		if ( ! self::check_access() ) {
+			wp_die( esc_html( self::tt( $lang, 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
+		}
+		$forecast = self::query_day_summary();
+		?>
+		<main class="tfp-main">
+			<div class="tfp-title-row">
+				<h1>🏠 <?php echo esc_html( self::tt( $lang, 'Panel rápido', 'Quick panel' ) ); ?></h1>
+			</div>
+			<p style="color:#5a7068;font-size:13px;margin:-4px 0 14px;">
+				<?php echo esc_html( self::tt( $lang,
+					'Quién llega, cuándo y con quiénes — sin montos ni precios.',
+					'Who\'s arriving, when, and with whom — no amounts or prices.'
+				) ); ?>
+			</p>
+			<?php self::render_day_summary( $forecast, $lang ); ?>
+		</main>
+		<?php
+	}
+
+	/**
+	 * "Disponibilidad" — solo lectura, pedido explícito del cliente
+	 * (2026-11-24): "visualizar en alguna parte del panel la disponibilidad
+	 * actual de cada producto, para darnos cuenta si hay error en alguna
+	 * temporada o jornada". Reusa `AvailabilityPage::render_readonly()`
+	 * (tours) y `RoomAvailabilityPage::render_readonly()` (habitaciones,
+	 * solo Pro Max) tal cual — mismo motor/calendario que la pantalla
+	 * completa de Disponibilidad, nunca una reimplementación aparte. Sin
+	 * tabla de reglas ni formulario de alta: el Panel rápido sigue sin
+	 * gestionar tours, solo visualiza el resultado.
+	 */
+	public static function render_disponibilidad( string $base_url, string $lang ): void {
+		if ( ! self::check_access() ) {
 			wp_die( esc_html( self::tt( $lang, 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
 		}
 
-		$can_payments = current_user_can( \AmirBooking\Core\QuickPanelRole::CAP_PAYMENTS )
-			|| current_user_can( 'manage_amir_booking' ) || current_user_can( 'manage_options' );
+		$show_rooms = \AmirBooking\Core\Plugin::rooms_enabled();
+		$tab        = ( $show_rooms && ( $_GET['tab'] ?? 'tours' ) === 'rooms' ) ? 'rooms' : 'tours';
+		?>
+		<main class="tfp-main">
+			<div class="tfp-title-row">
+				<h1>🗓 <?php echo esc_html( self::tt( $lang, 'Disponibilidad', 'Availability' ) ); ?></h1>
+			</div>
+			<p style="color:#5a7068;font-size:13px;margin:-4px 0 14px;">
+				<?php echo esc_html( self::tt( $lang,
+					'Solo lectura — para gestionar reglas, pedile a un Tour Manager que entre a TourFlow → Disponibilidad.',
+					'Read-only — to manage rules, ask a Tour Manager to go to TourFlow → Availability.'
+				) ); ?>
+			</p>
+			<?php if ( $show_rooms ) : ?>
+				<div class="tfp-quick-days" style="margin-bottom:18px;">
+					<a class="button<?php echo $tab === 'tours' ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $base_url . '&tab=tours' ); ?>">🏄 <?php echo esc_html( self::tt( $lang, 'Tours', 'Tours' ) ); ?></a>
+					<a class="button<?php echo $tab === 'rooms' ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $base_url . '&tab=rooms' ); ?>">🛏 <?php echo esc_html( self::tt( $lang, 'Habitaciones', 'Rooms' ) ); ?></a>
+				</div>
+			<?php endif; ?>
+			<?php if ( $tab === 'rooms' ) : ?>
+				<?php ( new \TourFlow\Rooms\RoomAvailabilityPage() )->render_readonly( $base_url . '&tab=rooms', $lang ); ?>
+			<?php else : ?>
+				<?php ( new \AmirBooking\Admin\AvailabilityPage() )->render_readonly( $base_url . '&tab=tours', $lang ); ?>
+			<?php endif; ?>
+		</main>
+		<?php
+	}
 
-		$message  = $can_payments ? self::handle_mark_paid( $lang ) : '';
-		$forecast = self::query_day_summary();
+	/**
+	 * "Calendario" — pedido explícito del cliente (2026-11-29): "una vista de
+	 * calendario que permita ver día a día la cantidad de personas para cada
+	 * experiencia y si hay checkins y checkouts... deben poder navegar mes a
+	 * mes", para organizar al equipo. Reusa `CalendarPage::render_readonly()`
+	 * tal cual (mismo motor/HTML que TourFlow → Calendario del panel
+	 * completo, nunca una reimplementación aparte) — seguro para los dos
+	 * roles del Panel rápido sin distinción: ni `render_day_tours()` ni
+	 * `render_day_rooms()` (el detalle de cada día, al hacer clic) muestran
+	 * montos en ningún caso, a diferencia de Reservas — no hace falta gating
+	 * por `$can_payments` acá.
+	 */
+	public static function render_calendario( string $base_url, string $lang ): void {
+		if ( ! self::check_access() ) {
+			wp_die( esc_html( self::tt( $lang, 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
+		}
+		?>
+		<main class="tfp-main">
+			<div class="tfp-title-row">
+				<h1>📅 <?php echo esc_html( self::tt( $lang, 'Calendario', 'Calendar' ) ); ?></h1>
+			</div>
+			<p style="color:#5a7068;font-size:13px;margin:-4px 0 14px;">
+				<?php echo esc_html( self::tt( $lang,
+					'Cantidad de personas por día, para organizar al equipo — sin montos ni precios.',
+					'People count per day, to organize your team — no amounts or prices.'
+				) ); ?>
+			</p>
+			<?php
+			( new \AmirBooking\Admin\CalendarPage() )->render_readonly(
+				$base_url,
+				\TourFlow\Panel\ManagerPanel::url( 'rapido-reservas' ),
+				$lang
+			);
+			?>
+		</main>
+		<?php
+	}
+
+	/** "Reservas" — buscador, filtros de rango, y la lista de tarjetas con las acciones (cobro/mensaje). */
+	public static function render_reservas( string $base_url, string $lang ): void {
+		if ( ! self::check_access() ) {
+			wp_die( esc_html( self::tt( $lang, 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
+		}
+
+		$can_payments = self::can_payments();
+
+		// Cada handler solo actúa si $_POST['tfp_quick_action'] es el suyo —
+		// seguro concatenar, a lo sumo uno de los dos devuelve algo por request.
+		$message = ( $can_payments ? self::handle_mark_paid( $lang ) : '' ) . self::handle_send_message( $lang );
 
 		[ $mode, $from, $until, $days, $is_custom ] = self::resolve_range();
 
-		$rows  = self::query_bookings( $from, $until, $mode, $can_payments );
-		$stats = ( $mode === 'past' || $is_custom ) ? self::query_period_stats( $from, $until ) : null;
+		// "Debemos poder ver cualquier reserva" (pedido explícito del
+		// cliente, 2026-11-21) — buscador por referencia/nombre/email que
+		// ignora el rango de fechas por completo, mismo criterio de
+		// columnas que `query_bookings()` ($can_payments decide si
+		// total_mxn/charge_mxn se traen o no, nunca por accidente).
+		$search = trim( sanitize_text_field( wp_unslash( $_GET['search'] ?? '' ) ) );
+
+		// "Debe permitir listar todas las reservas también, más allá del
+		// buscador" (pedido explícito del cliente, 2026-11-24) — un modo
+		// que ignora el rango de fechas por completo, igual que el
+		// buscador, pero sin necesitar escribir ningún término.
+		$view_all = $search === '' && ( $_GET['view'] ?? '' ) === 'all';
+
+		// "¿Agrupa las reservas? Ejemplo si la persona reservó room y
+		// experiences" (pedido explícito del cliente, 2026-11-24) — mismo
+		// criterio que `BookingsPage` (panel completo): las reservas de un
+		// mismo carrito comparten `cart_group_id`; acá se suma un modo que
+		// muestra SOLO las de un grupo puntual, disparado desde el badge
+		// "+N más de esta compra" de `render_item()`. Tiene prioridad sobre
+		// `search`/`view_all` — no tiene sentido combinarlos.
+		$cart_group_id = trim( sanitize_text_field( wp_unslash( $_GET['cart_group_id'] ?? '' ) ) );
+
+		if ( $cart_group_id !== '' ) {
+			$rows  = self::query_by_cart_group( $cart_group_id, $can_payments );
+			$stats = null;
+		} elseif ( $search !== '' ) {
+			$rows  = self::query_search( $search, $can_payments );
+			$stats = null;
+		} elseif ( $view_all ) {
+			$rows  = self::query_all( $can_payments );
+			$stats = null;
+		} else {
+			$rows  = self::query_bookings( $from, $until, $mode, $can_payments, $is_custom );
+			$stats = ( $mode === 'past' || $is_custom ) ? self::query_period_stats( $from, $until ) : null;
+		}
 
 		self::render_list( compact(
 			'rows', 'base_url', 'lang', 'days', 'mode', 'from', 'until', 'is_custom',
-			'can_payments', 'message', 'forecast', 'stats'
+			'can_payments', 'message', 'stats', 'search', 'view_all', 'cart_group_id'
 		) );
 	}
 
@@ -186,6 +343,42 @@ class QuickSection {
 		return '<div class="notice notice-success"><p>✅ ' . esc_html( self::tt( $lang, 'Saldo marcado como cobrado.', 'Balance marked as collected.' ) ) . '</p></div>';
 	}
 
+	/**
+	 * "El operador debe poder enviarle mensajes al cliente" — pedido
+	 * explícito del cliente (2026-11-21), disponible para los dos roles del
+	 * Panel rápido (no solo el de cobro — es un mensaje, no dinero).
+	 * Reusa `wp_mail()` vía `CustomerMessageEmail` (mismo wrapper de marca
+	 * que el resto de los emails) — sin backend nuevo, sin plugin satélite:
+	 * es texto libre, no una plantilla fija que alguien necesite editar
+	 * desde TourFlow → Emails. Recibir respuesta queda fuera a propósito
+	 * (pedido explícito del cliente, para otra sesión).
+	 */
+	private static function handle_send_message( string $lang ): string {
+		if ( ( $_SERVER['REQUEST_METHOD'] ?? '' ) !== 'POST' || ( $_POST['tfp_quick_action'] ?? '' ) !== 'send_message' ) {
+			return '';
+		}
+		if ( ! check_admin_referer( 'tfp_quick_send_message', 'tfp_quick_nonce', false ) ) {
+			return '<div class="notice notice-error"><p>' . esc_html( self::tt( $lang, 'Sesión expirada, intentá de nuevo.', 'Session expired, try again.' ) ) . '</p></div>';
+		}
+
+		$booking_id = (int) ( $_POST['booking_id'] ?? 0 );
+		$text       = trim( sanitize_textarea_field( wp_unslash( $_POST['message_text'] ?? '' ) ) );
+		$b          = ( new \AmirBooking\Core\BookingManager() )->get_booking( $booking_id );
+		if ( ! $b || empty( $b->customer_email ) ) {
+			return '<div class="notice notice-error"><p>' . esc_html( self::tt( $lang, 'No se encontró la reserva o no tiene email cargado.', 'Booking not found, or it has no email on file.' ) ) . '</p></div>';
+		}
+		if ( $text === '' ) {
+			return '<div class="notice notice-error"><p>' . esc_html( self::tt( $lang, 'Escribí un mensaje antes de enviar.', 'Write a message before sending.' ) ) . '</p></div>';
+		}
+
+		$mailer = new \AmirBooking\Emails\CustomerMessageEmail( $b, $text );
+		$sent   = $mailer->send();
+
+		return $sent
+			? '<div class="notice notice-success"><p>✅ ' . esc_html( self::tt( $lang, 'Mensaje enviado al cliente.', 'Message sent to the customer.' ) ) . '</p></div>'
+			: '<div class="notice notice-error"><p>⚠ ' . esc_html( self::tt( $lang, 'No se pudo enviar — revisá la configuración de correo del sitio.', 'Could not send — check the site\'s email configuration.' ) ) . '</p></div>';
+	}
+
 	// ==================== CONSULTA ====================
 
 	/**
@@ -202,30 +395,146 @@ class QuickSection {
 	 * `$mode='past'` suma `'completed'` al filtro de estado (una reserva
 	 * pasada puede haber quedado marcada así por el cron/reportes) y ordena
 	 * de más reciente a más antigua — lo más útil al revisar historial.
+	 * `$is_custom` (rango libre From/Until) también suma `'completed'`, por
+	 * la misma razón que `query_period_stats()` siempre lo incluye — un
+	 * rango libre puede abarcar tanto pasado como futuro, y filtrar solo por
+	 * `$mode` dejaba la lista vacía mientras las estadísticas del mismo
+	 * rango sí sumaban reservas ya completadas (bug real reportado por el
+	 * cliente, 2026-11-24: "33 personas en tours" pero "No bookings").
+	 *
+	 * Filtro de fecha: una reserva de habitación (`item_type='room'`) entra
+	 * si su check-in (`tour_date`) O su check-out (`check_out_date`) cae en
+	 * el rango — no alcanza con `tour_date` solo, porque una estadía que
+	 * empezó antes del rango y termina dentro de él contaba para
+	 * `query_period_stats()` (que mira `check_out_date`) pero no aparecía
+	 * acá, mismo bug real de arriba.
 	 */
-	private static function query_bookings( string $from, string $until, string $mode, bool $can_payments ): array {
+	private static function query_bookings( string $from, string $until, string $mode, bool $can_payments, bool $is_custom = false ): array {
 		global $wpdb;
 		$money_cols = $can_payments ? ', b.total_mxn, b.charge_mxn' : '';
-		$statuses   = $mode === 'past'
+		$statuses   = ( $mode === 'past' || $is_custom )
 			? [ 'confirmed', 'pending', 'awaiting_payment', 'completed' ]
 			: [ 'confirmed', 'pending', 'awaiting_payment' ];
 		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
 		$order        = $mode === 'past' ? 'DESC' : 'ASC';
 
 		return $wpdb->get_results( $wpdb->prepare(
-			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, b.time_start,
+			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
 			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
 			        b.adults, b.children, b.babies, b.participant_names,
-			        b.status, b.deposit_pct, b.balance_paid_at{$money_cols},
+			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
 			        t.name_es as tour_name_es, t.name_en as tour_name_en,
-			        r.name_es as room_name_es, r.name_en as room_name_en
+			        r.name_es as room_name_es, r.name_en as room_name_en,
+			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+			          WHERE b2.cart_group_id = b.cart_group_id ) as cart_group_count
 			 FROM {$wpdb->prefix}amir_bookings b
 			 LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
 			 LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
-			 WHERE b.tour_date BETWEEN %s AND %s
+			 LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
+			 WHERE ( b.tour_date BETWEEN %s AND %s
+			         OR ( b.item_type = 'room' AND b.check_out_date BETWEEN %s AND %s ) )
 			   AND b.status IN ({$placeholders})
-			 ORDER BY b.tour_date {$order}, b.time_start {$order}",
-			array_merge( [ $from, $until ], $statuses )
+			 ORDER BY b.tour_date {$order}",
+			array_merge( [ $from, $until, $from, $until ], $statuses )
+		) ) ?? [];
+	}
+
+	/**
+	 * "Ver cualquier reserva" (pedido explícito del cliente, 2026-11-21) —
+	 * ignora el rango de fechas por completo, busca por referencia/nombre/
+	 * email (mismo criterio exacto que `BookingsPage::build_where()`, el
+	 * buscador del panel completo — ver ese archivo), y limitado a 50
+	 * resultados, orden más reciente primero. Sin filtro de `status`: una
+	 * reserva cancelada también puede ser lo que alguien está buscando.
+	 */
+	private static function query_search( string $search, bool $can_payments ): array {
+		global $wpdb;
+		$money_cols = $can_payments ? ', b.total_mxn, b.charge_mxn' : '';
+		$like       = '%' . $wpdb->esc_like( $search ) . '%';
+
+		return $wpdb->get_results( $wpdb->prepare(
+			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+			        b.adults, b.children, b.babies, b.participant_names,
+			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+			        t.name_es as tour_name_es, t.name_en as tour_name_en,
+			        r.name_es as room_name_es, r.name_en as room_name_en,
+			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+			          WHERE b2.cart_group_id = b.cart_group_id ) as cart_group_count
+			 FROM {$wpdb->prefix}amir_bookings b
+			 LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+			 LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
+			 LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
+			 WHERE b.booking_ref LIKE %s OR b.customer_name LIKE %s OR b.customer_email LIKE %s
+			 ORDER BY b.tour_date DESC
+			 LIMIT 50",
+			$like, $like, $like
+		) ) ?? [];
+	}
+
+	/**
+	 * "Ver todas las reservas" (pedido explícito del cliente, 2026-11-24,
+	 * más allá del buscador) — mismas columnas/criterio que
+	 * `query_bookings()`, sin ningún filtro de fecha. `LIMIT 200` (más
+	 * generoso que el buscador, que trae 50, porque acá no hay ningún
+	 * término que acote el resultado) — evita que un sitio con miles de
+	 * reservas históricas arme una respuesta sin límite.
+	 */
+	private static function query_all( bool $can_payments ): array {
+		global $wpdb;
+		$money_cols = $can_payments ? ', b.total_mxn, b.charge_mxn' : '';
+		$statuses   = [ 'confirmed', 'pending', 'awaiting_payment', 'completed' ];
+		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+
+		return $wpdb->get_results( $wpdb->prepare(
+			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+			        b.adults, b.children, b.babies, b.participant_names,
+			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+			        t.name_es as tour_name_es, t.name_en as tour_name_en,
+			        r.name_es as room_name_es, r.name_en as room_name_en,
+			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+			          WHERE b2.cart_group_id = b.cart_group_id ) as cart_group_count
+			 FROM {$wpdb->prefix}amir_bookings b
+			 LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+			 LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
+			 LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
+			 WHERE b.status IN ({$placeholders})
+			 ORDER BY b.tour_date DESC
+			 LIMIT 200",
+			$statuses
+		) ) ?? [];
+	}
+
+	/**
+	 * "¿Agrupa las reservas? Ejemplo si la persona reservó room y
+	 * experiences" (pedido explícito del cliente, 2026-11-24) — todas las
+	 * reservas de un mismo `cart_group_id`, sin filtro de fecha ni status
+	 * (una compra puede tener un ítem confirmado y otro pendiente de
+	 * aprobación de proveedor, por ejemplo — se quiere ver la compra
+	 * completa, no una parte). Disparado desde el badge "+N más de esta
+	 * compra" de `render_item()`.
+	 */
+	private static function query_by_cart_group( string $cart_group_id, bool $can_payments ): array {
+		global $wpdb;
+		$money_cols = $can_payments ? ', b.total_mxn, b.charge_mxn' : '';
+
+		return $wpdb->get_results( $wpdb->prepare(
+			"SELECT b.id, b.booking_ref, b.item_type, b.tour_date, b.check_out_date, s.time_start,
+			        b.customer_name, b.customer_phone, b.customer_email, b.special_requests,
+			        b.adults, b.children, b.babies, b.participant_names,
+			        b.status, b.deposit_pct, b.balance_paid_at, b.cart_group_id{$money_cols},
+			        t.name_es as tour_name_es, t.name_en as tour_name_en,
+			        r.name_es as room_name_es, r.name_en as room_name_en,
+			        ( SELECT COUNT(*) FROM {$wpdb->prefix}amir_bookings b2
+			          WHERE b2.cart_group_id = b.cart_group_id ) as cart_group_count
+			 FROM {$wpdb->prefix}amir_bookings b
+			 LEFT JOIN {$wpdb->prefix}amir_tours t ON t.id = b.tour_id
+			 LEFT JOIN {$wpdb->prefix}flow_rooms r ON r.id = b.room_id
+			 LEFT JOIN {$wpdb->prefix}amir_tour_schedules s ON s.id = b.schedule_id
+			 WHERE b.cart_group_id = %s
+			 ORDER BY b.tour_date ASC",
+			$cart_group_id
 		) ) ?? [];
 	}
 
@@ -234,16 +543,17 @@ class QuickSection {
 	/**
 	 * @param array{rows:array,base_url:string,lang:string,days:int,mode:string,
 	 *   from:string,until:string,is_custom:bool,can_payments:bool,message:string,
-	 *   forecast:array,stats:?array} $a
+	 *   stats:?array,search:string,view_all:bool,cart_group_id:string} $a
 	 */
 	private static function render_list( array $a ): void {
 		[ 'rows' => $rows, 'base_url' => $base_url, 'lang' => $lang, 'days' => $days, 'mode' => $mode,
 		  'from' => $from, 'until' => $until, 'is_custom' => $is_custom, 'can_payments' => $can_payments,
-		  'message' => $message, 'forecast' => $forecast, 'stats' => $stats ] = $a;
+		  'message' => $message, 'stats' => $stats, 'search' => $search, 'view_all' => $view_all,
+		  'cart_group_id' => $cart_group_id ] = $a;
 		?>
 		<main class="tfp-main">
 			<div class="tfp-title-row">
-				<h1>📋 <?php echo esc_html( self::tt( $lang, 'Panel rápido', 'Quick panel' ) ); ?></h1>
+				<h1>📋 <?php echo esc_html( self::tt( $lang, 'Reservas', 'Bookings' ) ); ?></h1>
 			</div>
 
 			<?php echo $message; // ya viene escapado en handle_mark_paid() ?>
@@ -261,39 +571,88 @@ class QuickSection {
 				); ?>
 			</p>
 
-			<?php self::render_day_summary( $forecast, $lang ); ?>
+			<?php $clean_url = remove_query_arg( [ 'from', 'until', 'search', 'view', 'cart_group_id' ], $base_url ); ?>
 
-			<?php $clean_url = remove_query_arg( [ 'from', 'until' ], $base_url ); ?>
+			<?php // "Ver cualquier reserva" (pedido explícito 2026-11-21) — ignora
+			      // el rango de fechas, busca por referencia/nombre/email. ?>
+			<div class="tfp-card">
+				<h2>🔎 <?php echo esc_html( self::tt( $lang, 'Buscar una reserva', 'Search a booking' ) ); ?></h2>
+				<form method="get" class="tfp-quick-search" action="<?php echo esc_url( get_site_url( null, '/index.php' ) ); ?>">
+					<input type="hidden" name="<?php echo esc_attr( \TourFlow\Panel\ManagerPanel::QUERY_VAR ); ?>" value="rapido-reservas" />
+					<input type="search" name="search" value="<?php echo esc_attr( $search ); ?>"
+						placeholder="<?php echo esc_attr( self::tt( $lang, 'Referencia, nombre o email…', 'Reference, name or email…' ) ); ?>" />
+					<button type="submit" class="button button-primary"><?php echo esc_html( self::tt( $lang, 'Buscar', 'Search' ) ); ?></button>
+				</form>
+				<p style="color:#5a7068;font-size:12.5px;margin:8px 0 0;">
+					<?php echo esc_html( self::tt( $lang,
+						'Busca en cualquier fecha (pasada o futura), sin importar el rango de abajo.',
+						'Searches any date (past or future), regardless of the range below.'
+					) ); ?>
+				</p>
+			</div>
+
+			<?php if ( $cart_group_id !== '' ) : ?>
+				<p class="tfp-quick-range-hint">
+					🛒 <?php echo esc_html( self::tt( $lang, 'Mostrando todas las reservas de esta misma compra.', 'Showing every booking from this same purchase.' ) ); ?>
+					<a href="<?php echo esc_url( $clean_url ); ?>"><?php echo esc_html( self::tt( $lang, '✕ Volver', '✕ Back' ) ); ?></a>
+				</p>
+			<?php elseif ( $search !== '' ) : ?>
+				<p class="tfp-quick-range-hint">
+					<?php echo esc_html( sprintf( self::tt( $lang, 'Resultados para "%s".', 'Results for "%s".' ), $search ) ); ?>
+					<a href="<?php echo esc_url( $clean_url ); ?>"><?php echo esc_html( self::tt( $lang, '✕ Limpiar búsqueda', '✕ Clear search' ) ); ?></a>
+				</p>
+			<?php else : ?>
 			<div class="tfp-card">
 				<h2><?php echo esc_html( self::tt( $lang, 'Ver reservas', 'View bookings' ) ); ?></h2>
 
 				<div class="tfp-quick-days">
 					<a href="<?php echo esc_url( add_query_arg( [ 'mode' => 'upcoming' ], $clean_url ) ); ?>"
-					   class="button <?php echo ( $mode === 'upcoming' && ! $is_custom ) ? 'button-primary' : ''; ?>">🔜 <?php echo esc_html( self::tt( $lang, 'Próximas', 'Upcoming' ) ); ?></a>
+					   class="button <?php echo ( $mode === 'upcoming' && ! $is_custom && ! $view_all ) ? 'button-primary' : ''; ?>">🔜 <?php echo esc_html( self::tt( $lang, 'Próximas', 'Upcoming' ) ); ?></a>
 					<a href="<?php echo esc_url( add_query_arg( [ 'mode' => 'past' ], $clean_url ) ); ?>"
-					   class="button <?php echo ( $mode === 'past' && ! $is_custom ) ? 'button-primary' : ''; ?>">🕑 <?php echo esc_html( self::tt( $lang, 'Pasadas', 'Past' ) ); ?></a>
+					   class="button <?php echo ( $mode === 'past' && ! $is_custom && ! $view_all ) ? 'button-primary' : ''; ?>">🕑 <?php echo esc_html( self::tt( $lang, 'Pasadas', 'Past' ) ); ?></a>
+					<?php // "Debe permitir listar todas las reservas también, más allá
+					      // del buscador" (pedido explícito del cliente, 2026-11-24). ?>
+					<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'all' ], $clean_url ) ); ?>"
+					   class="button <?php echo $view_all ? 'button-primary' : ''; ?>">📜 <?php echo esc_html( self::tt( $lang, 'Todas', 'All' ) ); ?></a>
 				</div>
 
-				<div class="tfp-quick-days">
-					<?php foreach ( [ 7, 14, 30, 60 ] as $d ) : ?>
-						<a href="<?php echo esc_url( add_query_arg( [ 'days' => $d, 'mode' => $mode ], $clean_url ) ); ?>"
-						   class="button <?php echo ( $d === $days && ! $is_custom ) ? 'button-primary' : ''; ?>"><?php echo esc_html( sprintf(
-							$mode === 'past' ? self::tt( $lang, 'Últimos %d días', 'Last %d days' ) : self::tt( $lang, 'Próximos %d días', 'Next %d days' ),
-							$d
-						) ); ?></a>
-					<?php endforeach; ?>
-				</div>
+				<?php if ( ! $view_all ) : ?>
+				<?php
+				// Optimización de la vista de Reservas (pedido explícito del
+				// cliente, 2026-11-29: "optimiza la vista de Bookings") — los
+				// botones de 7/14/30/60 días + el rango libre quedaban SIEMPRE
+				// visibles junto al toggle Próximas/Pasadas/Todas, ~10
+				// controles de golpe antes de llegar a una sola reserva.
+				// Colapsados detrás de un acordeón (mismo patrón ya usado en
+				// "Enviarle un mensaje" de cada tarjeta, `.tfp-quick-message`)
+				// — abierto solo si ya hay un rango libre activo, para que el
+				// cliente vea los valores que eligió sin tener que reabrirlo.
+				?>
+				<details class="tfp-quick-advanced"<?php echo $is_custom ? ' open' : ''; ?>>
+					<summary><?php echo esc_html( self::tt( $lang, '🔧 Más opciones de rango', '🔧 More range options' ) ); ?></summary>
 
-				<form method="get" class="tfp-quick-range" action="<?php echo esc_url( home_url( '/' ) ); ?>">
-					<input type="hidden" name="<?php echo esc_attr( \TourFlow\Panel\ManagerPanel::QUERY_VAR ); ?>" value="rapido" />
-					<label><?php echo esc_html( self::tt( $lang, 'Desde', 'From' ) ); ?>
-						<input type="date" name="from" value="<?php echo esc_attr( $is_custom ? $from : '' ); ?>" />
-					</label>
-					<label><?php echo esc_html( self::tt( $lang, 'Hasta', 'Until' ) ); ?>
-						<input type="date" name="until" value="<?php echo esc_attr( $is_custom ? $until : '' ); ?>" />
-					</label>
-					<button type="submit" class="button"><?php echo esc_html( self::tt( $lang, 'Ver rango', 'View range' ) ); ?></button>
-				</form>
+					<div class="tfp-quick-days">
+						<?php foreach ( [ 7, 14, 30, 60 ] as $d ) : ?>
+							<a href="<?php echo esc_url( add_query_arg( [ 'days' => $d, 'mode' => $mode ], $clean_url ) ); ?>"
+							   class="button <?php echo ( $d === $days && ! $is_custom ) ? 'button-primary' : ''; ?>"><?php echo esc_html( sprintf(
+								$mode === 'past' ? self::tt( $lang, 'Últimos %d días', 'Last %d days' ) : self::tt( $lang, 'Próximos %d días', 'Next %d days' ),
+								$d
+							) ); ?></a>
+						<?php endforeach; ?>
+					</div>
+
+					<?php // site_url('index.php'), no home_url('/') — mismo bug real que ManagerPanel::url(), ver ese comentario (la raíz "/" cae en la regla de .htaccess que redirige book.* al sitio público). ?>
+					<form method="get" class="tfp-quick-range" action="<?php echo esc_url( get_site_url( null, '/index.php' ) ); ?>">
+						<input type="hidden" name="<?php echo esc_attr( \TourFlow\Panel\ManagerPanel::QUERY_VAR ); ?>" value="rapido-reservas" />
+						<label><?php echo esc_html( self::tt( $lang, 'Desde', 'From' ) ); ?>
+							<input type="date" name="from" value="<?php echo esc_attr( $is_custom ? $from : '' ); ?>" />
+						</label>
+						<label><?php echo esc_html( self::tt( $lang, 'Hasta', 'Until' ) ); ?>
+							<input type="date" name="until" value="<?php echo esc_attr( $is_custom ? $until : '' ); ?>" />
+						</label>
+						<button type="submit" class="button"><?php echo esc_html( self::tt( $lang, 'Ver rango', 'View range' ) ); ?></button>
+					</form>
+				</details>
 
 				<p class="tfp-quick-range-hint">
 					<?php echo esc_html( sprintf(
@@ -301,7 +660,16 @@ class QuickSection {
 						self::fmt_date( $from, $lang ), self::fmt_date( $until, $lang )
 					) ); ?>
 				</p>
+				<?php else : ?>
+				<p class="tfp-quick-range-hint">
+					<?php echo esc_html( self::tt( $lang,
+						'Mostrando todas las reservas, sin importar la fecha (máx. 200, más recientes primero).',
+						'Showing every booking, regardless of date (max 200, most recent first).'
+					) ); ?>
+				</p>
+				<?php endif; ?>
 			</div>
+			<?php endif; ?>
 
 			<?php if ( $stats ) : ?>
 				<div class="tfp-card">
@@ -314,10 +682,21 @@ class QuickSection {
 			<?php endif; ?>
 
 			<?php if ( empty( $rows ) ) : ?>
-				<p><?php echo esc_html( self::tt( $lang, 'No hay reservas en este rango de fechas.', 'No bookings in this date range.' ) ); ?></p>
+				<p><?php echo esc_html( $search !== ''
+					? self::tt( $lang, 'No se encontraron reservas con esa búsqueda.', 'No bookings matched that search.' )
+					: self::tt( $lang, 'No hay reservas en este rango de fechas.', 'No bookings in this date range.' )
+				); ?></p>
 			<?php else : ?>
+				<?php // Conteo de resultados (pedido explícito del cliente,
+				      // 2026-11-29: "optimiza la vista de Bookings") — antes
+				      // había que contar tarjetas a ojo para saber cuántas
+				      // reservas trajo el filtro/búsqueda actual. ?>
+				<p class="tfp-quick-range-hint"><?php echo esc_html( sprintf(
+					self::tt( $lang, 'Mostrando %d reserva(s).', 'Showing %d booking(s).' ),
+					count( $rows )
+				) ); ?></p>
 			<div class="tfp-quick-list">
-				<?php foreach ( $rows as $b ) : self::render_item( $b, $lang, $can_payments ); endforeach; ?>
+				<?php foreach ( $rows as $b ) : self::render_item( $b, $lang, $can_payments, $base_url, $cart_group_id !== '' ); endforeach; ?>
 			</div>
 			<?php endif; ?>
 		</main>
@@ -366,7 +745,7 @@ class QuickSection {
 	 * al ser una vista nueva sin nada que reusar, se evita esa muleta desde
 	 * el diseño: una columna siempre, en cualquier ancho, sin media query.
 	 */
-	private static function render_item( object $b, string $lang, bool $can_payments ): void {
+	private static function render_item( object $b, string $lang, bool $can_payments, string $base_url = '', bool $in_cart_group = false ): void {
 		$activity = $lang === 'en'
 			? ( $b->tour_name_en ?: $b->room_name_en ?: $b->tour_name_es ?: $b->room_name_es ?: $b->booking_ref )
 			: ( $b->tour_name_es ?: $b->room_name_es ?: $b->booking_ref );
@@ -386,6 +765,14 @@ class QuickSection {
 			</div>
 			<div class="tfp-quick-item-activity"><?php echo esc_html( $activity ); ?></div>
 			<div class="tfp-quick-item-ref"><?php echo esc_html( $b->booking_ref ); ?></div>
+			<?php if ( ! $in_cart_group && ! empty( $b->cart_group_id ) && (int) ( $b->cart_group_count ?? 1 ) > 1 ) : ?>
+				<a class="tfp-quick-item-cart-badge" href="<?php echo esc_url( add_query_arg( [ 'cart_group_id' => $b->cart_group_id ], remove_query_arg( [ 'search', 'view', 'from', 'until' ], $base_url ) ) ); ?>">
+					🛒 <?php echo esc_html( sprintf(
+						self::tt( $lang, '+%d más de esta compra', '+%d more from this purchase' ),
+						(int) $b->cart_group_count - 1
+					) ); ?>
+				</a>
+			<?php endif; ?>
 			<div class="tfp-quick-item-people"><?php echo self::participants_cell( $b, $lang ); // ya escapado adentro ?></div>
 			<?php $contact = self::contact_line( $b ); ?>
 			<?php if ( $contact !== '' ) : ?>
@@ -414,6 +801,18 @@ class QuickSection {
 			</div>
 			<?php if ( $can_payments ) : ?>
 				<div class="tfp-quick-item-money"><?php echo self::money_line( $b, $lang ); // ya escapado adentro ?></div>
+			<?php endif; ?>
+			<?php if ( ! empty( $b->customer_email ) ) : ?>
+				<details class="tfp-quick-message">
+					<summary>💬 <?php echo esc_html( self::tt( $lang, 'Enviarle un mensaje', 'Send a message' ) ); ?></summary>
+					<form method="post">
+						<?php wp_nonce_field( 'tfp_quick_send_message', 'tfp_quick_nonce' ); ?>
+						<input type="hidden" name="tfp_quick_action" value="send_message" />
+						<input type="hidden" name="booking_id" value="<?php echo (int) $b->id; ?>" />
+						<textarea name="message_text" rows="3" required placeholder="<?php echo esc_attr( self::tt( $lang, 'Escribí tu mensaje para el cliente…', 'Write your message for the customer…' ) ); ?>"></textarea>
+						<button type="submit" class="button tfp-quick-btn"><?php echo esc_html( self::tt( $lang, 'Enviar por email', 'Send by email' ) ); ?></button>
+					</form>
+				</details>
 			<?php endif; ?>
 		</div>
 		<?php

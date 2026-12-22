@@ -45,6 +45,11 @@ final class Plugin {
         }
         if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Cart\CartConfirmationEmail::class ) ) {
             add_action( 'flow_cart_confirmed', [ \TourFlow\Cart\CartConfirmationEmail::class, 'send_for' ] );
+            // Aviso al admin consolidado por carrito (pedido del cliente
+            // 2026-11-19) — mismo hook, mismo "único ganador" que ya evita
+            // duplicados; send_confirmation() suprime el aviso individual
+            // por ítem cuando hay cart_group_id, ver class-email-dispatcher.php.
+            add_action( 'flow_cart_confirmed', [ new \AmirBooking\Emails\EmailDispatcher(), 'notify_admin_cart_confirmed' ] );
         }
 
         // Google Calendar, un solo sentido (Pro Max, § 15.4/§ 16 CONTRIBUTING.md).

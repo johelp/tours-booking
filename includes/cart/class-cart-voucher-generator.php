@@ -28,6 +28,18 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 			return $filepath;
 		}
 
+		$html = $this->render_cart_html( $bookings, $cart_group_id );
+
+		// Plantilla personalizada (filtro amir_voucher_render_html) — mismo
+		// criterio que VoucherGenerator::generate_with_tcpdf(): Dompdf en vez
+		// de TCPDF solo cuando el satélite reemplazó el HTML de verdad.
+		if ( $this->last_render_customized ) {
+			$dompdf_path = $this->render_filtered_html_with_dompdf( $html, $filepath );
+			if ( $dompdf_path !== '' ) {
+				return $dompdf_path;
+			}
+		}
+
 		if ( $this->ensure_tcpdf_loaded() ) {
 			$pdf = new \TCPDF( 'P', 'mm', 'A4', true, 'UTF-8', false );
 			$pdf->SetCreator( get_option( 'amir_company_name', 'TourFlow' ) );
@@ -37,7 +49,7 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 			$pdf->SetMargins( 14, 14, 14 );
 			$pdf->SetAutoPageBreak( true, 14 );
 			$pdf->AddPage();
-			$pdf->writeHTML( $this->render_cart_html( $bookings, $cart_group_id ), true, false, true, false, '' );
+			$pdf->writeHTML( $html, true, false, true, false, '' );
 			$pdf->Output( $filepath, 'F' );
 			if ( file_exists( $filepath ) ) {
 				return $filepath;
@@ -46,7 +58,7 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 
 		// Fallback: HTML descargable (mismo criterio que VoucherGenerator::generate_html_fallback()).
 		$html_path = str_replace( '.pdf', '.html', $filepath );
-		file_put_contents( $html_path, $this->render_cart_html( $bookings, $cart_group_id ) );
+		file_put_contents( $html_path, $html );
 		return $html_path;
 	}
 
@@ -238,9 +250,11 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 				. '</div>';
 		}
 
+		$items_html = '';
 		foreach ( $confirmed_items as $i => $b ) {
-			$html .= $this->render_item_section( $b, $i + 1, $is_en, $green );
+			$items_html .= $this->render_item_section( $b, $i + 1, $is_en, $green );
 		}
+		$html .= $items_html;
 
 		if ( $pending_count > 0 ) {
 			$html .= '<div style="background:#fffbeb;border-left:3px solid #BA7517;padding:10px 14px;margin-bottom:14px;font-size:9pt;color:#78350f;">'
@@ -254,18 +268,20 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 				. '</div>';
 		}
 
+		$addons_html = '';
 		if ( ! empty( $addons ) ) {
-			$html .= '<div style="font-size:8pt;font-weight:bold;text-transform:uppercase;color:' . $green . ';border-bottom:1px solid #c8ead9;padding-bottom:3px;margin-bottom:6px;">'
+			$addons_html .= '<div style="font-size:8pt;font-weight:bold;text-transform:uppercase;color:' . $green . ';border-bottom:1px solid #c8ead9;padding-bottom:3px;margin-bottom:6px;">'
 				. ( $is_en ? 'Extras' : 'Extras' ) . '</div>';
-			$html .= '<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e1f5ee;margin-bottom:14px;">';
+			$addons_html .= '<table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e1f5ee;margin-bottom:14px;">';
 			foreach ( $addons as $i => $a ) {
 				$bg    = ( $i % 2 === 0 ) ? '#ffffff' : '#f5f9f7';
 				$label = esc_html( $a->name_snapshot ) . ( $a->qty > 1 ? ' × ' . (int) $a->qty : '' );
-				$html .= '<tr style="background:' . $bg . ';"><td style="padding:5px 8px;font-size:9pt;">' . $label . '</td>'
+				$addons_html .= '<tr style="background:' . $bg . ';"><td style="padding:5px 8px;font-size:9pt;">' . $label . '</td>'
 					. '<td style="padding:5px 8px;font-weight:bold;font-size:9pt;text-align:right;">' . \AmirBooking\Core\Currency::format( (float) $a->total_mxn ) . '</td></tr>';
 			}
-			$html .= '</table>';
+			$addons_html .= '</table>';
 		}
+		$html .= $addons_html;
 
 		// Footer con datos de contacto — faltaba del todo antes (el voucher
 		// combinado terminaba abrupto justo después del último ítem, sin
@@ -281,7 +297,41 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 			. '</tr></table>';
 
 		$html .= '</body></html>';
-		return $html;
+
+		// Mismo punto de extensión que VoucherGenerator::render_pdf_html()
+		// (ver ese comentario para el detalle completo) — pero acá el
+		// 5º argumento es 'cart' en vez de 'voucher', mismo criterio que
+		// CartConfirmationEmail::type_key() para el email ('confirmation'
+		// vs 'cart_confirmation'): un satélite puede tener una plantilla
+		// distinta para el voucher de un carrito de N ítems (items_html ya
+		// viene armado, no una sola reserva) que para el individual.
+		// IMPORTANTE: en Pro Max el checkout de carrito es el único camino
+		// incluso para un solo tour (§ CONTRIBUTING.md) — un satélite que
+		// solo cubra el tipo 'voucher' nunca se va a ver en la práctica en
+		// esas instalaciones, mismo bug real que ya pasó una vez con el
+		// email (v5.13.18) por no cubrir este caso.
+		$vars = [
+			'booking_ref'    => esc_html( $group_ref ),
+			'customer_name'  => esc_html( $primary->customer_name ),
+			'customer_email' => esc_html( $primary->customer_email ),
+			'customer_phone' => esc_html( $primary->customer_phone ?? '' ),
+			'items_html'     => $items_html,
+			'items_count'    => (string) count( $confirmed_items ),
+			'pending_count'  => (string) $pending_count,
+			'addons_html'    => $addons_html,
+			'total'          => \AmirBooking\Core\Currency::format( $total ),
+			'company_name'   => esc_html( $company ),
+			'wa_phone'       => esc_html( $wa ),
+			'site_url'       => esc_url( $site ),
+			'logo_img'       => $logo_uri ? '<img src="' . $logo_uri . '" height="36" alt="' . esc_attr( $company ) . '" />' : '',
+			'qr_img'         => $qr_uri ? '<img src="' . $qr_uri . '" width="72" height="72" alt="QR" />' : '',
+			'brand_color'    => $green,
+			'lang'           => $lang,
+		];
+
+		$filtered                     = apply_filters( 'amir_voucher_render_html', $html, $primary, $vars, $this, 'cart' );
+		$this->last_render_customized = ( $filtered !== $html );
+		return $filtered;
 	}
 
 	private function render_item_section( object $b, int $index, bool $is_en, string $green ): string {
@@ -290,8 +340,8 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 			$title = ( $is_en ? 'Item ' : 'Ítem ' ) . $index . ' · ' . ( $is_en ? 'Room' : 'Habitación' );
 			$rows  = [
 				[ $is_en ? 'Room' : 'Habitación', esc_html( $name ) ],
-				[ 'Check-in', esc_html( $b->tour_date ) ],
-				[ 'Check-out', esc_html( $b->check_out_date ) ],
+				[ 'Check-in', esc_html( \AmirBooking\Core\DateFormat::display( $b->tour_date, $is_en ? 'en' : 'es' ) ) ],
+				[ 'Check-out', esc_html( \AmirBooking\Core\DateFormat::display( $b->check_out_date, $is_en ? 'en' : 'es' ) ) ],
 				[ $is_en ? 'Guests' : 'Huéspedes', (int) $b->adults ],
 			];
 		} elseif ( $b->item_type === 'product' ) {
@@ -312,7 +362,7 @@ final class CartVoucherGenerator extends \AmirBooking\Core\VoucherGenerator {
 			$title = ( $is_en ? 'Item ' : 'Ítem ' ) . $index . ' · ' . ( $is_en ? 'Experience' : 'Experiencia' );
 			$rows  = [
 				[ $is_en ? 'Experience' : 'Experiencia', esc_html( $name ) ],
-				[ $is_en ? 'Date' : 'Fecha', esc_html( $b->tour_date ) ],
+				[ $is_en ? 'Date' : 'Fecha', esc_html( \AmirBooking\Core\DateFormat::display( $b->tour_date, $is_en ? 'en' : 'es' ) ) ],
 			];
 			if ( ! empty( $b->time_start ) ) {
 				$rows[] = [ $is_en ? 'Departure time' : 'Hora de salida', esc_html( substr( $b->time_start, 0, 5 ) ) ];

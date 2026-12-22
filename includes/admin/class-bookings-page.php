@@ -65,6 +65,17 @@ class BookingsPage {
     }
 
     /**
+     * Bug real reportado por el cliente (2026-12-04): el nombre de cada
+     * integrante (`amir_tours.require_participant_names`, v5.8.0) nunca se
+     * mostraba en esta pantalla (listado ni detalle) — solo en el Panel
+     * rápido (`QuickSection::participants_cell()`, mismo patrón acá).
+     */
+    private function participant_names( object $b ): string {
+        $names = json_decode( $b->participant_names ?? '[]', true );
+        return is_array( $names ) && ! empty( $names ) ? implode( ', ', $names ) : '';
+    }
+
+    /**
      * Punto de entrada público para AdminMenu::maybe_export_bookings_csv()
      * (hook admin_init) — el `if ($action==='export')` que vivía acá adentro
      * era tarde: WordPress ya manda las cabeceras HTTP + el HTML del admin
@@ -228,6 +239,9 @@ class BookingsPage {
               <td>
                 <?php echo $b->adults + $b->children + $b->babies; ?> pax
                 <br><span style="font-size:11px;color:#5a7068;"><?php echo $b->adults; ?>A <?php echo $b->children; ?>N <?php echo $b->babies; ?>B</span>
+                <?php if ( $this->participant_names( $b ) ) : ?>
+                  <br><span style="font-size:11px;color:#5a7068;">👤 <?php echo esc_html( $this->participant_names( $b ) ); ?></span>
+                <?php endif; ?>
               </td>
               <td style="font-weight:700;"><?php echo \AmirBooking\Core\Currency::format((float)$b->total_mxn, 0); ?></td>
               <td>
@@ -334,6 +348,9 @@ class BookingsPage {
                 <div class="ab-detail-row"><span>Check-in</span><strong><?php echo esc_html($b->tour_date); ?></strong></div>
                 <div class="ab-detail-row"><span>Check-out</span><strong><?php echo esc_html($b->check_out_date); ?></strong></div>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Huéspedes', 'Guests' ) ); ?></span><strong><?php echo (int) $b->adults; ?></strong></div>
+                <?php if ( $this->participant_names( $b ) ) : ?>
+                <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Integrantes', 'Participants' ) ); ?></span><span><?php echo esc_html( $this->participant_names( $b ) ); ?></span></div>
+                <?php endif; ?>
                 <?php if ($b->special_requests) : ?>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Solicitudes', 'Requests' ) ); ?></span><span><?php echo nl2br(esc_html($b->special_requests)); ?></span></div>
                 <?php endif; ?>
@@ -347,6 +364,15 @@ class BookingsPage {
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Tour', 'Tour' ) ); ?></span><strong><?php echo esc_html($b->tour_name); ?></strong></div>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Fecha', 'Date' ) ); ?></span><strong><?php echo esc_html($b->tour_date); ?></strong></div>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Horario', 'Schedule' ) ); ?></span><strong><?php echo $this->fmt_time($b->time_start); ?> – <?php echo $this->fmt_time($b->time_end); ?> <?php echo $b->schedule_label ? '('.$b->schedule_label.')' : ''; ?></strong></div>
+                <?php
+                // price_model='fixed_options' (pedido 2026-11-18) — snapshot
+                // en la reserva, no en amir_prices (sobrevive si el operador
+                // edita/borra la opción después).
+                $opt_label = $b->price_option_label_es ?? $b->price_option_label_en ?? '';
+                ?>
+                <?php if ( $opt_label !== '' ) : ?>
+                <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Opción elegida', 'Chosen option' ) ); ?></span><strong><?php echo esc_html( $opt_label ); ?></strong></div>
+                <?php endif; ?>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Personas', 'People' ) ); ?></span>
                   <strong>
                     <?php echo $b->adults; ?> <?php echo esc_html( $this->tt( 'adultos', 'adults' ) ); ?>
@@ -355,6 +381,9 @@ class BookingsPage {
                     <span style="color:#5a7068;font-weight:400;"> (<?php echo $b->adults+$b->children+$b->babies; ?> <?php echo esc_html( $this->tt( 'total', 'total' ) ); ?>)</span>
                   </strong>
                 </div>
+                <?php if ( $this->participant_names( $b ) ) : ?>
+                <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Integrantes', 'Participants' ) ); ?></span><span><?php echo esc_html( $this->participant_names( $b ) ); ?></span></div>
+                <?php endif; ?>
                 <?php if ($b->special_requests) : ?>
                 <div class="ab-detail-row"><span><?php echo esc_html( $this->tt( 'Solicitudes', 'Requests' ) ); ?></span><span><?php echo esc_html($b->special_requests); ?></span></div>
                 <?php endif; ?>

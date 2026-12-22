@@ -79,6 +79,12 @@ class SettingsPage {
             echo '<div class="notice notice-success is-dismissible"><p>✓ ' . esc_html( sprintf( $this->tt( '%d tour(s) sincronizados correctamente con la base de datos.', '%d tour(s) synced successfully with the database.' ), $count ) ) . '</p></div>';
         }
 
+        // Activar "requiere nombre de cada integrante" en todos los tours existentes de una vez.
+        if ( isset($_POST['amir_activate_participant_names_nonce']) && wp_verify_nonce($_POST['amir_activate_participant_names_nonce'],'amir_activate_participant_names') ) {
+            $count = $this->activate_participant_names_all_tours();
+            echo '<div class="notice notice-success is-dismissible"><p>✓ ' . esc_html( sprintf( $this->tt( 'Activado en %d tour(s) existentes.', 'Activated on %d existing tour(s).' ), $count ) ) . '</p></div>';
+        }
+
         if ( isset($_POST['amir_settings_nonce']) && wp_verify_nonce($_POST['amir_settings_nonce'],'amir_settings') ) {
             $this->save_settings();
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $this->tt( 'Configuración guardada.', 'Settings saved.' ) ) . '</p></div>';
@@ -297,6 +303,32 @@ class SettingsPage {
                 <input type="number" name="amir_review_delay_days" value="<?php echo esc_attr(get_option('amir_review_delay_days','1')); ?>" min="1" max="7" />
               </div>
             </div>
+            <div class="ab-field">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="hidden" name="amir_voucher_pdf_enabled" value="0" />
+                <input type="checkbox" name="amir_voucher_pdf_enabled" value="1"
+                       <?php checked( get_option( 'amir_voucher_pdf_enabled', '1' ), '1' ); ?>
+                       style="width:auto;" />
+                <?php echo esc_html( $this->tt( 'Ofrecer el voucher PDF en el email de confirmación', 'Offer the PDF voucher in the confirmation email' ) ); ?>
+              </label>
+              <p class="ab-hint"><?php echo esc_html( $this->tt(
+                  'Desactivá esto si no querés lidiar con el diseño del PDF (TCPDF soporta mucho menos estilo que un email normal) — el cliente sigue recibiendo el email de confirmación con todos los datos de la reserva y el link para ver su estado, pero sin el botón de descargar el voucher. El PDF personalizable (TourFlow → Emails personalizados → 🎫 Voucher PDF, si tenés ese satélite instalado) sigue disponible si preferís eso en vez de ocultarlo.',
+                  'Turn this off if you don\'t want to deal with the PDF\'s design (TCPDF supports much less styling than a regular email) — the customer still gets the confirmation email with every booking detail and the link to check its status, just without the download-voucher button. The customizable PDF (TourFlow → Custom Emails → 🎫 PDF Voucher, if you have that satellite installed) is still available if you\'d rather use that instead of hiding it.'
+              ) ); ?></p>
+            </div>
+            <div class="ab-field">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="hidden" name="amir_require_participant_names_default" value="0" />
+                <input type="checkbox" name="amir_require_participant_names_default" value="1"
+                       <?php checked( get_option( 'amir_require_participant_names_default', '0' ), '1' ); ?>
+                       style="width:auto;" />
+                <?php echo esc_html( $this->tt( 'Requerir nombre de cada integrante en los tours nuevos (por defecto)', 'Require each participant\'s name on new tours (by default)' ) ); ?>
+              </label>
+              <p class="ab-hint"><?php echo esc_html( $this->tt(
+                  'Hace que cualquier tour que crees de ahora en más pida el nombre de cada persona (adultos y niños, no bebés) en vez de solo la cantidad — seguís pudiendo destildarlo tour por tour en el editor si alguno no lo necesita. No afecta a los tours que ya existen: para activarlo también en ellos, usá el botón en Configuración → Herramientas → Sincronización de tours.',
+                  'Makes any tour you create from now on ask for each person\'s name (adults and children, not infants) instead of just the count — you can still uncheck it tour by tour in the editor if one doesn\'t need it. This doesn\'t affect tours that already exist — to turn it on for those too, use the button in Settings → Tools → Tour sync.'
+              ) ); ?></p>
+            </div>
           </div>
 
           <!-- Moneda -->
@@ -473,8 +505,8 @@ class SettingsPage {
               <input type="text" name="amir_public_site_url" value="<?php echo esc_attr( get_option( 'amir_public_site_url', '' ) ); ?>"
                      placeholder="https://caliafarm.com" />
               <p class="ab-hint"><?php echo wp_kses_post( $this->tt(
-                'A dónde deben apuntar los links que reciben tus clientes por email o en el voucher PDF (verificar una reserva, pagar el saldo, "ver otros tours") — el dominio de tu frontend, NO el de este WordPress. Si lo dejás vacío, esos links van al dominio de este mismo WordPress, que en una instalación headless casi seguro no es donde tus clientes deben aterrizar.',
-                'Where the links your customers get by email or in the PDF voucher should point (verify a booking, pay the balance, "browse other tours") — your frontend\'s domain, NOT this WordPress\'s. Left empty, those links go to this same WordPress\'s domain, which in a headless setup is almost certainly not where your customers should land.'
+                'A dónde deben apuntar los links que reciben tus clientes por email o en el voucher PDF (verificar una reserva, pagar el saldo, "ver otros tours") — el dominio de tu frontend, NO el de este WordPress. Si lo dejás vacío, esos links van al dominio de este mismo WordPress, que en una instalación headless casi seguro no es donde tus clientes deben aterrizar. Los links de Partners (TourFlow → 🤝 Partners) también usan este dominio directo, sin ruta extra (bug real 2026-12-03, ver CONTRIBUTING.md § 16.148).',
+                'Where the links your customers get by email or in the PDF voucher should point (verify a booking, pay the balance, "browse other tours") — your frontend\'s domain, NOT this WordPress\'s. Left empty, those links go to this same WordPress\'s domain, which in a headless setup is almost certainly not where your customers should land. Partner links (TourFlow → 🤝 Partners) also use this domain directly, with no extra path (real bug 2026-12-03, see CONTRIBUTING.md § 16.148).'
               ) ); ?></p>
             </div>
             <div class="ab-field">
@@ -551,6 +583,11 @@ class SettingsPage {
           <button type="submit" class="button button-primary" style="padding:10px 28px;font-size:14px;"><?php echo esc_html( $this->tt( 'Guardar configuración', 'Save settings' ) ); ?></button>
         </form>
 
+        <!-- Fuera del formulario principal: un <form> anidado lo cerraba antes de tiempo y "Guardar" no enviaba nada. -->
+        <form method="post" id="amir-gcal-disconnect" onsubmit="return confirm('<?php echo esc_js( $this->tt( '¿Desconectar Google Calendar? Las reservas van a dejar de sincronizarse hasta que reconectes.', 'Disconnect Google Calendar? Bookings will stop syncing until you reconnect.' ) ); ?>');">
+          <?php wp_nonce_field( 'amir_google_disconnect', 'amir_google_disconnect_nonce' ); ?>
+        </form>
+
         <!-- Sincronización de tours — form independiente, fuera del form de -->
         <!-- configuración (un <form> anidado dentro de otro es HTML inválido: -->
         <!-- el navegador cierra el form exterior antes de tiempo y el botón -->
@@ -579,6 +616,20 @@ class SettingsPage {
             <?php wp_nonce_field('amir_sync_tours','amir_sync_nonce'); ?>
             <button type="submit" class="button button-primary">🔄 <?php echo esc_html( $this->tt( 'Sincronizar todos los tours ahora', 'Sync all tours now' ) ); ?></button>
           </form>
+
+          <div style="margin-top:20px;padding-top:18px;border-top:1px dashed #c3d9d0;">
+            <h4 style="margin:0 0 8px;font-size:13px;color:#1a2e24;">🪪 <?php echo esc_html( $this->tt( 'Nombre de cada integrante en los tours que ya existen', "Each participant's name on tours that already exist" ) ); ?></h4>
+            <p style="font-size:13px;color:#5a7068;margin:0 0 12px;">
+              <?php echo esc_html( $this->tt(
+                'El checkbox de más arriba (Configuración → Reservas) solo aplica a los tours que crees de ahora en más. Este botón activa "Requiere nombre de cada integrante" en TODOS los tours que ya tenés cargados, de una sola vez — las reservas ya hechas no se modifican, solo empiezan a pedirse nombres en las reservas nuevas de esos tours.',
+                'The checkbox above (Settings → Bookings) only applies to tours you create from now on. This button turns on "Requires each participant\'s name" on ALL the tours you already have loaded, in one go — existing bookings aren\'t changed, new bookings on those tours just start asking for names.'
+              ) ); ?>
+            </p>
+            <form method="post" onsubmit="return confirm('<?php echo esc_js( $this->tt( 'Activar esto en todos los tours existentes?', 'Turn this on for all existing tours?' ) ); ?>');">
+              <?php wp_nonce_field('amir_activate_participant_names','amir_activate_participant_names_nonce'); ?>
+              <button type="submit" class="button">🪪 <?php echo esc_html( $this->tt( 'Activar en todos los tours existentes', 'Activate on all existing tours' ) ); ?></button>
+            </form>
+          </div>
         </div>
 
         <!-- Importar tours desde JSON — CONTRIBUTING.md § 15.9 -->
@@ -748,10 +799,7 @@ class SettingsPage {
 
           <?php if ( $connected ) : ?>
             <p style="font-size:13px;font-weight:700;color:#1D9E75;margin:14px 0;">✓ <?php echo esc_html( $this->tt( 'Conectado', 'Connected' ) ); ?></p>
-            <form method="post" onsubmit="return confirm('<?php echo esc_js( $this->tt( '¿Desconectar Google Calendar? Las reservas van a dejar de sincronizarse hasta que reconectes.', 'Disconnect Google Calendar? Bookings will stop syncing until you reconnect.' ) ); ?>');">
-              <?php wp_nonce_field( 'amir_google_disconnect', 'amir_google_disconnect_nonce' ); ?>
-              <button type="submit" class="button"><?php echo esc_html( $this->tt( 'Desconectar', 'Disconnect' ) ); ?></button>
-            </form>
+            <button type="submit" form="amir-gcal-disconnect" class="button"><?php echo esc_html( $this->tt( 'Desconectar', 'Disconnect' ) ); ?></button>
           <?php elseif ( $client_id && $client_secret ) : ?>
             <p class="ab-hint" style="margin:0 0 10px;"><?php echo esc_html( $this->tt( 'Guardá el Client ID/Secret (botón "Guardar configuración" más abajo) antes de conectar — si los cambiás ahora, conectá después de guardar.', 'Save the Client ID/Secret ("Save settings" button below) before connecting — if you change them now, connect after saving.' ) ); ?></p>
             <a href="<?php echo esc_url( \AmirBooking\Core\GoogleCalendarSync::authorize_url() ); ?>" class="button button-primary"><?php echo esc_html( $this->tt( 'Conectar con Google Calendar', 'Connect with Google Calendar' ) ); ?></a>
@@ -792,6 +840,20 @@ class SettingsPage {
         }
 
         return $count;
+    }
+
+    /**
+     * Pedido del cliente (2026-12-04, panel rápido): quiere nombre de cada
+     * integrante en TODOS sus tours, no tour por tour. En vez de migrar el
+     * default global (afectaría a Visit Sicily Experiences y Amir Adventours,
+     * que comparten este núcleo) esto es un botón explícito, solo para esta
+     * instalación, sobre los tours que ya existen — los tours nuevos se
+     * cubren con el checkbox de arriba, `amir_require_participant_names_default`.
+     */
+    private function activate_participant_names_all_tours(): int {
+        global $wpdb;
+        $table = $wpdb->prefix . 'amir_tours';
+        return (int) $wpdb->query( "UPDATE {$table} SET require_participant_names = 1 WHERE require_participant_names = 0" );
     }
 
     private function save_settings(): void {
@@ -840,6 +902,11 @@ class SettingsPage {
 
         $delete = isset($_POST['amir_delete_data_on_uninstall']) ? '1' : '0';
         update_option('amir_delete_data_on_uninstall', $delete);
+
+        // Voucher PDF — checkbox con un 0 oculto detrás (ver el <input type="hidden">
+        // en el formulario), así que isset() solo no alcanza acá: hay que mirar el valor.
+        update_option( 'amir_voucher_pdf_enabled', ( $_POST['amir_voucher_pdf_enabled'] ?? '0' ) === '1' ? '1' : '0' );
+        update_option( 'amir_require_participant_names_default', ( $_POST['amir_require_participant_names_default'] ?? '0' ) === '1' ? '1' : '0' );
 
         // Módulos — checkbox ausente en $_POST cuando está destildado
         $module_opts = [ 'amir_module_marketplace', 'amir_module_wishlist', 'amir_module_partners' ];

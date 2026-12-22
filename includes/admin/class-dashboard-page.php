@@ -32,6 +32,23 @@ class DashboardPage {
         return $base . '&action=view&id=' . $booking_id;
     }
 
+    /**
+     * Bug real reportado por el cliente (2026-12-04): el Dashboard y el
+     * Calendario del panel (que reusa estos mismos métodos, ver
+     * CalendarPage::render_body()) mostraban solo el desglose de personas
+     * (adultos/niños/bebés) cuando el tour pidió el nombre de cada
+     * integrante (`amir_tours.require_participant_names`, v5.8.0) — los
+     * nombres reales quedaban invisibles acá, aunque ya se muestran en el
+     * Panel rápido (`QuickSection::participants_cell()`, mismo patrón).
+     */
+    private function participant_names_line( object $b ): string {
+        $names = json_decode( $b->participant_names ?? '[]', true );
+        if ( ! is_array( $names ) || empty( $names ) ) {
+            return '';
+        }
+        return '<br><span style="font-size:12px;color:#5a7068;">👤 ' . esc_html( implode( ', ', $names ) ) . '</span>';
+    }
+
     public function render(): void {
         if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
             wp_die( esc_html__( 'No tienes permisos suficientes para acceder a esta página.', 'amir-booking' ) );
@@ -581,6 +598,7 @@ class DashboardPage {
                       <td>
                         <strong><?php echo esc_html($b->customer_name); ?></strong><br>
                         <span style="font-size:12px;color:#5a7068;"><?php echo esc_html($b->customer_email); ?></span>
+                        <?php echo $this->participant_names_line( $b ); // ya escapado adentro ?>
                       </td>
                       <td>
                         <div class="ab-pax-breakdown">
@@ -632,15 +650,22 @@ class DashboardPage {
           <?php if ( ! empty( $rooms['arrivals'] ) ) : ?>
             <div class="ab-room-subtitle">🛬 Check-ins</div>
             <table class="ab-room-table">
-              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th><th><?php _e('Huéspedes', 'amir-booking'); ?></th><th><?php _e('Contacto', 'amir-booking'); ?></th></tr></thead>
+              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th><th><?php _e('Huéspedes', 'amir-booking'); ?></th><th><?php _e('Contacto', 'amir-booking'); ?></th><th><?php _e('Notas', 'amir-booking'); ?></th></tr></thead>
               <tbody>
               <?php foreach ( $rooms['arrivals'] as $b ) : ?>
                 <tr>
                   <td><a href="<?php echo $this->booking_url($b->id); ?>" style="font-weight:700;color:var(--ab-teal, #1D9E75);"><?php echo esc_html($b->booking_ref); ?></a></td>
                   <td><?php echo esc_html($b->room_name_es); ?></td>
-                  <td><?php echo esc_html($b->customer_name); ?></td>
+                  <td><?php echo esc_html($b->customer_name); ?><?php echo $this->participant_names_line( $b ); // ya escapado adentro ?></td>
                   <td><?php echo (int) $b->adults; ?></td>
                   <td><?php if ($b->customer_phone) : ?><a class="ab-wa-btn" href="https://wa.me/<?php echo esc_attr(preg_replace('/[^0-9]/','',$b->customer_phone)); ?>">💬 WA</a><?php endif; ?></td>
+                  <td style="max-width:220px;">
+                    <?php if ($b->special_requests) : ?>
+                      <div style="font-size:12px;color:#1a2e24;background:#eef4ff;border-radius:6px;padding:6px 8px;">
+                        📝 <?php echo nl2br( esc_html( $b->special_requests ) ); ?>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                 </tr>
               <?php endforeach; ?>
               </tbody>
@@ -649,13 +674,20 @@ class DashboardPage {
           <?php if ( ! empty( $rooms['departures'] ) ) : ?>
             <div class="ab-room-subtitle">🛫 Check-outs</div>
             <table class="ab-room-table">
-              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th></tr></thead>
+              <thead><tr><th><?php _e('Reserva', 'amir-booking'); ?></th><th><?php _e('Habitación', 'amir-booking'); ?></th><th><?php _e('Cliente', 'amir-booking'); ?></th><th><?php _e('Notas', 'amir-booking'); ?></th></tr></thead>
               <tbody>
               <?php foreach ( $rooms['departures'] as $b ) : ?>
                 <tr>
                   <td><a href="<?php echo $this->booking_url($b->id); ?>" style="font-weight:700;color:var(--ab-teal, #1D9E75);"><?php echo esc_html($b->booking_ref); ?></a></td>
                   <td><?php echo esc_html($b->room_name_es); ?></td>
-                  <td><?php echo esc_html($b->customer_name); ?></td>
+                  <td><?php echo esc_html($b->customer_name); ?><?php echo $this->participant_names_line( $b ); // ya escapado adentro ?></td>
+                  <td style="max-width:220px;">
+                    <?php if ($b->special_requests) : ?>
+                      <div style="font-size:12px;color:#1a2e24;background:#eef4ff;border-radius:6px;padding:6px 8px;">
+                        📝 <?php echo nl2br( esc_html( $b->special_requests ) ); ?>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                 </tr>
               <?php endforeach; ?>
               </tbody>

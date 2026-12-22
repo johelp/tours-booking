@@ -164,6 +164,10 @@ class BookingController {
             'addons'           => $this->sanitize_addons_param( $request->get_param( 'addons' ) ),
             'policy_accepted'  => (bool) $request->get_param( 'policy_accepted' ),
             'terms_accepted'   => (bool) $request->get_param( 'terms_accepted' ),
+            // price_model='fixed_options' (pedido 2026-11-18) — id de la
+            // opción elegida; ignorado por BookingManager para cualquier
+            // otro modelo de precio.
+            'option_id'        => $request->get_param( 'option_id' ) ?? 0,
             'source'           => 'direct',
         ] );
 
@@ -653,7 +657,8 @@ class BookingController {
             (int) ( $request->get_param( 'babies' ) ?? 0 ),
             sanitize_text_field( $request->get_param( 'coupon_code' ) ?? '' ),
             $this->sanitize_addons_param( $request->get_param( 'addons' ) ),
-            sanitize_text_field( $request->get_param( 'lang' ) ?? 'es' )
+            sanitize_text_field( $request->get_param( 'lang' ) ?? 'es' ),
+            (int) ( $request->get_param( 'option_id' ) ?? 0 )
         );
 
         if ( ! $quote->is_valid() ) {
@@ -1149,6 +1154,7 @@ class BookingController {
             'policy_accepted'  => [ 'required' => false, 'type' => 'boolean' ],
             'terms_accepted'   => [ 'required' => false, 'type' => 'boolean' ],
             'addons'           => [ 'required' => false, 'type' => 'array' ],
+            'option_id'        => [ 'required' => false, 'type' => 'integer', 'minimum' => 0 ],
         ];
     }
 }

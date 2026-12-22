@@ -187,7 +187,7 @@ class Installer {
             id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
             slug            VARCHAR(100) NOT NULL,
             status          ENUM('active','draft','archived') NOT NULL DEFAULT 'draft',
-            price_model     ENUM('percapita','group') NOT NULL DEFAULT 'percapita',
+            price_model     ENUM('percapita','group','fixed_options') NOT NULL DEFAULT 'percapita',
             name_es         VARCHAR(255) NOT NULL DEFAULT '',
             name_en         VARCHAR(255) NOT NULL DEFAULT '',
             description_es  LONGTEXT,
@@ -270,15 +270,30 @@ class Installer {
         ) $charset;" );
 
         // ── amir_prices ───────────────────────────────────────────────────
+        // person_type='option' (price_model='fixed_options', pedido del
+        // cliente 2026-11-18): variantes de precio fijo CON NOMBRE dentro de
+        // un mismo tour — ej. "Ulivo $56", para retiros de fecha fija
+        // vendidos "por pieza/habitación" (Sicilia Mia en Caliafarm es el
+        // caso real). A diferencia de 'group' (bandas de 1-2/3-4/5-6
+        // personas SIN nombre propio, un límite numérico), acá cada fila es
+        // una opción con su propia identidad — el total es option_name_*
+        // + price_mxn, sin importar cuántas personas elija el cliente
+        // (confirmado con el cliente: el desglose de adultos/niños/bebés
+        // sigue preguntándose para el manifiesto, pero NO afecta el precio).
+        // group_min/group_max quedan NULL en estas filas — no aplican.
         dbDelta( "CREATE TABLE {$wpdb->prefix}amir_prices (
             id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
             tour_id      INT UNSIGNED NOT NULL,
             schedule_id  INT UNSIGNED,
-            person_type  ENUM('adult','child','baby','group') NOT NULL DEFAULT 'adult',
+            person_type  ENUM('adult','child','baby','group','option') NOT NULL DEFAULT 'adult',
             group_min    TINYINT UNSIGNED,
             group_max    TINYINT UNSIGNED,
             price_mxn    DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             provider_cost_mxn DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            option_name_es VARCHAR(190) DEFAULT NULL,
+            option_name_en VARCHAR(190) DEFAULT NULL,
+            option_desc_es TEXT,
+            option_desc_en TEXT,
             valid_from   DATE,
             valid_until  DATE,
             PRIMARY KEY (id),
@@ -382,6 +397,9 @@ class Installer {
             tour_id                  INT UNSIGNED DEFAULT NULL,
             schedule_id              INT UNSIGNED DEFAULT NULL,
             room_id                  INT UNSIGNED DEFAULT NULL,
+            price_option_id          INT UNSIGNED DEFAULT NULL,
+            price_option_label_es    VARCHAR(190) DEFAULT NULL,
+            price_option_label_en    VARCHAR(190) DEFAULT NULL,
             cart_group_id            VARCHAR(36) DEFAULT NULL,
             google_calendar_event_id VARCHAR(255) DEFAULT NULL,
             partner_id               INT UNSIGNED,
@@ -1645,6 +1663,38 @@ class Installer {
         }
         if ( ! in_array( 'marketing_opt_in_at', $booking_cols_mkt, true ) ) {
             $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN marketing_opt_in_at DATETIME DEFAULT NULL AFTER marketing_opt_in" );
+        }
+
+        // 1.46.0 — price_model='fixed_options' (pedido del cliente
+        // 2026-11-18): variantes de precio fijo CON NOMBRE dentro de un
+        // mismo tour (ej. "Ulivo $56"), para retiros de fecha fija vendidos
+        // "por pieza" (Sicilia Mia en Caliafarm). Ver create_tables() para
+        // el detalle completo del diseño.
+        $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_tours MODIFY COLUMN price_model ENUM('percapita','group','fixed_options') NOT NULL DEFAULT 'percapita'" );
+        $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices MODIFY COLUMN person_type ENUM('adult','child','baby','group','option') NOT NULL DEFAULT 'adult'" );
+        $price_cols_opt = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_prices" );
+        if ( ! in_array( 'option_name_es', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_name_es VARCHAR(190) DEFAULT NULL AFTER provider_cost_mxn" );
+        }
+        if ( ! in_array( 'option_name_en', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_name_en VARCHAR(190) DEFAULT NULL AFTER option_name_es" );
+        }
+        if ( ! in_array( 'option_desc_es', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_desc_es TEXT AFTER option_name_en" );
+        }
+        if ( ! in_array( 'option_desc_en', $price_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_prices ADD COLUMN option_desc_en TEXT AFTER option_desc_es" );
+        }
+
+        $booking_cols_opt = $wpdb->get_col( "DESCRIBE {$wpdb->prefix}amir_bookings" );
+        if ( ! in_array( 'price_option_id', $booking_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN price_option_id INT UNSIGNED DEFAULT NULL AFTER room_id" );
+        }
+        if ( ! in_array( 'price_option_label_es', $booking_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN price_option_label_es VARCHAR(190) DEFAULT NULL AFTER price_option_id" );
+        }
+        if ( ! in_array( 'price_option_label_en', $booking_cols_opt, true ) ) {
+            $wpdb->query( "ALTER TABLE {$wpdb->prefix}amir_bookings ADD COLUMN price_option_label_en VARCHAR(190) DEFAULT NULL AFTER price_option_label_es" );
         }
 
         self::create_tables();

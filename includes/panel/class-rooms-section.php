@@ -146,9 +146,9 @@ class RoomsSection {
 
 	private static function metabox_list(): array {
 		return [
-			[ '⚙ ' . __( 'Configuración de la habitación', 'amir-booking' ), 'meta_box_main' ],
-			[ '🖼 ' . __( 'Galería de fotos', 'amir-booking' ), 'meta_box_gallery' ],
-			[ '✨ ' . __( 'Amenities', 'amir-booking' ), 'meta_box_amenities' ],
+			[ __( '⚙ Configuración de la habitación', 'amir-booking' ), 'meta_box_main' ],
+			[ __( '🖼 Galería de fotos', 'amir-booking' ), 'meta_box_gallery' ],
+			[ __( '✨ Amenities', 'amir-booking' ), 'meta_box_amenities' ],
 		];
 	}
 
@@ -199,6 +199,8 @@ class RoomsSection {
 			echo '</div></div>';
 		}
 
+		// Botón a mano: submit_button() vive en wp-admin/includes/template.php,
+		// que el panel (front-end) no carga — era un fatal al abrir una habitación.
 		echo '<p class="submit"><button type="submit" name="submit" id="submit" class="button button-primary">'
 			. esc_html( self::tt( $lang, 'Guardar habitación', 'Save room' ) ) . '</button></p>';
 		echo '</form>';

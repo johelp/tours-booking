@@ -69,6 +69,9 @@ body.tfp-body {
   min-height: 100vh;
 }
 
+/* Modo campo no lleva sidebar: su columna (máx. 480px) va centrada. */
+body.tfp-body > .amir-field-wrap { width: 100%; }
+
 /* ── Topbar / drawer mobile ────────────────────────────────────────────── */
 /* Ocultos en desktop a propósito — >900px el sidebar de siempre alcanza.
    El checkbox+<label for> de acá abajo es el mecanismo real (sin JS) que
@@ -143,6 +146,8 @@ body.tfp-body {
 
 .tfp-main {
   flex: 1;
+  /* min-width:0: sin esto una barra o tabla ancha ensancha toda la página. */
+  min-width: 0;
   padding: 28px 32px;
   max-width: 1200px;
 }
@@ -311,6 +316,47 @@ body.tfp-body {
   margin: 8px 0 0;
 }
 
+.tfp-quick-range-hint a {
+  margin-left: 8px;
+  color: var(--ab-teal-dark, #0F6E56);
+}
+
+/* "Buscar una reserva" (2026-11-21) — mismo criterio visual que
+   .tfp-quick-range, pero el input ocupa todo el ancho disponible en vez de
+   compartir fila con otro campo. */
+.tfp-quick-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 0;
+}
+
+.tfp-quick-search input[type="search"] {
+  flex: 1 1 220px;
+  min-height: 40px;
+}
+
+/* "Más opciones de rango" (2026-11-29, optimización de la vista de
+   Reservas/Bookings pedida por el cliente) — mismo criterio visual que
+   .tfp-quick-message: no ocupar espacio hasta que alguien lo necesite. */
+.tfp-quick-advanced {
+  margin: 4px 0 12px;
+}
+
+.tfp-quick-advanced summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ab-teal-dark, #0F6E56);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.tfp-quick-advanced[open] summary {
+  margin-bottom: 10px;
+}
+
 .tfp-quick-days {
   display: flex;
   flex-wrap: wrap;
@@ -366,6 +412,23 @@ body.tfp-body {
   color: #3d3d3a;
   margin-bottom: 12px;
   line-height: 1.5;
+}
+
+/* "+N más de esta compra" (2026-11-24) — mismo pedido que ya resolvía
+   BookingsPage::render() para el panel completo, portado acá: un carrito
+   room+experience aparece como varias tarjetas sueltas sin esto. */
+.tfp-quick-item-cart-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  margin-bottom: 10px;
+  background: #fff8e7;
+  color: #92400e;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
 }
 
 /* Contacto/requerimientos (2026-11-16) — mismo criterio de touch target que
@@ -427,6 +490,37 @@ body.tfp-body {
   width: 100%;
   min-height: 40px;
   text-align: center;
+}
+
+/* "Enviarle un mensaje" (2026-11-21) — acordeón, mismo criterio que las
+   secciones de casos de borde del editor de tours: no ocupar espacio en la
+   tarjeta hasta que alguien lo necesite. */
+.tfp-quick-message {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--ab-border, #e1f5ee);
+}
+
+.tfp-quick-message summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ab-teal-dark, #0F6E56);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.tfp-quick-message form {
+  margin-top: 8px;
+}
+
+.tfp-quick-message textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-size: 14px;
+  margin-bottom: 8px;
 }
 
 /* ── Login ─────────────────────────────────────────────────────────────── */
@@ -523,6 +617,12 @@ body.tfp-body--login {
   background: var(--ab-teal-dark, #0F6E56);
   color: #fff;
 }
+
+/* En un <a>, `.tfp-body a` pesa más que la clase del botón y dejaba el texto
+   verde sobre verde ("+ Nuevo tour"). */
+.tfp-body a.tfp-btn--primary,
+.tfp-body a.tfp-btn--primary:hover,
+.tfp-body a.tfp-tour-save-top { color: #fff; }
 
 /* ── Responsive ────────────────────────────────────────────────────────── */
 /* Pedido explícito del cliente: 100% usable en celular, no solo el sidebar
@@ -699,7 +799,34 @@ body.tfp-body--login {
   color: #fff;
 }
 
-.tfp-tour-section { scroll-margin-top: 64px; }
+/* En escritorio todas las secciones y "Guardar" quedan a la vista (en una
+   sola fila con scroll lateral, el botón quedaba fuera de pantalla). */
+@media (min-width: 783px) {
+  .tfp-tour-nav { flex-wrap: wrap; overflow-x: visible; }
+  .tfp-tour-nav .tfp-tour-save-top { margin-left: auto; }
+}
+
+/* El enlace de vuelta va arriba del nombre, no pegado a él. */
+.tfp-title-row h1 > a { display: block; margin-bottom: 4px; }
+
+/* Cada sección del editor es una tarjeta: fuera de wp-admin `.postbox` no
+   trae estilos y los campos quedaban sueltos sobre el fondo. */
+.tfp-main .tfp-tour-section {
+  scroll-margin-top: 110px;
+  background: #fff;
+  border: 1px solid var(--ab-border, #e1f5ee);
+  border-radius: var(--ab-radius, 10px);
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.tfp-main .tfp-tour-section > .hndle {
+  margin: 0;
+  padding: 14px 20px;
+  font-size: 15px;
+  color: var(--ab-teal-dark, #0F6E56);
+  border-bottom: 1px solid var(--ab-border, #e1f5ee);
+}
+.tfp-main .tfp-tour-section > .inside { margin: 0; padding: 16px 20px; }
 
 /* Botón "Guardar" también arriba, junto al título — en una pantalla larga,
    repetir la acción principal cerca de donde se empieza a editar evita que
@@ -723,7 +850,11 @@ body.tfp-body--login {
 
 @media (max-width: 782px) {
   .tfp-tour-nav { top: 54px; } /* debajo de .tfp-topbar (54px de alto, ver arriba) */
-  .tfp-tour-section { scroll-margin-top: 118px; } /* 54px topbar + ~64px de la nav */
+  .tfp-main .tfp-tour-section { scroll-margin-top: 118px; } /* 54px topbar + ~64px de la nav */
+  .tfp-main .tfp-tour-section > .hndle { padding: 12px 14px; }
+  .tfp-main .tfp-tour-section > .inside { padding: 12px 14px; }
+  /* "Guardar" fijo a la derecha mientras la lista de secciones se desliza. */
+  .tfp-tour-nav .tfp-tour-save-top { position: sticky; right: 0; flex: none; }
 }
 
 

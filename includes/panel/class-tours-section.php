@@ -183,19 +183,19 @@ class ToursSection {
 	 */
 	private static function metabox_list(): array {
 		$boxes = [
-			[ '⚙ ' . __( 'Configuración del tour', 'amir-booking' ), 'meta_box_main' ],
-			[ '📝 ' . __( 'Contenido bilingüe (EN)', 'amir-booking' ), 'meta_box_content' ],
-			[ '🖼 ' . __( 'Galería de fotos', 'amir-booking' ), 'meta_box_gallery' ],
-			[ '💰 ' . __( 'Precios y horarios', 'amir-booking' ), 'meta_box_pricing' ],
-			[ '🎁 ' . __( 'Servicios extra', 'amir-booking' ), 'meta_box_addons' ],
-			[ '📅 ' . __( 'Disponibilidad', 'amir-booking' ), 'meta_box_avail' ],
-			[ '📍 ' . __( 'Punto de encuentro', 'amir-booking' ), 'meta_box_meeting' ],
-			[ '🔗 ' . __( 'Integraciones externas', 'amir-booking' ), 'meta_box_integr' ],
-			[ '❓ ' . __( 'Preguntas frecuentes (FAQ)', 'amir-booking' ), 'meta_box_faq' ],
+			[ __( '⚙ Configuración del tour', 'amir-booking' ), 'meta_box_main' ],
+			[ __( '📝 Contenido bilingüe (EN)', 'amir-booking' ), 'meta_box_content' ],
+			[ __( '🖼 Galería de fotos', 'amir-booking' ), 'meta_box_gallery' ],
+			[ __( '💰 Precios y horarios', 'amir-booking' ), 'meta_box_pricing' ],
+			[ __( '🎁 Servicios extra', 'amir-booking' ), 'meta_box_addons' ],
+			[ __( '📅 Disponibilidad', 'amir-booking' ), 'meta_box_avail' ],
+			[ __( '📍 Punto de encuentro', 'amir-booking' ), 'meta_box_meeting' ],
+			[ __( '🔗 Integraciones externas', 'amir-booking' ), 'meta_box_integr' ],
+			[ strpos( get_locale(), 'en' ) === 0 ? '❓ FAQ' : __( '❓ Preguntas frecuentes (FAQ)', 'amir-booking' ), 'meta_box_faq' ],
 		];
 		if ( in_array( AMIR_EDITION, [ 'pro', 'pro_max' ], true ) ) {
-			$boxes[] = [ '✨ ' . __( 'Datos destacados', 'amir-booking' ), 'meta_box_facts' ];
-			$boxes[] = [ '🗺 ' . __( 'Itinerario (timeline)', 'amir-booking' ), 'meta_box_itinerary' ];
+			$boxes[] = [ __( '✨ Datos destacados', 'amir-booking' ), 'meta_box_facts' ];
+			$boxes[] = [ __( '🗺 Itinerario (timeline)', 'amir-booking' ), 'meta_box_itinerary' ];
 		}
 		return $boxes;
 	}
@@ -233,7 +233,7 @@ class ToursSection {
 		foreach ( self::metabox_list() as [ $title, $method ] ) {
 			echo '<a href="#' . esc_attr( $method ) . '">' . esc_html( $title ) . '</a>';
 		}
-		echo '<button type="submit" form="tfp-tour-form" class="tfp-tour-save-top">💾 ' . esc_html( self::tt( $lang, 'Guardar', 'Save' ) ) . '</button>';
+		echo '<button type="submit" form="tfp-tour-form" class="tfp-tour-save-top">💾 ' . esc_html( self::tt( $lang, 'Guardar tour', 'Save tour' ) ) . '</button>';
 		echo '</nav>';
 
 		echo '<form method="post" enctype="multipart/form-data" id="tfp-tour-form">';
@@ -247,13 +247,15 @@ class ToursSection {
 			. '</div>';
 
 		foreach ( self::metabox_list() as [ $title, $method ] ) {
-			echo '<div class="postbox tfp-tour-section" id="' . esc_attr( $method ) . '" style="margin-bottom:16px;">'
+			echo '<div class="postbox tfp-tour-section" id="' . esc_attr( $method ) . '">'
 				. '<h2 class="hndle"><span>' . esc_html( $title ) . '</span></h2>'
 				. '<div class="inside">';
 			$tpt->$method( $post );
 			echo '</div></div>';
 		}
 
+		// Botón a mano: submit_button() vive en wp-admin/includes/template.php,
+		// que el panel (front-end) no carga — era un fatal al abrir un tour.
 		echo '<p class="submit"><button type="submit" name="submit" id="submit" class="button button-primary">'
 			. esc_html( self::tt( $lang, 'Guardar tour', 'Save tour' ) ) . '</button></p>';
 		echo '</form>';

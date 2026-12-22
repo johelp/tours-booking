@@ -114,10 +114,97 @@ final class CartConfirmationEmail extends \AmirBooking\Emails\BaseEmail {
 	 * cubre esos detalles.
 	 */
 	protected function type_key(): string {
-		if ( count( $this->items ) !== 1 || $this->is_product_only() || $this->pending_count() > 0 ) {
+		if ( $this->is_product_only() ) {
 			return '';
 		}
-		return 'confirmation';
+		if ( count( $this->items ) === 1 && $this->pending_count() === 0 ) {
+			return 'confirmation';
+		}
+		// Carrito de varios ítems (ej. habitación + experiencia) o con algo
+		// pendiente de un proveedor: tiene su propio tipo para que el operador
+		// pueda personalizarlo con `tourflow-custom-emails` (reporte del
+		// cliente 2026-11-18: un carrito combinado llegaba con el diseño
+		// normal). Las variables del carrito las da cart_template_vars().
+		return 'cart_confirmation';
+	}
+
+	/**
+	 * Variables propias del carrito para plantillas externas (satélite
+	 * `tourflow-custom-emails`): sobrescriben las de una reserva individual,
+	 * que solo describirían el primer ítem. `items_html` es la misma tabla
+	 * de ítems que arma el diseño por defecto (con la marca de "pendiente").
+	 *
+	 * @return array<string,string> valores ya listos para insertar (los *_html y *_url vienen escapados).
+	 */
+	public function cart_template_vars(): array {
+		$is_en = $this->lang === 'en';
+		[ $table, $total ] = $this->items_block( $is_en );
+
+		$names   = [];
+		$dated   = [];
+		$summary = [];
+		$pax     = 0;
+		foreach ( $this->items as $b ) {
+			if ( $b->item_type === 'product' ) {
+				continue;
+			}
+			$names[] = (string) $b->tour_name;
+			$dated[] = $b;
+			$summary[] = (string) $b->tour_name . ' (' . \AmirBooking\Core\DateFormat::display( (string) $b->tour_date, $is_en ? 'en' : 'es' )
+				. ( $b->item_type === 'room' ? ' → ' . \AmirBooking\Core\DateFormat::display( (string) $b->check_out_date, $is_en ? 'en' : 'es' ) : '' ) . ')';
+			// Las MISMAS personas suelen estar en cada ítem (3 en la experiencia
+			// y 3 alojadas son 3 personas, no 6): se toma el mayor grupo entre
+			// los ítems en vez de sumarlos (reporte del cliente, 2026-11-21).
+			$pax     = max( $pax, (int) ( $b->adults ?? 0 ) + (int) ( $b->children ?? 0 ) + (int) ( $b->babies ?? 0 ) );
+		}
+
+		// Fecha combinada del carrito — bug real reportado por el cliente
+		// (2026-12-01, book.caliafarm.com): con un tour en abril y una
+		// habitación en agosto en el mismo carrito, esto juntaba el tour_date
+		// de TODOS los ítems (incluido el check-in de la habitación, nunca su
+		// check-out) en una sola lista, ordenaba, y mostraba "16 abril → 11
+		// agosto" como si fuera una sola estadía continua — son dos compras
+		// sin relación, ese rango no significa nada. Ahora solo se arma un
+		// from/to con sentido cuando hay un ÚNICO ítem con fecha (su propio
+		// check-in→check-out si es habitación, o su fecha sola si es tour);
+		// con 2+ ítems se deja vacío a propósito — cada uno ya se ve por
+		// separado, con su propia fecha, en items_html.
+		$date_from = '';
+		$date_to   = '';
+		if ( count( $dated ) === 1 ) {
+			$only      = $dated[0];
+			$date_from = (string) $only->tour_date;
+			$date_to   = $only->item_type === 'room' ? (string) $only->check_out_date : '';
+		}
+
+		return [
+			'items_html'        => $table,
+			'items_count'       => (string) count( $this->items ),
+			// Las dos siguientes son internas, solo para que Vars::build()
+			// (satélite tourflow-custom-emails) decida el valor de
+			// {{tour_date}} — nunca documentadas como variables propias de
+			// plantilla, se eliminan del array antes de llegar al operador.
+			'dated_items_count'   => (string) count( $dated ),
+			// Bug real reportado 2026-12-01: el fallback anterior ("ver el
+			// detalle de cada ítem más abajo") asumía que la plantilla en uso
+			// tiene {{items_html}} — pero un operador sin plantilla propia de
+			// "Confirmación de compra combinada" cae a la de "Confirmación"
+			// normal (Template::template_for()), que NUNCA tiene
+			// {{items_html}} — el mail prometía un detalle que no existía en
+			// ningún lado. Ahora el propio {{tour_date}} YA ES el detalle
+			// (nombre + fecha de cada ítem), así que funciona sin importar
+			// qué plantilla termine usándose.
+			'dated_items_summary' => implode( ', ', $summary ),
+			'tour_name'     => implode( ' + ', array_filter( $names ) ),
+			'tour_date_raw' => $date_from,
+			'tour_date_end' => $date_to,
+			'people_count'  => (string) $pax,
+			'total'         => \AmirBooking\Core\Currency::format( $total ),
+			'pending_count' => (string) $this->pending_count(),
+			'addons_html'   => $this->addons_block( $is_en ),
+			'pdf_url'       => rest_url( 'flow/v1/cart/' . rawurlencode( $this->cart_group_id ) . '/pdf' )
+				. '?token=' . rawurlencode( $this->booking->access_token ?? '' ),
+		];
 	}
 
 	protected function get_subject(): string {
@@ -147,13 +234,6 @@ final class CartConfirmationEmail extends \AmirBooking\Emails\BaseEmail {
 		$is_en        = $this->lang === 'en';
 		$product_only = $this->is_product_only();
 		$has_pending  = $this->pending_count() > 0;
-		// Total realmente cobrado: lo confirmado más lo pendiente que ya se
-		// cobró; lo pendiente en modo "al aprobar" no se cobró todavía.
-		$total = array_sum( array_map(
-			fn( $b ) => ( $this->is_pending( $b ) && ! $this->is_charged( $b ) ) ? 0.0 : (float) $b->total_mxn,
-			$this->items
-		) );
-
 		if ( $has_pending ) {
 			$intro = '<h1>' . ( $is_en ? 'We received your booking! 🎉' : '¡Recibimos tu reserva! 🎉' ) . '</h1>'
 				. '<p>' . ( $is_en
@@ -174,12 +254,48 @@ final class CartConfirmationEmail extends \AmirBooking\Emails\BaseEmail {
 				) . '</p>';
 		}
 
+		[ $table, $total ] = $this->items_block( $is_en );
+
+		$addons_block = $this->addons_block( $is_en );
+
+		$pdf_url = rest_url( 'flow/v1/cart/' . rawurlencode( $this->cart_group_id ) . '/pdf' )
+			. '?token=' . rawurlencode( $this->booking->access_token ?? '' );
+
+		// El PDF general solo lista lo confirmado — si todo sigue pendiente no
+		// habría nada que mostrarle, así que en ese caso va solo el link de estado.
+		$actions = '';
+		if ( $this->pending_count() < count( $this->items ) ) {
+			$actions .= '<p style="text-align:center;margin-top:24px;">
+		  <a href="' . esc_url( $pdf_url ) . '" class="btn">' . ( $is_en ? 'Download general voucher (PDF)' : 'Descargar voucher general (PDF)' ) . '</a>
+		</p>';
+		}
+		if ( $has_pending ) {
+			$actions .= '<p style="text-align:center;font-size:13px;margin-top:12px;">'
+				. '<a href="' . esc_url( $this->verify_url() ) . '" style="color:#5a7068;">' . esc_html( $this->t( 'view_status' ) ) . '</a></p>';
+		}
+
+		return $intro . $table . $addons_block . $actions;
+	}
+
+	/**
+	 * Tabla de ítems + total realmente cobrado (lo confirmado más lo
+	 * pendiente que ya se cobró; lo pendiente en modo "al aprobar" no se cobró
+	 * todavía). Compartido por el cuerpo por defecto y por cart_template_vars().
+	 *
+	 * @return array{0:string,1:float} [ html de la tabla + total, total numérico ]
+	 */
+	private function items_block( bool $is_en ): array {
+		$total = array_sum( array_map(
+			fn( $b ) => ( $this->is_pending( $b ) && ! $this->is_charged( $b ) ) ? 0.0 : (float) $b->total_mxn,
+			$this->items
+		) );
+
 		global $wpdb;
 		$rows = '';
 		foreach ( $this->items as $b ) {
 			if ( $b->item_type === 'room' ) {
 				$name  = $is_en ? ( $b->room_name_en ?: $b->room_name_es ) : ( $b->room_name_es ?: $b->room_name_en );
-				$detail = esc_html( $b->tour_date ) . ' → ' . esc_html( $b->check_out_date );
+				$detail = esc_html( \AmirBooking\Core\DateFormat::display( $b->tour_date, $is_en ? 'en' : 'es' ) ) . ' → ' . esc_html( \AmirBooking\Core\DateFormat::display( $b->check_out_date, $is_en ? 'en' : 'es' ) );
 				$icon  = '🛏';
 			} elseif ( $b->item_type === 'product' ) {
 				// Venta suelta de un producto digital (§ 16.9x CONTRIBUTING.md)
@@ -195,7 +311,7 @@ final class CartConfirmationEmail extends \AmirBooking\Emails\BaseEmail {
 				$icon   = '📄';
 			} else {
 				$name  = $is_en ? ( $b->tour_name_en ?: $b->tour_name_es ) : ( $b->tour_name_es ?: $b->tour_name_en );
-				$detail = esc_html( $b->tour_date );
+				$detail = esc_html( \AmirBooking\Core\DateFormat::display( $b->tour_date, $is_en ? 'en' : 'es' ) );
 				$icon  = '🏄';
 			}
 			$badge = '';
@@ -222,25 +338,7 @@ final class CartConfirmationEmail extends \AmirBooking\Emails\BaseEmail {
 		$table = '<table class="info-table" style="width:100%;">' . $rows . '</table>'
 			. '<p style="margin-top:12px;font-size:16px;font-weight:800;color:' . esc_attr( $this->brand_color() ) . ';">' . $this->t( 'total' ) . ': ' . \AmirBooking\Core\Currency::format( $total ) . '</p>';
 
-		$addons_block = $this->addons_block( $is_en );
-
-		$pdf_url = rest_url( 'flow/v1/cart/' . rawurlencode( $this->cart_group_id ) . '/pdf' )
-			. '?token=' . rawurlencode( $this->booking->access_token ?? '' );
-
-		// El PDF general solo lista lo confirmado — si todo sigue pendiente no
-		// habría nada que mostrarle, así que en ese caso va solo el link de estado.
-		$actions = '';
-		if ( $this->pending_count() < count( $this->items ) ) {
-			$actions .= '<p style="text-align:center;margin-top:24px;">
-		  <a href="' . esc_url( $pdf_url ) . '" class="btn">' . ( $is_en ? 'Download general voucher (PDF)' : 'Descargar voucher general (PDF)' ) . '</a>
-		</p>';
-		}
-		if ( $has_pending ) {
-			$actions .= '<p style="text-align:center;font-size:13px;margin-top:12px;">'
-				. '<a href="' . esc_url( $this->verify_url() ) . '" style="color:#5a7068;">' . esc_html( $this->t( 'view_status' ) ) . '</a></p>';
-		}
-
-		return $intro . $table . $addons_block . $actions;
+		return [ $table, (float) $total ];
 	}
 
 	/**

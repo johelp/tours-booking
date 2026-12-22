@@ -180,7 +180,11 @@ class BookingManager {
             (int) $data['babies'],
             sanitize_text_field( $data['coupon_code'] ?? '' ),
             is_array( $data['addons'] ?? null ) ? $data['addons'] : [],
-            $data['lang'] ?? 'es'
+            $data['lang'] ?? 'es',
+            // price_model='fixed_options' (pedido del cliente 2026-11-18) —
+            // id de la opción elegida ("Ulivo", etc.); 0 para cualquier
+            // otro modelo de precio, PricingEngine::quote() lo ignora.
+            (int) ( $data['option_id'] ?? 0 )
         );
 
         if ( ! $quote->is_valid() ) {
@@ -323,6 +327,23 @@ class BookingManager {
         ];
         $insert_data     += self::consent_snapshot( $data['lang'] ?? 'es' );
         $insert_formats = [ '%s','%s','%d','%d','%d','%s','%s','%s','%s','%s','%s','%s','%d','%d','%d','%f','%f','%f','%s','%f','%d','%s','%s','%s','%s' ];
+
+        // price_model='fixed_options' (pedido del cliente 2026-11-18) —
+        // snapshot del nombre de la opción elegida, no solo el id: si el
+        // operador edita o borra la opción después, la reserva/voucher/
+        // email siguen mostrando lo que el cliente vio y pagó al reservar
+        // (mismo criterio que name_snapshot en amir_booking_addons).
+        foreach ( $quote->breakdown as $item ) {
+            if ( ( $item['type'] ?? '' ) === 'option' ) {
+                $insert_data['price_option_id']       = (int) $item['option_id'];
+                $insert_data['price_option_label_es'] = (string) $item['label_es'];
+                $insert_data['price_option_label_en'] = (string) $item['label_en'];
+                $insert_formats[] = '%d';
+                $insert_formats[] = '%s';
+                $insert_formats[] = '%s';
+                break;
+            }
+        }
 
         if ( $is_deferred_charge ) {
             $insert_data['provider_response_token'] = self::generate_access_token();
