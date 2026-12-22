@@ -62,7 +62,7 @@ class ManagerPanel {
 
 	const QUERY_VAR      = 'tourflow_manager_page';
 	const REWRITE_VERSION_OPTION = 'tourflow_manager_rewrite_version';
-	const REWRITE_VERSION        = '1';
+	const REWRITE_VERSION        = '2';
 
 	public static function register(): void {
 		add_action( 'init', [ self::class, 'add_rewrite_rules' ] );
@@ -70,7 +70,39 @@ class ManagerPanel {
 		add_action( 'template_redirect', [ self::class, 'maybe_render' ] );
 		add_action( 'init', [ self::class, 'maybe_flush_rewrite_rules' ], 20 );
 		add_filter( 'determine_current_user', [ self::class, 'maybe_authenticate_from_cookie' ], 20 );
+		add_filter( 'redirect_canonical', [ self::class, 'suppress_canonical_redirect' ], 10, 2 );
 	}
+
+	/**
+	 * Bug crítico real reportado por el cliente (2026-11-19, book.caliafarm.com
+	 * en vivo): CUALQUIER URL del panel (`/gestor/`, `/gestor/{page}`, o el
+	 * fallback `index.php?tourflow_manager_page=...`) terminaba en el sitio
+	 * público "We're updating our site" en vez de mostrar el panel. Causa
+	 * real, confirmada con `curl -L` siguiendo la cadena completa de
+	 * redirects: WordPress mismo, no el `.htaccess` ni Cloudflare (ambos
+	 * descartados contra la config real). `redirect_canonical()` (del
+	 * núcleo de WP, hook `template_redirect`, corre ANTES que
+	 * `maybe_render()`) hace dos cosas con cualquier request que no
+	 * reconoce como un post/page real: (1) "simplifica" `index.php?x` a
+	 * `/?x` quitando el `index.php`; (2) como `/?x` sin ningún query var
+	 * reconocido (p/page_id/pagename/etc.) resuelve como `is_front_page()`,
+	 * redirige al dominio de `home_url()` — que en esta instalación
+	 * headless es `caliafarm.com`, no `book.caliafarm.com`. Pasa en las TRES
+	 * formas de la URL por igual, porque las tres terminan canonizándose a
+	 * la misma cosa.
+	 *
+	 * Fix: el punto de extensión que el propio `redirect_canonical()`
+	 * expone para este caso exacto — devolver `false` desde este filtro
+	 * cancela el redirect, sin tocar nada de la lógica de canonicalización
+	 * para el resto del sitio.
+	 */
+	public static function suppress_canonical_redirect( $redirect_url, $requested_url ) {
+		if ( ! empty( $_GET[ self::QUERY_VAR ] ) || get_query_var( self::QUERY_VAR ) ) {
+			return false;
+		}
+		return $redirect_url;
+	}
+
 
 	/**
 	 * Nunca pisa una resolución real (prioridad 20, corre después de que
@@ -112,6 +144,13 @@ class ManagerPanel {
 	public static function add_rewrite_rules(): void {
 		add_rewrite_rule( '^gestor/?$', 'index.php?' . self::QUERY_VAR . '=dashboard', 'top' );
 		add_rewrite_rule( '^gestor/([a-z-]+)/?$', 'index.php?' . self::QUERY_VAR . '=$matches[1]', 'top' );
+		// "Agregar a inicio" (PWA, pedido del cliente 2026-11-21) — dos rutas
+		// con extensión, por eso van ANTES de la regla genérica de arriba (no
+		// matchean `[a-z-]+`, así que no había colisión, pero el orden
+		// explícito documenta la intención). Ambas públicas — ver maybe_render(),
+		// se sirven antes del gate de login porque no llevan nada sensible.
+		add_rewrite_rule( '^gestor/manifest\.webmanifest$', 'index.php?' . self::QUERY_VAR . '=pwa-manifest', 'top' );
+		add_rewrite_rule( '^gestor/sw\.js$', 'index.php?' . self::QUERY_VAR . '=pwa-sw', 'top' );
 	}
 
 	public static function add_query_vars( array $vars ): array {
@@ -125,7 +164,106 @@ class ManagerPanel {
 	 * el sitio tenga permalinks "simples" (sin mod_rewrite) activados.
 	 */
 	public static function url( string $page, array $extra = [] ): string {
-		return add_query_arg( array_merge( [ self::QUERY_VAR => $page ], $extra ), home_url( '/' ) );
+		return add_query_arg( array_merge( [ self::QUERY_VAR => $page ], $extra ), get_site_url( null, '/index.php' ) );
+	}
+
+	// ==================== PWA: "Agregar a inicio" ====================
+	// Pedido explícito del cliente (2026-11-21): el panel instalado como app
+	// en la pantalla de inicio del celular, para el uso diario de Piera y
+	// cualquier otro rol. `manifest.webmanifest` + un service worker mínimo
+	// alcanzan para que Chrome/Android ofrezcan "Agregar a inicio"; en iOS
+	// (Safari ≥ 16.4) alcanza con los meta `apple-mobile-web-app-*` del
+	// `<head>` de render_shell() — ningún service worker hace falta ahí para
+	// la instalación en sí, solo para recibir push (ver satélite
+	// `tourflow-push-notifications`).
+
+	/** URL del logo configurado si existe (cualquier formato) o el ícono genérico bundleado — nunca falla, siempre hay algo que mostrar. */
+	/**
+	 * Pedido explícito del cliente (2026-11-24): "utiliza el favicon como
+	 * icono" — `get_site_icon_url()` es el Site Icon nativo de WordPress
+	 * (Configuración → General → Identidad del sitio, lo que WordPress usa
+	 * como favicon real), primera opción porque es lo que el cliente ya
+	 * configura pensando en "cómo se ve esto en una pestaña/ícono" — el
+	 * logo de marca (`amir_brand_logo_url`, pensado para emails/vouchers,
+	 * no necesariamente cuadrado) y el SVG genérico del plugin quedan como
+	 * fallback, en ese orden, por si el sitio no tiene Site Icon cargado.
+	 */
+	private static function pwa_icon_url(): string {
+		$favicon = get_site_icon_url( 512 );
+		if ( $favicon ) {
+			return $favicon;
+		}
+		$logo = trim( (string) get_option( 'amir_brand_logo_url', '' ) );
+		return $logo !== '' ? $logo : AMIR_PLUGIN_URL . 'assets/images/panel-icon.svg';
+	}
+
+	private static function pwa_icon_type(): string {
+		$url = self::pwa_icon_url();
+		return preg_match( '/\.svg(\?|$)/i', $url ) ? 'image/svg+xml' : 'image/png';
+	}
+
+	/**
+	 * `start_url` apunta al dashboard vía `index.php` (ver url(), misma razón:
+	 * una instalación headless puede tener la raíz "/" capturada por una
+	 * regla de `.htaccess` ajena al plugin). `scope` acota la PWA a `/gestor/`
+	 * — nunca el sitio público, que puede ser otro dominio por completo.
+	 */
+	private static function render_manifest(): void {
+		header( 'Content-Type: application/manifest+json; charset=utf-8' );
+		header( 'Cache-Control: public, max-age=3600' );
+
+		$company = get_option( 'amir_company_name', 'TourFlow' );
+		$color   = get_option( 'amir_brand_color', '#1D9E75' );
+		$icon    = [
+			'src'   => self::pwa_icon_url(),
+			'sizes' => 'any',
+			'type'  => self::pwa_icon_type(),
+			'purpose' => 'any maskable',
+		];
+
+		echo wp_json_encode( [
+			'name'             => $company . ' — ' . self::tt( 'Panel de gestión', 'Management panel' ),
+			'short_name'       => self::tt( 'Panel', 'Panel' ),
+			// `scope` tiene que CONTENER a `start_url` por path, no solo por
+			// dominio — el navegador lo ignora si no (warning real:
+			// "Manifest: property 'scope' ignored. Start url should be
+			// within scope of scope URL", reportado 2026-11-24). `start_url`
+			// usa `/index.php?...` (desde v5.13.27, para esquivar la regla
+			// del .htaccess que redirige la raíz de book.* al sitio
+			// público — ver `url()`), así que `scope` tiene que usar ese
+			// mismo path, no `/gestor/` (que es un path DISTINTO a
+			// `/index.php`, aunque el rewrite los haga equivalentes).
+			'start_url'        => self::url( 'dashboard' ),
+			'scope'            => get_site_url( null, '/index.php' ),
+			'display'          => 'standalone',
+			'orientation'      => 'portrait',
+			'background_color' => '#f0f6f3',
+			'theme_color'      => $color,
+			'lang'             => self::lang(),
+			'icons'            => [ $icon ],
+		] );
+	}
+
+	/**
+	 * Mínimo indispensable para que Chrome considere al sitio "instalable"
+	 * (fetch pass-through, sin caché propia — cachear HTML del panel sería
+	 * peligroso, siempre tiene que verse el estado real de las reservas).
+	 * Filtro aditivo para que un satélite de notificaciones push sume sus
+	 * propios listeners (`push`/`notificationclick`) sin que el núcleo
+	 * dependa de que ese satélite esté instalado — ver GUIA-PLUGINS-SATELITE-
+	 * TOURFLOW.md, el mismo criterio que `amir_email_render_html`/
+	 * `amir_voucher_render_html`: el default ya es correcto sin satélite.
+	 */
+	private static function render_service_worker(): void {
+		header( 'Content-Type: application/javascript; charset=utf-8' );
+		header( 'Cache-Control: no-cache' );
+		header( 'Service-Worker-Allowed: /gestor/' );
+
+		$default_js = "self.addEventListener('install', () => self.skipWaiting());\n"
+			. "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));\n"
+			. "// Sin caché propia a propósito: el panel siempre debe mostrar datos en vivo.\n";
+
+		echo apply_filters( 'tourflow_manager_service_worker', $default_js );
 	}
 
 	/**
@@ -147,8 +285,52 @@ class ManagerPanel {
 			return;
 		}
 
+		// Manifest/service worker — PÚBLICOS a propósito (antes del gate de
+		// login más abajo): el navegador los pide sin cookies para decidir si
+		// el sitio es "instalable", y no llevan ningún dato de la reserva ni
+		// del operador. Ver render_manifest()/render_service_worker().
+		if ( $page === 'pwa-manifest' ) {
+			self::render_manifest();
+			exit;
+		}
+		if ( $page === 'pwa-sw' ) {
+			self::render_service_worker();
+			exit;
+		}
+
+		// `nocache_headers()` por sí solo no alcanza en este hosting — el
+		// cliente reportó (2026-11-24) que la lista de "Ver reservas" del
+		// Panel rápido devuelve SIEMPRE la misma respuesta ("33/24, No
+		// bookings") sin importar el rango o el término de búsqueda que se
+		// le pase por querystring, incluso confirmando que el parámetro
+		// `search=` SÍ llega al servidor — síntoma clásico de un plugin de
+		// caché de página de HOSTING (LiteSpeed Cache, ya sospechado antes
+		// en este mismo sitio, CONTRIBUTING.md § 16.77) cacheando esta ruta
+		// ignorando el querystring, pese a los headers HTTP estándar de
+		// `nocache_headers()`. `DONOTCACHEPAGE` es la convención que
+		// LiteSpeed Cache/WP Super Cache/W3TC/WP Rocket respetan de forma
+		// explícita para EXCLUIR una página — más confiable que depender
+		// solo de `Cache-Control`. El header `X-LiteSpeed-Cache-Control`
+		// es el mecanismo propio de LiteSpeed Cache para el mismo fin,
+		// documentado por ese plugin, por si la constante no alcanza.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
 		nocache_headers();
+		header( 'X-LiteSpeed-Cache-Control: no-cache' );
 		header( 'Content-Type: text/html; charset=utf-8' );
+
+		// Refuerzo adicional (2026-11-24, el cliente siguió viendo
+		// respuestas desactualizadas incluso purgando caché y probando en
+		// incógnito, lo que descarta Cloudflare y el caché del propio
+		// navegador — ver CONTRIBUTING.md § 16.136): el plugin "LiteSpeed
+		// Cache" para WordPress expone su PROPIO hook, documentado para que
+		// plugins de terceros marquen una página como no-cacheable desde
+		// DENTRO de WordPress — más directo que depender de que el módulo
+		// de caché del SERVIDOR interprete bien un header HTTP genérico.
+		// `do_action()` no falla si el plugin LiteSpeed Cache no está
+		// instalado (un hook sin listeners registrados no hace nada).
+		do_action( 'litespeed_control_set_nocache', 'TourFlow manager panel — contenido por sesión, nunca cacheable' );
 
 		if ( $page === 'logout' ) {
 			ManagerAuth::clear_cookie();
@@ -224,7 +406,7 @@ class ManagerPanel {
 					self::tt( 'Disponibilidad de habitaciones', 'Room availability' ),
 					self::nav( 'disponibilidad-habitaciones' ) . self::main( function () {
 						if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
-							wp_die( esc_html( self::tt( 'Esta sección no está disponible en tu edición de TourFlow.', 'This section is not available in your TourFlow edition.' ) ) );
+							wp_die( esc_html( self::tt( 'El módulo de habitaciones está desactivado. Actívalo en Configuración → Módulos.', 'The rooms module is turned off. Turn it on in Settings → Modules.' ) ) );
 						}
 						if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
 							wp_die( esc_html( self::tt( 'No tienes permisos suficientes para acceder a esta página.', 'You do not have sufficient permissions to access this page.' ) ) );
@@ -468,6 +650,16 @@ class ManagerPanel {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title><?php echo esc_html( $title . ' — ' . $company ); ?></title>
+<?php // PWA — "Agregar a inicio" (pedido del cliente 2026-11-21). Android/Chrome
+      // lee manifest+service worker; iOS/Safari ignora el manifest para el ícono
+      // y usa apple-touch-icon + estos meta, sin service worker para instalarse. ?>
+<link rel="manifest" href="<?php echo esc_url( self::url( 'pwa-manifest' ) ); ?>">
+<meta name="theme-color" content="<?php echo esc_attr( get_option( 'amir_brand_color', '#1D9E75' ) ); ?>">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="<?php echo esc_attr( get_option( 'amir_company_name', 'TourFlow' ) ); ?>">
+<link rel="apple-touch-icon" href="<?php echo esc_url( self::pwa_icon_url() ); ?>">
 <?php wp_print_styles(); ?>
 <link rel="stylesheet" href="<?php echo esc_url( AMIR_PLUGIN_URL . 'assets/css/admin.css?v=' . AMIR_VERSION ); ?>">
 <link rel="stylesheet" href="<?php echo esc_url( AMIR_PLUGIN_URL . 'assets/css/panel.css?v=' . AMIR_VERSION ); ?>">
@@ -486,15 +678,37 @@ var amirAdminData = <?php echo wp_json_encode( [
 	'siteUrl'  => get_site_url(),
 	'version'  => AMIR_VERSION,
 ] ); ?>;
+if ( 'serviceWorker' in navigator ) {
+	// Registro silencioso — si falla (navegador viejo, sitio sin HTTPS en
+	// desarrollo local), el panel sigue funcionando igual, solo sin la
+	// opción de "Agregar a inicio" ni notificaciones push. `scope` explícito
+	// a `/gestor/` — la URL del script es `index.php?...` (robusta contra
+	// reglas de rewrite sin flushear, mismo criterio que url()), así que sin
+	// esto el navegador pediría el scope por default de `index.php` (la
+	// raíz del sitio), que el header `Service-Worker-Allowed: /gestor/` de
+	// render_service_worker() rechazaría en silencio.
+	navigator.serviceWorker.register(
+		<?php echo wp_json_encode( self::url( 'pwa-sw' ) ); ?>,
+		{ scope: <?php echo wp_json_encode( get_site_url( null, '/gestor/' ) ); ?> }
+	).catch( function () {} );
+}
 </script>
+<?php
+// Punto de extensión para un satélite (ej. notificaciones push) que
+// necesite sumar su propio <script>/<link> al panel sin tocar el núcleo —
+// mismo criterio aditivo que amir_email_render_html/amir_voucher_render_html,
+// pero como action (no hay nada que transformar, solo imprimir).
+do_action( 'tourflow_manager_panel_head' );
+?>
 </head>
-<body class="tfp-body<?php echo $with_nav ? '' : ' tfp-body--login'; ?>">
+<body class="wp-core-ui tfp-body<?php echo $with_nav ? '' : ' tfp-body--login'; ?>">
 <?php
 echo $body;
 if ( $with_media ) {
 	wp_print_scripts();
 	wp_print_media_templates();
 }
+do_action( 'tourflow_manager_panel_footer' );
 ?>
 </body>
 </html>
