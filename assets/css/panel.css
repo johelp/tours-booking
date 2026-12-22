@@ -725,3 +725,46 @@ body.tfp-body--login {
   .tfp-tour-nav { top: 54px; } /* debajo de .tfp-topbar (54px de alto, ver arriba) */
   .tfp-tour-section { scroll-margin-top: 118px; } /* 54px topbar + ~64px de la nav */
 }
+
+
+/* ── Ajustes de layout del panel (portados de 5.13.55.2/58.2) ───────────── */
+/* Modo campo no lleva sidebar: su columna (máx. 480px) va centrada. */
+body.tfp-body > .amir-field-wrap { width: 100%; }
+/* min-width:0: sin esto una barra o tabla ancha ensancha toda la página. */
+.tfp-main { min-width: 0; }
+/* En un <a>, `.tfp-body a` pesa más que la clase del botón y dejaba el texto
+   verde sobre verde ("+ Nuevo tour"). */
+.tfp-body a.tfp-btn--primary,
+.tfp-body a.tfp-btn--primary:hover,
+.tfp-body a.tfp-tour-save-top { color: #fff; }
+/* En escritorio todas las secciones y "Guardar" quedan a la vista. */
+@media (min-width: 783px) {
+  .tfp-tour-nav { flex-wrap: wrap; overflow-x: visible; }
+  .tfp-tour-nav .tfp-tour-save-top { margin-left: auto; }
+}
+/* El enlace de vuelta va arriba del nombre, no pegado a él. */
+.tfp-title-row h1 > a { display: block; margin-bottom: 4px; }
+/* Cada sección del editor es una tarjeta: fuera de wp-admin `.postbox` no
+   trae estilos y los campos quedaban sueltos sobre el fondo. */
+.tfp-main .tfp-tour-section {
+  scroll-margin-top: 110px;
+  background: #fff;
+  border: 1px solid var(--ab-border, #e1f5ee);
+  border-radius: var(--ab-radius, 10px);
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.tfp-main .tfp-tour-section > .hndle {
+  margin: 0;
+  padding: 14px 20px;
+  font-size: 15px;
+  color: var(--ab-teal-dark, #0F6E56);
+  border-bottom: 1px solid var(--ab-border, #e1f5ee);
+}
+.tfp-main .tfp-tour-section > .inside { margin: 0; padding: 16px 20px; }
+@media (max-width: 782px) {
+  .tfp-main .tfp-tour-section { scroll-margin-top: 118px; }
+  .tfp-main .tfp-tour-section > .hndle { padding: 12px 14px; }
+  .tfp-main .tfp-tour-section > .inside { padding: 12px 14px; }
+  .tfp-tour-nav .tfp-tour-save-top { position: sticky; right: 0; flex: none; }
+}

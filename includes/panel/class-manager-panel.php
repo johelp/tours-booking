@@ -200,7 +200,7 @@ class ManagerPanel {
 			case 'tours':
 				self::render_shell(
 					self::tt( 'Tours', 'Tours' ),
-					self::nav( 'tours' ) . self::capture( function () {
+					self::nav( 'tours' ) . self::main( function () {
 						ToursSection::render( self::url( 'tours' ), self::lang() );
 					} ),
 					true,
@@ -211,7 +211,7 @@ class ManagerPanel {
 			case 'habitaciones':
 				self::render_shell(
 					self::tt( 'Habitaciones', 'Rooms' ),
-					self::nav( 'habitaciones' ) . self::capture( function () {
+					self::nav( 'habitaciones' ) . self::main( function () {
 						RoomsSection::render( self::url( 'habitaciones' ), self::lang() );
 					} ),
 					true,
@@ -222,7 +222,7 @@ class ManagerPanel {
 			case 'disponibilidad-habitaciones':
 				self::render_shell(
 					self::tt( 'Disponibilidad de habitaciones', 'Room availability' ),
-					self::nav( 'disponibilidad-habitaciones' ) . self::capture( function () {
+					self::nav( 'disponibilidad-habitaciones' ) . self::main( function () {
 						if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
 							wp_die( esc_html( self::tt( 'Esta sección no está disponible en tu edición de TourFlow.', 'This section is not available in your TourFlow edition.' ) ) );
 						}
@@ -237,7 +237,7 @@ class ManagerPanel {
 			case 'reservas':
 				self::render_shell(
 					self::tt( 'Reservas', 'Bookings' ),
-					self::nav( 'reservas' ) . self::capture( function () {
+					self::nav( 'reservas' ) . self::main( function () {
 						$p = new \AmirBooking\Admin\BookingsPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'reservas' ) );
@@ -248,7 +248,7 @@ class ManagerPanel {
 			case 'calendario':
 				self::render_shell(
 					self::tt( 'Calendario', 'Calendar' ),
-					self::nav( 'calendario' ) . self::capture( function () {
+					self::nav( 'calendario' ) . self::main( function () {
 						$p = new \AmirBooking\Admin\CalendarPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'calendario' ), self::url( 'reservas' ) );
@@ -274,7 +274,7 @@ class ManagerPanel {
 			case 'disponibilidad':
 				self::render_shell(
 					self::tt( 'Disponibilidad', 'Availability' ),
-					self::nav( 'disponibilidad' ) . self::capture( function () {
+					self::nav( 'disponibilidad' ) . self::main( function () {
 						$p = new \AmirBooking\Admin\AvailabilityPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'disponibilidad' ) );
@@ -285,7 +285,7 @@ class ManagerPanel {
 			case 'partners':
 				self::render_shell(
 					self::tt( 'Partners', 'Partners' ),
-					self::nav( 'partners' ) . self::capture( function () {
+					self::nav( 'partners' ) . self::main( function () {
 						$p = new \AmirBooking\Admin\PartnersPage();
 						$p->set_lang( self::lang() );
 						$p->render( self::url( 'partners' ), self::url( 'reservas' ) );
@@ -296,7 +296,7 @@ class ManagerPanel {
 			case 'liquidacion-partners':
 				self::render_shell(
 					self::tt( 'Liquidación de partners', 'Partner payouts' ),
-					self::nav( 'liquidacion-partners' ) . self::capture( function () {
+					self::nav( 'liquidacion-partners' ) . self::main( function () {
 						$p = new \AmirBooking\Admin\PartnerPayoutsPage();
 						$p->set_lang( self::lang() );
 						$p->render();
@@ -596,6 +596,15 @@ if ( $with_media ) {
 
 	private static function tt( string $es, string $en ): string {
 		return self::lang() === 'en' ? $en : $es;
+	}
+
+	/**
+	 * Contenido de una pantalla dentro de `.tfp-main`. `body.tfp-body` es
+	 * flex en fila (sidebar | contenido): sin este envoltorio cada bloque de
+	 * la pantalla queda como una columna suelta al lado de las demás.
+	 */
+	private static function main( callable $callback ): string {
+		return '<main class="tfp-main">' . self::capture( $callback ) . '</main>';
 	}
 
 	/** Ejecuta $callback capturando su salida — usado para insertar el HTML `echo`-eado de clases admin reusadas dentro de nuestro propio layout. */

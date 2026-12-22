@@ -192,7 +192,7 @@ class RoomsSection {
 			. '</div>';
 
 		foreach ( self::metabox_list() as [ $title, $method ] ) {
-			echo '<div class="postbox" style="margin-bottom:16px;">'
+			echo '<div class="postbox tfp-tour-section">'
 				. '<h2 class="hndle"><span>' . esc_html( $title ) . '</span></h2>'
 				. '<div class="inside">';
 			$rpt->$method( $post );
