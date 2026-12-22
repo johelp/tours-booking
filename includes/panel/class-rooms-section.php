@@ -199,7 +199,8 @@ class RoomsSection {
 			echo '</div></div>';
 		}
 
-		submit_button( self::tt( $lang, 'Guardar habitación', 'Save room' ) );
+		echo '<p class="submit"><button type="submit" name="submit" id="submit" class="button button-primary">'
+			. esc_html( self::tt( $lang, 'Guardar habitación', 'Save room' ) ) . '</button></p>';
 		echo '</form>';
 	}
 

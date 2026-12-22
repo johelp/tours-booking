@@ -254,7 +254,8 @@ class ToursSection {
 			echo '</div></div>';
 		}
 
-		submit_button( self::tt( $lang, 'Guardar tour', 'Save tour' ) );
+		echo '<p class="submit"><button type="submit" name="submit" id="submit" class="button button-primary">'
+			. esc_html( self::tt( $lang, 'Guardar tour', 'Save tour' ) ) . '</button></p>';
 		echo '</form>';
 	}
 
