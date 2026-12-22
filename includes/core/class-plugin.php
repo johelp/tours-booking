@@ -20,6 +20,15 @@ final class Plugin {
 
     private function __construct() {}
 
+    /**
+     * ¿Está activo el módulo de habitaciones? Solo existe en Pro Max y se
+     * puede apagar en Configuración → Módulos (los datos no se borran).
+     * Default '1': los sitios que ya usan habitaciones no cambian.
+     */
+    public static function rooms_enabled(): bool {
+        return AMIR_EDITION === 'pro_max' && (string) get_option( 'amir_module_rooms', '1' ) === '1';
+    }
+
     public function init(): void {
         // ── Custom Post Type ──────────────────────────────────────────────
         ( new \AmirBooking\CPT\TourPostType() )->register();
@@ -27,7 +36,7 @@ final class Plugin {
         // Habitaciones (Pro Max, CONTRIBUTING.md § 16) — namespace nuevo
         // TourFlow\, no-op si AMIR_EDITION !== 'pro_max' (ver
         // RoomPostType::register()).
-        if ( class_exists( \TourFlow\Rooms\RoomPostType::class ) ) {
+        if ( self::rooms_enabled() && class_exists( \TourFlow\Rooms\RoomPostType::class ) ) {
             ( new \TourFlow\Rooms\RoomPostType() )->register();
         }
         if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomConfirmationEmail::class ) ) {
@@ -180,7 +189,7 @@ final class Plugin {
 
         // Pro Max: buscador de habitaciones (§ 16 CONTRIBUTING.md) — sin
         // alias amir_*, es feature nueva, no hay contenido viejo que migrar.
-        if ( AMIR_EDITION === 'pro_max' && class_exists( \TourFlow\Rooms\RoomShortcodes::class ) ) {
+        if ( self::rooms_enabled() && class_exists( \TourFlow\Rooms\RoomShortcodes::class ) ) {
             add_shortcode( 'flow_room_search', [ \TourFlow\Rooms\RoomShortcodes::class, 'room_search' ] );
             add_shortcode( 'flow_room_list',   [ \TourFlow\Rooms\RoomShortcodes::class, 'room_list'   ] );
         }

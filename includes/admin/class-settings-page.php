@@ -516,6 +516,11 @@ class SettingsPage {
                     'amir_module_wishlist'    => [ 'label' => '📋 ' . $this->tt('Lista de interés','Waitlist'),            'hint' => $this->tt('Oculta "Lista de interés" del menú y el checkbox correspondiente en el editor de tours.','Hides "Waitlist" from the menu and the matching checkbox in the tour editor.') ],
                 ] + $modules;
             }
+            if ( AMIR_EDITION === 'pro_max' ) {
+                $modules = [
+                    'amir_module_rooms' => [ 'label' => '🛏 ' . $this->tt('Habitaciones','Rooms'), 'hint' => $this->tt('Oculta "Habitaciones", su disponibilidad y los shortcodes de habitaciones; el buscador no ofrece alojamiento. Las reservas y datos existentes no se borran.','Hides "Rooms", room availability and the room shortcodes; search stops offering lodging. Existing bookings and data are kept.') ],
+                ] + $modules;
+            }
             foreach ( $modules as $opt => $m ) : ?>
               <div class="ab-field">
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;font-weight:400;">
@@ -837,7 +842,11 @@ class SettingsPage {
         update_option('amir_delete_data_on_uninstall', $delete);
 
         // Módulos — checkbox ausente en $_POST cuando está destildado
-        foreach ( [ 'amir_module_marketplace', 'amir_module_wishlist', 'amir_module_partners' ] as $module_opt ) {
+        $module_opts = [ 'amir_module_marketplace', 'amir_module_wishlist', 'amir_module_partners' ];
+        if ( AMIR_EDITION === 'pro_max' ) {
+            $module_opts[] = 'amir_module_rooms';
+        }
+        foreach ( $module_opts as $module_opt ) {
             update_option( $module_opt, isset( $_POST[ $module_opt ] ) ? '1' : '0' );
         }
 

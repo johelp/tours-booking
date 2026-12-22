@@ -25,7 +25,7 @@ class RoomsSection {
 	}
 
 	public static function render( string $base_url, string $lang ): void {
-		if ( AMIR_EDITION !== 'pro_max' ) {
+		if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
 			wp_die( esc_html( self::tt( $lang, 'Esta sección no está disponible en tu edición de TourFlow.', 'This section is not available in your TourFlow edition.' ) ) );
 		}
 		if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {

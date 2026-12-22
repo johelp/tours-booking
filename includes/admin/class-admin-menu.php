@@ -263,7 +263,7 @@ class AdminMenu {
         $submenus[] = [ 'amir-field',          __( '📱 Modo campo',   'amir-booking' ), [ $this, 'page_field'       ] ];
         $submenus[] = [ 'amir-bookings-list',  __( '📖 Reservas',     'amir-booking' ), [ $this, 'page_bookings'    ] ];
         $submenus[] = [ 'amir-availability',   __( '✅ Disponibilidad', 'amir-booking' ), [ $this, 'page_availability'] ];
-        if ( AMIR_EDITION === 'pro_max' ) {
+        if ( \AmirBooking\Core\Plugin::rooms_enabled() ) {
             $submenus[] = [ 'flow-room-availability', __( '✅ Disp. habitaciones', 'amir-booking' ), [ $this, 'page_room_availability' ], 'manage_options' ];
         }
 
@@ -292,7 +292,7 @@ class AdminMenu {
         // mostrar el menú a alguien que después no puede guardar sería un
         // fallo silencioso confuso. Habilitar Tour Manager acá es una
         // decisión de producto aparte, sin pedir todavía.
-        if ( AMIR_EDITION === 'pro_max' ) {
+        if ( \AmirBooking\Core\Plugin::rooms_enabled() ) {
             $submenus[] = [ 'edit.php?post_type=flow_room',     __( '🛏 Habitaciones',      'amir-booking' ), '', 'manage_options' ];
             $submenus[] = [ 'post-new.php?post_type=flow_room', __( '+ Nueva habitación',   'amir-booking' ), '', 'manage_options' ];
         }

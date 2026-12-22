@@ -223,7 +223,7 @@ class ManagerPanel {
 				self::render_shell(
 					self::tt( 'Disponibilidad de habitaciones', 'Room availability' ),
 					self::nav( 'disponibilidad-habitaciones' ) . self::capture( function () {
-						if ( AMIR_EDITION !== 'pro_max' ) {
+						if ( ! \AmirBooking\Core\Plugin::rooms_enabled() ) {
 							wp_die( esc_html( self::tt( 'Esta sección no está disponible en tu edición de TourFlow.', 'This section is not available in your TourFlow edition.' ) ) );
 						}
 						if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'manage_amir_booking' ) ) {
@@ -369,7 +369,7 @@ class ManagerPanel {
 		$today_data    = $dashboard->get_day_summary( $today );
 		$tomorrow_data = $dashboard->get_day_summary( $tomorrow );
 
-		$rooms_enabled  = AMIR_EDITION === 'pro_max';
+		$rooms_enabled  = \AmirBooking\Core\Plugin::rooms_enabled();
 		$today_rooms    = $rooms_enabled ? $dashboard->get_room_day_summary( $today ) : [ 'arrivals' => [], 'departures' => [] ];
 		$tomorrow_rooms = $rooms_enabled ? $dashboard->get_room_day_summary( $tomorrow ) : [ 'arrivals' => [], 'departures' => [] ];
 
@@ -536,7 +536,7 @@ if ( $with_media ) {
 		];
 		// Habitaciones — Pro Max únicamente, el CPT flow_room ni se registra
 		// en otras ediciones (RoomPostType::register()).
-		if ( AMIR_EDITION === 'pro_max' ) {
+		if ( \AmirBooking\Core\Plugin::rooms_enabled() ) {
 			$items['habitaciones'] = [ '🛏', self::tt( 'Habitaciones', 'Rooms' ) ];
 		}
 		$items += [
